@@ -373,7 +373,13 @@ export const api = {
     typed_answer: string,
     latency_ms: number,
     test_code?: string,
-    options?: { model?: string; allow_smaller_model?: boolean; language?: string; signal?: AbortSignal },
+    options?: {
+      model?: string
+      allow_smaller_model?: boolean
+      language?: string
+      grade_target?: 'both' | 'solution' | 'tests'
+      signal?: AbortSignal
+    },
   ) =>
     post<SubmitAnswerResponse>(
       `/api/review/${cardId}/answer`,
@@ -384,6 +390,7 @@ export const api = {
         language: options?.language,
         model: options?.model,
         allow_smaller_model: options?.allow_smaller_model,
+        grade_target: options?.grade_target,
       },
       {
         ...(options?.signal ? { signal: options.signal } : {}),

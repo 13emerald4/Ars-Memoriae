@@ -26,7 +26,11 @@ from app.schemas.core import (
 from app.services import ir_service, tree_service
 from app.services.grading_service import GradingService, GradingUnavailable
 from app.services.note_service import default_note_type, sync_cards
-from app.services.question_format_service import format_question_with_code_blocks
+from app.services.question_format_service import (
+    format_question_with_code_blocks,
+    split_solution_and_reference_tests,
+    strip_exhaustive_assignment_comments,
+)
 
 router = APIRouter(prefix="/api", tags=["incremental-reading"])
 
@@ -375,19 +379,53 @@ async def accept_cards(
 
     created = 0
     for suggestion in body.cards:
+        is_code = (
+            suggestion.kind == "code"
+            or bool(suggestion.starter_code)
+            or bool(suggestion.starter_tests)
+            or bool(suggestion.reference_tests)
+            or bool(suggestion.test_cases)
+        )
         if suggestion.kind == "cloze" and suggestion.cloze_text:
             nt = await default_note_type(db, user, "cloze")
             fields = {"Text": suggestion.cloze_text, "Extra": suggestion.back or ""}
         else:
-            nt = await default_note_type(db, user, "basic")
+            nt = await default_note_type(
+                db,
+                user,
+                "basic",
+                grading_profile="math_code" if is_code else "short_answer",
+            )
+            clean_back, clean_ref_tests = split_solution_and_reference_tests(
+                suggestion.back,
+                suggestion.reference_tests,
+                is_code=is_code,
+            )
             fields = {
                 "Front": format_question_with_code_blocks(
                     suggestion.front,
-                    starter_code=getattr(suggestion, "starter_code", None),
-                    language=getattr(suggestion, "language", None),
+                    starter_code=suggestion.starter_code,
+                    language=suggestion.language,
                 ),
-                "Back": suggestion.back,
+                "Back": clean_back,
             }
+            if clean_ref_tests:
+                fields["reference_tests"] = clean_ref_tests
+            if is_code or clean_ref_tests:
+                if suggestion.title:
+                    fields["title"] = suggestion.title
+                if suggestion.starter_code:
+                    fields["starter_code"] = strip_exhaustive_assignment_comments(
+                        suggestion.starter_code, strip_short_todo=False
+                    )
+                if suggestion.starter_tests:
+                    fields["starter_tests"] = strip_exhaustive_assignment_comments(
+                        suggestion.starter_tests, strip_short_todo=False
+                    )
+                if suggestion.test_cases:
+                    fields["test_cases"] = suggestion.test_cases
+                if suggestion.language:
+                    fields["language"] = suggestion.language
         if suggestion.image:
             fields["Image"] = suggestion.image.strip()
         note = Note(user_id=user.id, note_type_id=nt.id, field_values=fields)

@@ -58,7 +58,11 @@ from app.services.code_runner_service import run_code as execute_code
 from app.services.fundamentals_catalog import FUNDAMENTALS_CATALOG
 from app.services.note_service import sync_cards
 from app.services.problems_catalog import PROBLEMS_CATALOG
-from app.services.question_format_service import format_question_with_code_blocks
+from app.services.question_format_service import (
+    format_question_with_code_blocks,
+    split_solution_and_reference_tests,
+    strip_exhaustive_assignment_comments,
+)
 from app.services.rendering import render
 
 log = logging.getLogger(__name__)
@@ -90,7 +94,11 @@ async def _load_card_context_for_user(
     template_kind = note.note_type.template_kind if (note is not None and note.note_type is not None) else "basic"
     front, back = render(template_kind, fv, card_obj.template_slot)
     card_tests = str(
-        fv.get("starter_tests") or fv.get("ref_tests") or fv.get("test_code") or ""
+        fv.get("reference_tests")
+        or fv.get("starter_tests")
+        or fv.get("ref_tests")
+        or fv.get("test_code")
+        or ""
     ).strip()
     return card_obj, {
         "card_front": front,
@@ -666,12 +674,35 @@ async def forge_problem(
         ) from e
 
     slug = generated.get("slug") or f"custom-{uuid.uuid4().hex[:8]}"
-    starter_map = generated.get("starter_codes", {}) or {}
+    raw_starter_map = generated.get("starter_codes", {}) or {}
+    starter_map = dict(raw_starter_map) if isinstance(raw_starter_map, dict) else {}
+    for k, v in list(starter_map.items()):
+        if isinstance(v, str) and v.strip():
+            starter_map[k] = strip_exhaustive_assignment_comments(v, strip_short_todo=False)
+    if isinstance(generated.get("starter_tests"), str) and generated["starter_tests"].strip():
+        starter_map["starter_tests"] = strip_exhaustive_assignment_comments(
+            generated["starter_tests"], strip_short_todo=False
+        )
+
+    raw_solutions = generated.get("solutions", {}) or {}
+    solutions_map = dict(raw_solutions) if isinstance(raw_solutions, dict) else {}
+    extracted_ref_tests = (
+        strip_exhaustive_assignment_comments(generated["reference_tests"])
+        if isinstance(generated.get("reference_tests"), str) and generated["reference_tests"].strip()
+        else None
+    )
+    for k, v in list(solutions_map.items()):
+        if isinstance(v, str) and v.strip() and k != "reference_tests":
+            clean_sol, split_tests = split_solution_and_reference_tests(v, extracted_ref_tests, is_code=True)
+            solutions_map[k] = clean_sol
+            if split_tests and not extracted_ref_tests:
+                extracted_ref_tests = split_tests
+    if extracted_ref_tests:
+        solutions_map["reference_tests"] = extracted_ref_tests
+
     primary_starter = (
         starter_map.get(body.target_language)
-        or next(iter(starter_map.values()), "")
-        if isinstance(starter_map, dict)
-        else ""
+        or next((v for k, v in starter_map.items() if k != "starter_tests"), "")
     )
     formatted_description = format_question_with_code_blocks(
         generated.get("description", ""),
@@ -692,7 +723,7 @@ async def forge_problem(
         examples=generated.get("examples", []),
         constraints=generated.get("constraints", []),
         starter_codes=starter_map,
-        solutions=generated.get("solutions", {}),
+        solutions=solutions_map,
         editorial=generated.get("editorial"),
         test_cases=generated.get("test_cases", []),
         hints=generated.get("hints", []),
@@ -761,22 +792,31 @@ async def export_problem_to_card(
         or (p.starter_codes or {}).get(f"{lang}_tests")
         or (p.starter_codes or {}).get("tests")
     )
+    ref_tests = (
+        (p.solutions or {}).get("reference_tests")
+        or (p.solutions or {}).get(f"{lang}_tests")
+        or (p.starter_codes or {}).get("reference_tests")
+    )
+    clean_sol, clean_ref_tests = split_solution_and_reference_tests(sol, ref_tests, is_code=True)
+    clean_starter = strip_exhaustive_assignment_comments(starter, strip_short_todo=False) if starter else ""
 
     raw_front = f"### {p.title}\n\n{p.description}\n\n**Constraints:**\n" + "\n".join(
         f"- {c}" for c in p.constraints
     )
     fv = {
-        "Front": format_question_with_code_blocks(raw_front, starter_code=starter, language=lang),
-        "Back": sol,
+        "Front": format_question_with_code_blocks(raw_front, starter_code=clean_starter, language=lang),
+        "Back": clean_sol,
         "title": p.title,
-        "starter_code": starter,
+        "starter_code": clean_starter,
         "language": lang,
         "test_cases": p.test_cases or [],
         "difficulty": p.difficulty,
         "category": p.category,
     }
     if starter_tests:
-        fv["starter_tests"] = starter_tests
+        fv["starter_tests"] = strip_exhaustive_assignment_comments(starter_tests, strip_short_todo=False)
+    if clean_ref_tests:
+        fv["reference_tests"] = clean_ref_tests
 
     note = Note(
         id=uuid.uuid4(),

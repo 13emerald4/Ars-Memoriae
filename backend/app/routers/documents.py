@@ -37,7 +37,11 @@ from app.services import document_service, ir_service, tree_service
 from app.services.document_service import DocumentError
 from app.services.grading_service import GradingService, GradingUnavailable
 from app.services.note_service import default_note_type, sync_cards
-from app.services.question_format_service import format_question_with_code_blocks
+from app.services.question_format_service import (
+    format_question_with_code_blocks,
+    split_solution_and_reference_tests,
+    strip_exhaustive_assignment_comments,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -339,6 +343,13 @@ async def accept_deck(
 
     for i, item in enumerate(body.cards):
         is_cloze = item.kind == "cloze"
+        is_code = (
+            item.kind == "code"
+            or bool(item.starter_code)
+            or bool(item.starter_tests)
+            or bool(item.reference_tests)
+            or bool(item.test_cases)
+        )
         if is_cloze:
             if not (item.cloze_text or "").strip():
                 warnings.append(f"card {i}: cloze with no cloze_text — skipped")
@@ -348,14 +359,36 @@ async def accept_deck(
             if not item.front.strip() or not item.back.strip():
                 warnings.append(f"card {i}: front and back are both required — skipped")
                 continue
+            clean_back, clean_ref_tests = split_solution_and_reference_tests(
+                item.back,
+                item.reference_tests,
+                is_code=is_code,
+            )
             fields = {
                 "Front": format_question_with_code_blocks(
                     item.front,
-                    starter_code=getattr(item, "starter_code", None),
-                    language=getattr(item, "language", None),
+                    starter_code=item.starter_code,
+                    language=item.language,
                 ),
-                "Back": item.back,
+                "Back": clean_back,
             }
+            if clean_ref_tests:
+                fields["reference_tests"] = clean_ref_tests
+            if is_code or clean_ref_tests:
+                if item.title:
+                    fields["title"] = item.title
+                if item.starter_code:
+                    fields["starter_code"] = strip_exhaustive_assignment_comments(
+                        item.starter_code, strip_short_todo=False
+                    )
+                if item.starter_tests:
+                    fields["starter_tests"] = strip_exhaustive_assignment_comments(
+                        item.starter_tests, strip_short_todo=False
+                    )
+                if item.test_cases:
+                    fields["test_cases"] = item.test_cases
+                if item.language:
+                    fields["language"] = item.language
 
         extract_id = None
         if item.extract_id:
@@ -365,7 +398,12 @@ async def accept_deck(
             else:
                 warnings.append(f"card {i}: citation did not belong to this document — dropped")
 
-        nt = await default_note_type(db, user, "cloze" if is_cloze else "basic")
+        nt = await default_note_type(
+            db,
+            user,
+            "cloze" if is_cloze else "basic",
+            grading_profile="math_code" if (is_code and not is_cloze) else "short_answer",
+        )
         note = Note(user_id=user.id, note_type_id=nt.id, field_values=fields)
         db.add(note)
         await db.flush()

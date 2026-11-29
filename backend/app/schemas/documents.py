@@ -20,10 +20,16 @@ class CitedCard(BaseModel):
     propose-then-confirm shape as LLM grading and IR card generation.
     """
 
-    kind: str = "qa"  # "qa" | "cloze"
+    kind: str = "qa"  # "qa" | "cloze" | "code"
+    title: str | None = None
     front: str = ""
     back: str = ""
     cloze_text: str | None = None
+    starter_code: str | None = Field(default=None, max_length=15_000)
+    starter_tests: str | None = Field(default=None, max_length=20_000)
+    reference_tests: str | None = Field(default=None, max_length=30_000)
+    test_cases: list[dict] = Field(default_factory=list)
+    language: str | None = Field(default=None, max_length=30)
     quote: str = ""
     # False when the quote could not be found in the source passage — a
     # hallucinated citation, which the UI must not present as a real one.

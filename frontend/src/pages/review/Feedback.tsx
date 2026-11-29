@@ -29,17 +29,29 @@ export function GradeReasoning({
   onGradeWithModel?: (m: string) => void
 }) {
   const pct = Math.round(result.confidence * 100)
+  const hasSeparateAxes =
+    result.solution_score !== undefined && result.solution_score !== null ||
+    result.tests_score !== undefined && result.tests_score !== null ||
+    Boolean(result.tests_skipped_reason)
+
+  const testsSkippedLabel =
+    result.tests_skipped_reason === 'unchanged_starter'
+      ? 'Not graded (unchanged starter tests)'
+      : result.tests_skipped_reason === 'not_submitted'
+      ? 'Not graded (no tests submitted)'
+      : 'Not graded'
+
   return (
     <div className="rounded-lg border border-ink-line bg-ink p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {result.score !== null && (
             <span className={`chip text-base font-semibold ${GRADE_STYLE[result.suggested_grade]}`}>
-              {Math.round(result.score)}%
+              {hasSeparateAxes ? `Combined ${Math.round(result.score)}%` : `${Math.round(result.score)}%`}
             </span>
           )}
           <span className={`chip capitalize ${GRADE_STYLE[result.suggested_grade]}`}>
-            {result.suggested_grade}
+            {hasSeparateAxes ? `FSRS: ${result.suggested_grade}` : result.suggested_grade}
           </span>
           <span className="chip">model confidence {pct}%</span>
           {result.model_used && <span className="chip">{result.model_used}</span>}
@@ -58,6 +70,7 @@ export function GradeReasoning({
               grading={grading}
               hasAnswer={hasAnswer}
               isRevealed={true}
+              align="end"
               onSelectModel={onSelectModel}
               onGradeWithModel={onGradeWithModel}
             />
@@ -65,7 +78,71 @@ export function GradeReasoning({
         )}
       </div>
 
-      {result.reasoning && <p className="mt-3 text-sm text-slate-300">{result.reasoning}</p>}
+      {hasSeparateAxes && (
+        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="rounded-lg border border-sky-500/25 bg-[#0f1623] p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-sky-300">
+                Your Answer (Code)
+              </span>
+              {result.solution_score !== undefined && result.solution_score !== null ? (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`chip text-xs font-bold ${
+                      GRADE_STYLE[result.solution_grade || result.suggested_grade]
+                    }`}
+                  >
+                    {Math.round(result.solution_score)}%
+                  </span>
+                  {result.solution_grade && (
+                    <span className={`chip text-[0.6875rem] capitalize ${GRADE_STYLE[result.solution_grade]}`}>
+                      {result.solution_grade}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[0.6875rem] text-slate-400 italic">Not applicable / not graded</span>
+              )}
+            </div>
+            {result.solution_reasoning && (
+              <p className="text-xs text-slate-300 leading-relaxed">{result.solution_reasoning}</p>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-indigo-500/25 bg-[#121526] p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-indigo-300">
+                Tests (Unit Suite)
+              </span>
+              {result.tests_score !== undefined && result.tests_score !== null ? (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`chip text-xs font-bold ${
+                      GRADE_STYLE[result.tests_grade || result.suggested_grade]
+                    }`}
+                  >
+                    {Math.round(result.tests_score)}%
+                  </span>
+                  {result.tests_grade && (
+                    <span className={`chip text-[0.6875rem] capitalize ${GRADE_STYLE[result.tests_grade]}`}>
+                      {result.tests_grade}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[0.6875rem] text-slate-400 italic">{testsSkippedLabel}</span>
+              )}
+            </div>
+            {result.tests_reasoning && (
+              <p className="text-xs text-slate-300 leading-relaxed">{result.tests_reasoning}</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!hasSeparateAxes && result.reasoning && (
+        <p className="mt-3 text-sm text-slate-300">{result.reasoning}</p>
+      )}
 
       {result.needs_confirmation && (
         <p className="mt-3 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">

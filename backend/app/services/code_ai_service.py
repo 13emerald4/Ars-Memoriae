@@ -25,17 +25,17 @@ Requirements:
 1. Clear problem statement with formatted markdown, mathematical notation ($O(N)$), and constraints. Place any code snippets, function/class signatures, or type definitions inside the problem statement in fenced markdown code blocks (e.g. ```typescript ... ``` or ```python ... ```) so they render in an IDE.
 2. 2-3 comprehensive examples with Input, Output, and Explanation.
 3. Realistic constraints (e.g. array length, integer bounds, valid types).
-4. Idiomatic starter code with function/class definition and docstring:
+4. Clean starter code with function/class signature stub ONLY (do NOT repeat exhaustive assignment instructions or long JSDoc walls from description):
    - For TypeScript: if modeling Result or fallible operations, use the standard CPSC 210 Result type with 'error':
      type Result<T, E = string> = {{ ok: true; value: T }} | {{ ok: false; error: E }};
    - For async operations, use modern async/await and Promise signatures.
-5. Unit Testing Suite (`starter_tests`) using CPSC 210 conventions:
+5. Unit Testing Suite (`starter_tests` for minimal starter stub, `reference_tests` for complete reference suite) using CPSC 210 conventions:
    - Use `test('description', checkExpect(() => actual, expected))` where checkExpect takes the actual call thunk first, expected second.
    - For error testing on functions that throw: `test('description', checkError(() => actualFunctionCall(), 'expected error message'))`.
    - For unwrapping / checking Result types: use `assertOk(r)` (returns value) and `assertErr(r)` (returns error).
    - For async tests: use `checkExpect(async () => await asyncFn(...), expected)`.
-   - Include normal cases, boundary threshold limits, and error/Result edge cases.
-6. Optimal reference solution with comments.
+   - Include normal cases, boundary threshold limits, and error/Result edge cases in `reference_tests`. NEVER include unit tests inside `solutions`.
+6. Clean optimal reference solution code ONLY in `solutions` — do NOT repeat exhaustive assignment instructions, long JSDoc walls, or unit tests inside `solutions`.
 7. In-depth editorial explaining pattern intuition, step-by-step walkthrough, and time/space complexity proof.
 8. 4-6 diverse test cases (including edge cases like empty, single element, threshold bounds, duplicates).
 9. 3 progressive hints (Conceptual -> Directional -> Edge Case).
@@ -56,7 +56,8 @@ Respond with ONLY a JSON object conforming to this schema:
     "python": "class Solution:\\n    def solve(self, nums: list[int]) -> int:\\n        pass\\n",
     "typescript": "function solve(nums: number[]): number {{\\n    return 0;\\n}}\\n"
   }},
-  "starter_tests": "// Unit Testing Suite\\ntest('sample case', checkExpect(() => solve([1, 2, 3]), 3));\\n\\ntest('boundary threshold', checkExpect(() => solve([]), 0));\\n",
+  "starter_tests": "// Starter unit tests\\ntest('sample case', checkExpect(() => solve([1, 2, 3]), 3));\\n",
+  "reference_tests": "// Complete reference unit test suite\\ntest('sample case', checkExpect(() => solve([1, 2, 3]), 3));\\n\\ntest('boundary threshold', checkExpect(() => solve([]), 0));\\n",
   "solutions": {{
     "python": "class Solution:\\n    def solve(self, nums: list[int]) -> int:\\n        return len(nums)\\n",
     "typescript": "function solve(nums: number[]): number {{\\n    return nums.length;\\n}}\\n"

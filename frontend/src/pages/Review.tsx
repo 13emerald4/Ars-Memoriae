@@ -355,6 +355,16 @@ export default function Review() {
   })
   const [popoutShowProblem, setPopoutShowProblem] = useState(false)
   const [popoutShowLexicon, setPopoutShowLexicon] = useState(false)
+  const [popoutBoxCollapsed, setPopoutBoxCollapsed] = useState<boolean>(
+    () => storage.get('memorization.popoutBoxCollapsed') === '1',
+  )
+  const togglePopoutBoxCollapsed = useCallback(() => {
+    setPopoutBoxCollapsed((prev) => {
+      const next = !prev
+      storage.set('memorization.popoutBoxCollapsed', next ? '1' : '0')
+      return next
+    })
+  }, [])
   const [workbenchMarginCollapsed, setWorkbenchMarginCollapsed] = useState(false)
 
   const handleDockBackIde = useCallback(() => {
@@ -1474,7 +1484,11 @@ export default function Review() {
     [item, answer, testCode, activeModel, user],
   )
 
-  async function grade(targetModel?: string, allowSmaller: boolean = false) {
+  async function grade(
+    targetModel?: string,
+    allowSmaller: boolean = false,
+    gradeTarget: 'both' | 'solution' | 'tests' = 'both',
+  ) {
     if (!item || item.kind !== 'card') return
 
     // Abort previous in-flight grading if still running
@@ -1495,6 +1509,7 @@ export default function Review() {
         model: modelToUse,
         allow_smaller_model: allowSmaller,
         language: isCurrentCodeCard ? codeLanguage : undefined,
+        grade_target: isCurrentCodeCard ? gradeTarget : undefined,
         signal: abortController.signal,
       })
       if (abortController.signal.aborted) return
@@ -2094,7 +2109,7 @@ export default function Review() {
       }
       if (altKey('KeyG')) {
         e.preventDefault()
-        void (answer.trim() ? grade() : reveal())
+        void (answer.trim() || (isCurrentCodeCard && testCode.trim()) ? grade() : reveal())
       }
       if (altKey('KeyP')) {
         e.preventDefault()
@@ -2106,7 +2121,7 @@ export default function Review() {
       }
       if (!revealed && (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) && !isEditorTyping) {
         e.preventDefault()
-        void (llmEnabled && answer.trim() ? grade() : reveal())
+        void (llmEnabled && (answer.trim() || (isCurrentCodeCard && testCode.trim())) ? grade() : reveal())
       }
       // Blitz fast-action: In Blitz Mode without active typing, Spacebar reveals
       if (!revealed && blitzActive && e.key === ' ' && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -2735,9 +2750,9 @@ export default function Review() {
                                 ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
-                            title="Classic TDD: Solution on left, Unit Tests on right"
+                            title="Classic TDD: Your Answer on left, Tests on right"
                           >
-                            <span>Sol</span>
+                            <span>Your Answer</span>
                             <span className="text-slate-500">↔</span>
                             <span>Tests</span>
                           </button>
@@ -2752,11 +2767,11 @@ export default function Review() {
                                 ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
-                            title="Compare Reference Solution alongside Solution"
+                            title="Compare Solution alongside Your Answer"
                           >
-                            <span>Ref</span>
+                            <span>Solution</span>
                             <span className="text-slate-500">↔</span>
-                            <span>Sol</span>
+                            <span>Your Answer</span>
                           </button>
                           <button
                             type="button"
@@ -2769,9 +2784,9 @@ export default function Review() {
                                 ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
-                            title="Compare Reference Solution alongside Unit Tests"
+                            title="Compare Solution alongside Tests"
                           >
-                            <span>Ref</span>
+                            <span>Solution</span>
                             <span className="text-slate-500">↔</span>
                             <span>Tests</span>
                           </button>
@@ -2786,11 +2801,11 @@ export default function Review() {
                                 ? 'bg-purple-600/40 text-purple-100 border border-purple-500/60 shadow-sm font-semibold'
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
-                            title="Compare Unit Tests alongside Completed Reference Tests"
+                            title="Compare Tests alongside Tests Solution"
                           >
                             <span>Tests</span>
                             <span className="text-slate-500">↔</span>
-                            <span>Ref Tests</span>
+                            <span>Tests Solution</span>
                           </button>
                           <button
                             type="button"
@@ -2817,7 +2832,19 @@ export default function Review() {
                               ? 'bg-sky-600/30 text-sky-200 border border-sky-500/50 shadow-sm'
                               : 'text-slate-400 hover:text-slate-200'
                           }`}
-                          title="Solution (Alt+T)"
+                          title="Your Answer (Alt+T)"
+                        >
+                          <span>Your Answer</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveEditorTab('reference')}
+                          className={`px-2.5 py-1 text-xs font-medium rounded transition flex items-center gap-1.5 cursor-pointer ${
+                            activeEditorTab === 'reference'
+                              ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50 shadow-sm'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                          title="Solution"
                         >
                           <span>Solution</span>
                         </button>
@@ -2829,25 +2856,12 @@ export default function Review() {
                               ? 'bg-indigo-600/30 text-indigo-200 border border-indigo-500/50 shadow-sm'
                               : 'text-slate-400 hover:text-slate-200'
                           }`}
-                          title="Unit Tests (Alt+T)"
+                          title="Tests (Alt+T)"
                         >
-                          <span>Unit Tests</span>
+                          <span>Tests</span>
                           {testCode.trim() && (
                             <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
                           )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActiveEditorTab('reference')}
-                          className={`px-2.5 py-1 text-xs font-medium rounded transition flex items-center gap-1.5 cursor-pointer ${
-                            activeEditorTab === 'reference'
-                              ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50 shadow-sm'
-                              : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                          title="Reference"
-                        >
-                          
-                          <span>Reference</span>
                         </button>
                         {Boolean(cleanRefTestsCode.trim()) && (
                           <button
@@ -2858,9 +2872,9 @@ export default function Review() {
                                 ? 'bg-purple-600/30 text-purple-200 border border-purple-500/50 shadow-sm'
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
-                            title="Ref Tests"
+                            title="Tests Solution"
                           >
-                            <span>Ref Tests</span>
+                            <span>Tests Solution</span>
                           </button>
                         )}
                         <button
@@ -3206,7 +3220,9 @@ export default function Review() {
                         height={effectiveEditorHeight}
                         fillHeight={shouldFillTiledHeight}
                         onRun={() => void handleRunReviewCode()}
-                        onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                        onSubmit={() =>
+                          void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
+                        }
                         activeLineHint={activeLineHint}
                         lineHintLoading={lineHintLoading}
                         onRequestLineHint={handleRequestLineHint}
@@ -3214,7 +3230,12 @@ export default function Review() {
                         onCursorChange={(l) => {
                           if (tileLeftTab === 'solution') setEditorCursorLine(l)
                         }}
-                        onGradeSolution={() => void (answer.trim() ? grade() : reveal())}
+                        onGradeSolution={() =>
+                          void (answer.trim() || testCode.trim() ? grade(undefined, false, 'both') : reveal())
+                        }
+                        onGradeTests={() =>
+                          void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                        }
                         grading={grading}
                         learnMode={learnMode}
                         overlookedPhrases={overlookedTerms}
@@ -3268,7 +3289,9 @@ export default function Review() {
                         height={effectiveEditorHeight}
                         fillHeight={shouldFillTiledHeight}
                         onRun={() => void handleRunReviewCode()}
-                        onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                        onSubmit={() =>
+                          void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
+                        }
                         activeLineHint={activeLineHint}
                         lineHintLoading={lineHintLoading}
                         onRequestLineHint={handleRequestLineHint}
@@ -3276,7 +3299,12 @@ export default function Review() {
                         onCursorChange={(l) => {
                           if (tileRightTab === 'solution') setEditorCursorLine(l)
                         }}
-                        onGradeSolution={() => void (answer.trim() ? grade() : reveal())}
+                        onGradeSolution={() =>
+                          void (answer.trim() || testCode.trim() ? grade(undefined, false, 'both') : reveal())
+                        }
+                        onGradeTests={() =>
+                          void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                        }
                         grading={grading}
                         learnMode={learnMode}
                         overlookedPhrases={overlookedTerms}
@@ -3445,7 +3473,9 @@ export default function Review() {
                       fillHeight={inPopout}
                       height={effectiveEditorHeight}
                       onRun={() => void handleRunReviewCode()}
-                      onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                      onSubmit={() =>
+                        void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
+                      }
                       activeModel={activeModel}
                       onActiveModelChange={(m) => void handleSwitchModel(m)}
                       activeLineHint={activeEditorTab === 'solution' ? activeLineHint : null}
@@ -3453,8 +3483,20 @@ export default function Review() {
                       onRequestLineHint={activeEditorTab === 'solution' ? handleRequestLineHint : undefined}
                       onDismissLineHint={() => setActiveLineHint(null)}
                       onCursorChange={(l) => setEditorCursorLine(l)}
-                      onGradeSolution={activeEditorTab === 'solution' ? () => void (answer.trim() ? grade() : reveal()) : undefined}
-                      grading={activeEditorTab === 'solution' ? grading : false}
+                      onGradeSolution={
+                        activeEditorTab === 'solution'
+                          ? () =>
+                              void (answer.trim() || testCode.trim()
+                                ? grade(undefined, false, 'both')
+                                : reveal())
+                          : activeEditorTab === 'tests'
+                          ? () =>
+                              void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                          : undefined
+                      }
+                      grading={
+                        activeEditorTab === 'solution' || activeEditorTab === 'tests' ? grading : false
+                      }
                       context={item?.front || item?.deck_name}
                       deckId={item?.kind === 'card' ? item.deck_or_source_id : null}
                       cardId={item?.id ?? null}
@@ -3551,7 +3593,7 @@ export default function Review() {
                     runResult={codeRunResult}
                     running={codeRunning}
                     onRun={handleRunReviewCode}
-                    onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                    onSubmit={() => void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())}
                     submitting={grading}
                     dockPosition="right"
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
@@ -3618,7 +3660,7 @@ export default function Review() {
                     runResult={codeRunResult}
                     running={codeRunning}
                     onRun={handleRunReviewCode}
-                    onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                    onSubmit={() => void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())}
                     submitting={grading}
                     dockPosition="bottom"
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
@@ -3632,7 +3674,7 @@ export default function Review() {
                   runResult={codeRunResult}
                   running={codeRunning}
                   onRun={handleRunReviewCode}
-                  onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                  onSubmit={() => void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())}
                   submitting={grading}
                   dockPosition="bottom"
                   onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
@@ -3766,6 +3808,7 @@ export default function Review() {
                 className="text-xs leading-relaxed text-slate-200"
                 codeLanguage={codeLanguage}
                 deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                plainCodeBlocks
               />
               {(item.time_complexity || item.space_complexity || (item.edge_cases && item.edge_cases.length > 0)) && (
                 <div className="rounded-lg border border-ink-line/70 bg-ink-soft/40 p-3 space-y-2 text-xs">
@@ -4309,9 +4352,18 @@ export default function Review() {
             ) : (
               <div
                 style={
-                  workbenchLayout.isStacked ? undefined : { width: `${workbenchLayout.leftWidthPercent}%` }
+                  workbenchLayout.isStacked
+                    ? undefined
+                    : {
+                        width:
+                          isIdePoppedOut && popoutBoxCollapsed
+                            ? 'calc(100% - 54px)'
+                            : `${workbenchLayout.leftWidthPercent}%`,
+                      }
                 }
-                className={`@container card space-y-4 min-w-[260px] flex-shrink-0 ${
+                className={`@container card space-y-4 min-w-[260px] ${
+                  isIdePoppedOut && popoutBoxCollapsed && !workbenchLayout.isStacked ? 'flex-1' : 'flex-shrink-0'
+                } ${
                   workbenchLayout.columnsSwapped ? 'order-3' : 'order-1'
                 } ${workbenchLayout.isStacked ? 'w-full' : 'overflow-y-auto scroll-stable max-h-[calc(100vh-140px)]'}`}
               >
@@ -4471,6 +4523,7 @@ export default function Review() {
                   className="text-base leading-relaxed text-slate-200"
                   codeLanguage={codeLanguage}
                   deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                  plainCodeBlocks
                 />
               </div>
 
@@ -4538,6 +4591,7 @@ export default function Review() {
                           installedModels={installedModels}
                           grading={grading}
                           hasAnswer={Boolean(answer.trim())}
+                          align="start"
                           onSelectModel={(m) => void handleSwitchModel(m)}
                           onGradeWithModel={(m) => void handleGradeWithModel(m)}
                           onModelsUpdated={(models) =>
@@ -4885,7 +4939,7 @@ export default function Review() {
             )}
 
             {/* Splitter between Problem Column & Workbench Column */}
-            {!workbenchLayout.leftCollapsed && !workbenchLayout.isStacked && (
+            {!workbenchLayout.leftCollapsed && !(isIdePoppedOut && popoutBoxCollapsed) && !workbenchLayout.isStacked && (
               <div className="order-2 flex items-stretch">
                 <ResizableSplitter
                   direction="horizontal"
@@ -4902,6 +4956,98 @@ export default function Review() {
             )}
 
             {/* Right Column: Code Editor & Test Console */}
+            {isIdePoppedOut && popoutBoxCollapsed ? (
+              workbenchLayout.isStacked ? (
+                <div
+                  className={`w-full rounded-xl border border-ink-line bg-[#161a22]/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-md ${
+                    workbenchLayout.columnsSwapped ? 'order-1' : 'order-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs text-slate-200 font-semibold">
+                    <span className="text-sky-400 text-sm">⧉</span>
+                    <span>IDE Popped Out in Separate Window</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => idePopupRef.current?.focus()}
+                      className="chip cursor-pointer border-sky-500/40 bg-sky-950/60 text-sky-200 hover:bg-sky-900/60 transition"
+                      title="Bring the separate IDE window to the front"
+                    >
+                      Bring to Front
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDockBackIde}
+                      className="chip cursor-pointer border-ink-line text-slate-300 hover:text-white hover:border-slate-500 transition"
+                      title="Dock IDE back into this window (Esc / Alt+P)"
+                    >
+                      ⤓ Dock
+                    </button>
+                    <button
+                      type="button"
+                      onClick={togglePopoutBoxCollapsed}
+                      className="chip cursor-pointer border-ink-line text-slate-400 hover:text-sky-300 hover:border-sky-500/40 transition"
+                      title="Expand IDE Popped Out panel"
+                      aria-label="Expand IDE Popped Out panel"
+                    >
+                      Expand ▾
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className={`flex flex-col items-center py-4 px-1.5 bg-[#161a22] border border-ink-line rounded-xl select-none shrink-0 self-stretch my-0.5 mx-1 shadow-md min-h-[260px] ${
+                    workbenchLayout.columnsSwapped ? 'order-1' : 'order-3'
+                  }`}
+                  style={{ width: '44px' }}
+                >
+                  <button
+                    type="button"
+                    onClick={togglePopoutBoxCollapsed}
+                    className="w-6 h-6 rounded-full bg-sky-950 border border-sky-500/50 text-sky-300 flex items-center justify-center text-xs font-bold shadow hover:scale-110 transition-transform mb-3 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                    title="Expand IDE Popped Out panel"
+                    aria-label="Expand IDE Popped Out panel"
+                  >
+                    {workbenchLayout.columnsSwapped ? '›' : '‹'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePopoutBoxCollapsed}
+                    className="flex-1 flex items-center justify-center cursor-pointer group focus:outline-none"
+                    title="Click to expand IDE Popped Out panel"
+                    aria-label="Expand IDE Popped Out panel"
+                  >
+                    <span
+                      className="text-[0.6875rem] font-semibold text-slate-400 group-hover:text-sky-200 tracking-wider uppercase whitespace-nowrap transition-colors"
+                      style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                    >
+                      IDE Popped Out
+                    </span>
+                  </button>
+                  <div className="flex flex-col items-center gap-1.5 mt-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => idePopupRef.current?.focus()}
+                      className="w-7 h-7 rounded-lg bg-sky-950/70 border border-sky-500/40 text-sky-300 hover:bg-sky-900/80 hover:text-white flex items-center justify-center text-xs transition cursor-pointer"
+                      title="Bring separate IDE window to front"
+                      aria-label="Bring separate IDE window to front"
+                    >
+                      ⧉
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDockBackIde}
+                      className="w-7 h-7 rounded-lg bg-slate-800/80 border border-slate-600/60 text-slate-300 hover:bg-slate-700 hover:text-white flex items-center justify-center text-xs transition cursor-pointer"
+                      title="Dock IDE back into this window (Esc / Alt+P)"
+                      aria-label="Dock IDE back into this window"
+                    >
+                      ⤓
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : (
             <div
               style={
                 workbenchLayout.isStacked
@@ -4917,7 +5063,17 @@ export default function Review() {
               } ${workbenchLayout.isStacked ? 'w-full' : ''}`}
             >
               {isIdePoppedOut ? (
-                <div className="card border border-ink-line bg-[#161a22]/80 p-8 flex flex-col items-center justify-center text-center space-y-4 min-h-[460px] shadow-xl">
+                <div className="relative card border border-ink-line bg-[#161a22]/80 p-8 flex flex-col items-center justify-center text-center space-y-4 min-h-[460px] shadow-xl">
+                  <button
+                    type="button"
+                    onClick={togglePopoutBoxCollapsed}
+                    className="absolute top-3 right-3 chip cursor-pointer border-ink-line text-slate-400 hover:text-sky-300 hover:border-sky-500/40 transition-colors flex items-center gap-1"
+                    title="Collapse this placeholder box to give Problem Description full width"
+                    aria-label="Collapse IDE Popped Out box"
+                  >
+                    <span>{workbenchLayout.isStacked ? '▴' : workbenchLayout.columnsSwapped ? '‹' : '›'}</span>
+                    <span>Collapse</span>
+                  </button>
                   <div className="w-16 h-16 rounded-2xl bg-sky-950/80 border border-sky-500/40 text-sky-400 flex items-center justify-center text-3xl shadow-lg ring-1 ring-sky-500/30">
                     ⧉
                   </div>
@@ -4951,6 +5107,7 @@ export default function Review() {
                 renderIdeWorkbench(false)
               )}
             </div>
+            )}
           {isIdePoppedOut &&
             idePopupRef.current &&
             createPortal(
@@ -5252,6 +5409,7 @@ export default function Review() {
                 className="text-lg leading-relaxed text-slate-100"
                 codeLanguage={codeLanguage}
                 deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                plainCodeBlocks
               />
             )}
 
@@ -5567,9 +5725,9 @@ export default function Review() {
                                       ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
                                       : 'text-slate-400 hover:text-slate-200'
                                   }`}
-                                  title="Classic TDD: Solution on left, Unit Tests on right"
+                                  title="Classic TDD: Your Answer on left, Tests on right"
                                 >
-                                  <span>Sol</span>
+                                  <span>Your Answer</span>
                                   <span className="text-slate-500">↔</span>
                                   <span>Tests</span>
                                 </button>
@@ -5584,11 +5742,11 @@ export default function Review() {
                                       ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
                                       : 'text-slate-400 hover:text-slate-200'
                                   }`}
-                                  title="Compare Reference Solution alongside Solution"
+                                  title="Compare Solution alongside Your Answer"
                                 >
-                                  <span>Ref</span>
+                                  <span>Solution</span>
                                   <span className="text-slate-500">↔</span>
-                                  <span>Sol</span>
+                                  <span>Your Answer</span>
                                 </button>
                                 <button
                                   type="button"
@@ -5601,9 +5759,9 @@ export default function Review() {
                                       ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
                                       : 'text-slate-400 hover:text-slate-200'
                                   }`}
-                                  title="Compare Reference Solution alongside Unit Tests"
+                                  title="Compare Solution alongside Tests"
                                 >
-                                  <span>Ref</span>
+                                  <span>Solution</span>
                                   <span className="text-slate-500">↔</span>
                                   <span>Tests</span>
                                 </button>
@@ -5618,11 +5776,11 @@ export default function Review() {
                                       ? 'bg-purple-600/40 text-purple-100 border border-purple-500/60 shadow-sm font-semibold'
                                       : 'text-slate-400 hover:text-slate-200'
                                   }`}
-                                  title="Compare Unit Tests alongside Completed Reference Tests"
+                                  title="Compare Tests alongside Tests Solution"
                                 >
                                   <span>Tests</span>
                                   <span className="text-slate-500">↔</span>
-                                  <span>Ref Tests</span>
+                                  <span>Tests Solution</span>
                                 </button>
                                 <button
                                   type="button"
@@ -5649,9 +5807,20 @@ export default function Review() {
                                     ? 'bg-sky-600/30 text-sky-200 border border-sky-500/50 shadow-sm'
                                     : 'text-slate-400 hover:text-slate-200'
                                 }`}
-                                title="Edit implementation logic (Alt+T to toggle)"
+                                title="Edit your answer (Alt+T to toggle)"
                               >
-                                <span>Sol</span>
+                                <span>Your Answer</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActiveEditorTab('reference')}
+                                className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1.5 cursor-pointer ${
+                                  activeEditorTab === 'reference'
+                                    ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50 shadow-sm'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                                title="View solution"
+                              >
                                 <span>Solution</span>
                               </button>
                               <button
@@ -5665,23 +5834,9 @@ export default function Review() {
                                 title="Write unit tests with assertions (Alt+T to toggle)"
                               >
                                 <span>Tests</span>
-                                <span>Unit Tests</span>
                                 {testCode.trim() && (
                                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
                                 )}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActiveEditorTab('reference')}
-                                className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1.5 cursor-pointer ${
-                                  activeEditorTab === 'reference'
-                                    ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50 shadow-sm'
-                                    : 'text-slate-400 hover:text-slate-200'
-                                }`}
-                                title="View reference model solution"
-                              >
-                                
-                                <span>Reference</span>
                               </button>
                               {Boolean(cleanRefTestsCode.trim()) && (
                                 <button
@@ -5692,10 +5847,9 @@ export default function Review() {
                                       ? 'bg-purple-600/30 text-purple-200 border border-purple-500/50 shadow-sm'
                                       : 'text-slate-400 hover:text-slate-200'
                                   }`}
-                                  title="View completed reference test suite"
+                                  title="View tests solution"
                                 >
-                                  <span>Tests</span>
-                                  <span>Ref Tests</span>
+                                  <span>Tests Solution</span>
                                 </button>
                               )}
                               <button
@@ -5931,7 +6085,9 @@ export default function Review() {
                             onCopyRefTests={handleCopyReferenceTests}
                             height="340px"
                             onRun={() => void handleRunReviewCode()}
-                            onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                            onSubmit={() =>
+                              void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
+                            }
                             activeLineHint={activeLineHint}
                             lineHintLoading={lineHintLoading}
                             onRequestLineHint={handleRequestLineHint}
@@ -5939,7 +6095,12 @@ export default function Review() {
                             onCursorChange={(l) => {
                               if (tileLeftTab === 'solution') setEditorCursorLine(l)
                             }}
-                            onGradeSolution={() => void (answer.trim() ? grade() : reveal())}
+                            onGradeSolution={() =>
+                              void (answer.trim() || testCode.trim() ? grade(undefined, false, 'both') : reveal())
+                            }
+                            onGradeTests={() =>
+                              void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                            }
                             grading={grading}
                             learnMode={learnMode}
                             overlookedPhrases={overlookedTerms}
@@ -5976,7 +6137,9 @@ export default function Review() {
                             onCopyRefTests={handleCopyReferenceTests}
                             height="340px"
                             onRun={() => void handleRunReviewCode()}
-                            onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                            onSubmit={() =>
+                              void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
+                            }
                             activeLineHint={activeLineHint}
                             lineHintLoading={lineHintLoading}
                             onRequestLineHint={handleRequestLineHint}
@@ -5984,7 +6147,12 @@ export default function Review() {
                             onCursorChange={(l) => {
                               if (tileRightTab === 'solution') setEditorCursorLine(l)
                             }}
-                            onGradeSolution={() => void (answer.trim() ? grade() : reveal())}
+                            onGradeSolution={() =>
+                              void (answer.trim() || testCode.trim() ? grade(undefined, false, 'both') : reveal())
+                            }
+                            onGradeTests={() =>
+                              void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                            }
                             grading={grading}
                             learnMode={learnMode}
                             overlookedPhrases={overlookedTerms}
@@ -6135,7 +6303,9 @@ export default function Review() {
                             language={codeLanguage}
                             height="320px"
                             onRun={() => void handleRunReviewCode()}
-                            onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                            onSubmit={() =>
+                              void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
+                            }
                             activeModel={activeModel}
                             onActiveModelChange={(m) => void handleSwitchModel(m)}
                             activeLineHint={activeEditorTab === 'solution' ? activeLineHint : null}
@@ -6143,8 +6313,20 @@ export default function Review() {
                             onRequestLineHint={activeEditorTab === 'solution' ? handleRequestLineHint : undefined}
                             onDismissLineHint={() => setActiveLineHint(null)}
                             onCursorChange={(l) => setEditorCursorLine(l)}
-                            onGradeSolution={activeEditorTab === 'solution' ? () => void (answer.trim() ? grade() : reveal()) : undefined}
-                            grading={activeEditorTab === 'solution' ? grading : false}
+                            onGradeSolution={
+                              activeEditorTab === 'solution'
+                                ? () =>
+                                    void (answer.trim() || testCode.trim()
+                                      ? grade(undefined, false, 'both')
+                                      : reveal())
+                                : activeEditorTab === 'tests'
+                                ? () =>
+                                    void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                                : undefined
+                            }
+                            grading={
+                              activeEditorTab === 'solution' || activeEditorTab === 'tests' ? grading : false
+                            }
                             context={item?.front || item?.deck_name}
                             deckId={item?.kind === 'card' ? item.deck_or_source_id : null}
                             cardId={item?.id ?? null}
@@ -6166,7 +6348,7 @@ export default function Review() {
                       runResult={codeRunResult}
                       running={codeRunning}
                       onRun={handleRunReviewCode}
-                      onSubmit={() => void (llmEnabled && answer.trim() ? grade() : reveal())}
+                      onSubmit={() => void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())}
                       submitting={grading}
                     />
                   </div>
@@ -6209,6 +6391,7 @@ export default function Review() {
                       installedModels={installedModels}
                       grading={grading}
                       hasAnswer={Boolean(answer.trim())}
+                      align="start"
                       onSelectModel={(m) => void handleSwitchModel(m)}
                       onGradeWithModel={(m) => void handleGradeWithModel(m)}
                       onModelsUpdated={(models) =>

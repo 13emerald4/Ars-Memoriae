@@ -71,10 +71,20 @@ MATH_CODE_RUBRIC = """Rubric (math / code / TDD):
   * Overlooked Edge Cases: Check boundary conditions (empty input, single element, negative numbers, duplicates, large bounds). State any unhandled edge cases in missed_points and overlooked_phrases.
   * Omitted Concepts: List missing helper logic, base cases, or invariant checks in overlooked_phrases.
 - Unit Testing / TDD Evaluation:
-  * When a user provides unit tests alongside their implementation, evaluate both parts:
-    - Implementation (50%): Correct logic and edge case handling.
-    - Test Suite (50%): Boundary value coverage (testing right at threshold boundaries), partition coverage, and independent assertions. Award matched_points for thorough tests and list missing boundary tests in missed_points.
-- Partial credit: Award matched_points for correct core data structures, state transitions, loop invariants, base conditions, and well-designed test cases.
+  * Solution implementation code and Unit Tests are always graded SEPARATELY with independent scores — NEVER average or penalize Solution correctness based on missing unit tests (or vice versa).
+  * When evaluating implementation code alone, judge ONLY algorithmic logic, types, complexity, and edge-case handling.
+- Partial credit: Award matched_points for correct core data structures, state transitions, loop invariants, and base conditions.
+"""
+
+TEST_SUITE_RUBRIC = """Rubric (Unit Testing Suite ONLY):
+- Grade ONLY the student's unit test suite against the problem specification and reference test suite.
+- Do NOT penalize or adjust the test suite score for bugs in or absence of the implementation code.
+- Evaluate test quality across these criteria:
+  * Equivalence Partition Coverage: Do the tests cover all distinct valid and invalid input/output branches described in the spec?
+  * Boundary & Threshold Testing: Do tests probe both sides of exact boundaries (< vs <=, > vs >=), 0, negative values, empty inputs, and single-element inputs?
+  * Precondition, Error & Invariant Checks: Are expected errors (`checkError`, `toThrow`, `assertErr`), precondition violations, and aliasing/immutability/stateful invariants verified when required?
+  * Mutant-Catching Independence: Are assertions specific, independent, and informative (able to catch subtle bugs like swapped parameters, off-by-one thresholds, or leaked mutable references)?
+- Award matched_points for strong boundary/partition/error tests already present, and list missing test cases, partitions, or assertions in missed_points.
 """
 
 PROFILES: dict[str, str] = {
@@ -98,13 +108,37 @@ def build_prompt(
     test_code: str | None = None,
     previous_weaknesses: list[str] | None = None,
     execution_summary: str | None = None,
+    grade_scope: str = "default",
+    reference_tests: str | None = None,
 ) -> str:
-    rubric = PROFILES.get(profile, PROFILES[DEFAULT_PROFILE])
-    submission = user_answer
-    if test_code and test_code.strip():
-        submission = f"Implementation Code:\n{user_answer}\n\nAuthored Unit Test Suite:\n{test_code}"
-    if execution_summary and execution_summary.strip():
-        submission = f"{submission}\n\n{execution_summary.strip()}"
+    if grade_scope == "tests":
+        rubric = TEST_SUITE_RUBRIC
+        ref_target = (reference_tests or "").strip() or back
+        student_tests_body = (test_code or user_answer or "").strip()
+        submission = f"Student Unit Test Suite:\n{student_tests_body}"
+        if execution_summary and execution_summary.strip():
+            submission = f"{submission}\n\n{execution_summary.strip()}"
+        prompt_back = ref_target
+        prompt_card_type = f"{card_type} (Unit Test Suite ONLY — do NOT grade implementation code)"
+    elif grade_scope == "solution":
+        rubric = PROFILES.get(profile, PROFILES[DEFAULT_PROFILE])
+        submission = (
+            f"Student Implementation Code (grade ONLY this implementation — ignore unit tests):\n"
+            f"{user_answer}"
+        )
+        if execution_summary and execution_summary.strip():
+            submission = f"{submission}\n\n{execution_summary.strip()}"
+        prompt_back = back
+        prompt_card_type = f"{card_type} (Solution Implementation ONLY — score separately from Unit Tests)"
+    else:
+        rubric = PROFILES.get(profile, PROFILES[DEFAULT_PROFILE])
+        submission = user_answer
+        if test_code and test_code.strip():
+            submission = f"Implementation Code:\n{user_answer}\n\nAuthored Unit Test Suite:\n{test_code}"
+        if execution_summary and execution_summary.strip():
+            submission = f"{submission}\n\n{execution_summary.strip()}"
+        prompt_back = back
+        prompt_card_type = card_type
 
     if previous_weaknesses:
         formatted_prev = "\n".join(f"- {w}" for w in previous_weaknesses)
@@ -123,9 +157,9 @@ def build_prompt(
         )
     return BASE_PROMPT.format(
         front=front,
-        back=back,
+        back=prompt_back,
         user_answer=submission,
-        card_type=card_type,
+        card_type=prompt_card_type,
         rubric=rubric,
         previous_weaknesses_section=previous_weaknesses_section,
     )
@@ -173,13 +207,14 @@ Card Type Guidelines:
 3. For programming challenges, function specifications, or ANY question referencing a code signature, type/interface, or code snippet, emit "kind": "code" (or fence the code in "front") and ALWAYS format the code component inside "front" using a fenced markdown code block with its language tag (e.g. ```ts ... ``` or ```python ... ```) so the UI renders it inside an IDE:
    - "title": Short problem title
    - "front": Prose prompt/constraints plus a fenced code block (```ts ... ```) containing any types, interfaces, class outline, or function stub
-   - "starter_code": Type and function signature. For Result, use CPSC 210 convention: type Result<T, E = string> = {{ ok: true; value: T }} | {{ ok: false; error: E }};
-   - "starter_tests": Starter unit test suite template using CPSC 210 conventions:
+   - "starter_code": Clean starter type/function skeleton ONLY (do NOT repeat exhaustive assignment instructions or long JSDoc walls from "front"). For Result, use CPSC 210 convention: type Result<T, E = string> = {{ ok: true; value: T }} | {{ ok: false; error: E }};
+   - "starter_tests": Minimal starter unit test template (imports + 1–2 stubbed sample tests) using CPSC 210 conventions:
      * test("description", checkExpect(() => actual, expected))
      * test("description", checkError(() => ...))
      * assertOk(r) and assertErr(r)
      * For async: checkExpect(async () => await f(...), expected)
-   - "back": Complete reference solution
+   - "reference_tests": Complete reference unit test suite covering normal, boundary, and edge cases. ALWAYS place reference unit tests in "reference_tests" — NEVER inside "back".
+   - "back": Clean reference implementation code ONLY (the exact code required to solve the task). NEVER repeat exhaustive assignment instructions, long JSDoc walls, prose essays, or unit tests in "back".
    - "test_cases": [ {{"input": {{ ... }}, "expected": ...}} ]
 4. PRE-GENERATED 3-TIER SOCRATIC LESSONS (REQUIRED ON EVERY CARD):
    - "socratic_lessons": An object with ALL THREE difficulty levels — "easy", "medium", and "hard" — each containing:
@@ -196,8 +231,9 @@ Passage:
 Respond with ONLY a JSON object, no prose and no code fences:
 {{"cards": [{{"kind": "cloze|qa|code", "title": "...", "front": "...", "image": "optional diagram URL — https://... or /media/...", "back": "...",
   "cloze_text": "text with {{{{c1::deletions}}}} — only when kind is cloze",
-  "starter_code": "optional starter code — only when kind is code",
-  "starter_tests": "optional unit tests — only when kind is code",
+  "starter_code": "optional clean starter stub — only when kind is code",
+  "starter_tests": "optional starter unit test stub — only when kind is code",
+  "reference_tests": "complete reference unit test suite — ONLY here, NEVER inside back",
   "test_cases": [{{"input": {{}}, "expected": "..."}}],
   "socratic_lessons": {{
     "easy": {{"lesson": "Plain-English intuition + concrete example ending with 'Ask yourself: ...'", "key_points": ["Foundational takeaway 1", "Foundational takeaway 2", "Foundational takeaway 3"]}},
@@ -225,8 +261,10 @@ Card Type Guidelines:
 1. Prefer cloze deletions for definitions and enumerations, Q&A for conceptual material and test boundary analysis.
 2. For programming challenges or any card whose question includes code signatures, type definitions, or snippets:
    - Format the code component inside "front" using a fenced markdown code block with its language tag (e.g. ```ts ... ``` or ```python ... ```) so the UI renders it in an IDE.
-   - Include "starter_code" (use type Result<T, E = string> = {{ ok: true; value: T }} | {{ ok: false; error: E }} for Result)
-   - Include "starter_tests" (using test("...", checkExpect(() => actual, expected)), test("...", checkError(() => ...)), assertOk, assertErr)
+   - Include "starter_code" (clean starter stub without exhaustive assignment instructions; use type Result<T, E = string> = {{ ok: true; value: T }} | {{ ok: false; error: E }} for Result)
+   - Include "starter_tests" (minimal starter test stub using test("...", checkExpect(() => actual, expected)), test("...", checkError(() => ...)), assertOk, assertErr)
+   - Include "reference_tests" (complete reference unit test suite — NEVER put unit tests inside "back")
+   - Keep "back" strictly to clean reference solution code ONLY — do NOT repeat exhaustive assignment instructions, long JSDoc walls, prose essays, or unit tests in "back".
    - Include "test_cases"
 3. Every card must also carry a "quote": the shortest span of the passage that
 contains the answer, COPIED VERBATIM from the text below. Do not paraphrase,
@@ -250,8 +288,9 @@ Passage (from {locator}):
 Respond with ONLY a JSON object, no prose and no code fences:
 {{"cards": [{{"kind": "cloze|qa|code", "title": "...", "front": "...", "image": "optional diagram URL — https://... or /media/...", "back": "...",
   "cloze_text": "text with {{{{c1::deletions}}}} — only when kind is cloze",
-  "starter_code": "optional starter code — only when kind is code",
-  "starter_tests": "optional unit tests — only when kind is code",
+  "starter_code": "optional clean starter stub — only when kind is code",
+  "starter_tests": "optional starter unit test stub — only when kind is code",
+  "reference_tests": "complete reference unit test suite — ONLY here, NEVER inside back",
   "test_cases": [{{"input": {{}}, "expected": "..."}}],
   "quote": "verbatim span from the passage",
   "socratic_lessons": {{

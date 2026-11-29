@@ -92,6 +92,7 @@ class ComposedItem:
     references: list[dict] = field(default_factory=list)
     starter_code: str | None = None
     starter_tests: str | None = None
+    reference_tests: str | None = None
     test_cases: list[dict] = field(default_factory=list)
     time_complexity: str | None = None
     space_complexity: str | None = None
@@ -442,6 +443,7 @@ def _card_item(card: Card, effective: float, seconds: float) -> ComposedItem:
         back_image=str(fv.get("BackImage", "") or fv.get("back_image", "")).strip() or None,
         starter_code=fv.get("starter_code"),
         starter_tests=fv.get("starter_tests"),
+        reference_tests=fv.get("reference_tests") or fv.get("ref_tests"),
         test_cases=fv.get("test_cases") or [],
         time_complexity=fv.get("time_complexity"),
         space_complexity=fv.get("space_complexity"),

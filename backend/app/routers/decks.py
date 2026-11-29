@@ -69,19 +69,44 @@ from app.services.code_ai_service import merge_lexicon_glosses
 from app.services.document_service import DocumentError
 from app.services.fsrs_service import FSRSService, Rating
 from app.services.note_service import default_note_type, sync_cards
-from app.services.question_format_service import format_question_with_code_blocks
+from app.services.question_format_service import (
+    format_question_with_code_blocks,
+    split_solution_and_reference_tests,
+    strip_exhaustive_assignment_comments,
+)
 from app.services.rendering import occlusion_payload, render
 from app.services.sync_service import sync_manager
 
 
 def _format_note_field_values(field_values: dict | None) -> dict:
     fv = dict(field_values or {})
+    is_code = bool(
+        fv.get("starter_code")
+        or fv.get("starter_tests")
+        or fv.get("reference_tests")
+        or fv.get("ref_tests")
+        or fv.get("test_cases")
+    )
     if isinstance(fv.get("Front"), str):
         fv["Front"] = format_question_with_code_blocks(
             fv["Front"],
             starter_code=fv.get("starter_code") if isinstance(fv.get("starter_code"), str) else None,
             language=fv.get("language") if isinstance(fv.get("language"), str) else None,
         )
+    if isinstance(fv.get("Back"), str):
+        existing_ref_tests = fv.get("reference_tests") or fv.get("ref_tests")
+        clean_back, clean_ref_tests = split_solution_and_reference_tests(
+            fv["Back"],
+            existing_ref_tests if isinstance(existing_ref_tests, str) else None,
+            is_code=is_code,
+        )
+        fv["Back"] = clean_back
+        if clean_ref_tests:
+            fv["reference_tests"] = clean_ref_tests
+    if isinstance(fv.get("starter_code"), str) and fv["starter_code"].strip():
+        fv["starter_code"] = strip_exhaustive_assignment_comments(fv["starter_code"], strip_short_todo=False)
+    if isinstance(fv.get("starter_tests"), str) and fv["starter_tests"].strip():
+        fv["starter_tests"] = strip_exhaustive_assignment_comments(fv["starter_tests"], strip_short_todo=False)
     return fv
 
 router = APIRouter(prefix="/api", tags=["decks"])
@@ -109,6 +134,9 @@ def card_out(card: Card, deck_name: str | None = None) -> CardOut:
         card.note.note_type.template_kind, card.note.field_values or {}, card.template_slot
     )
     deck = card.deck
+    fv = (card.note.field_values or {}) if card.note else {}
+    raw_title = fv.get("title")
+    clean_title = str(raw_title).strip() if isinstance(raw_title, str) and raw_title.strip() else None
     return CardOut(
         id=str(card.id),
         note_id=str(card.note_id),
@@ -124,6 +152,7 @@ def card_out(card: Card, deck_name: str | None = None) -> CardOut:
         leech_flag=card.leech_flag,
         suspended=card.suspended,
         tags=list(card.tags or []),
+        title=clean_title,
         front=front,
         back=back,
         image=str((card.note.field_values or {}).get("Image", "") or (card.note.field_values or {}).get("image", "")).strip() or None if card.note else None,
@@ -1015,6 +1044,7 @@ async def delete_note(
 @router.get("/cards", response_model=list[CardOut])
 async def list_cards(
     deck_id: str | None = None,
+    direct_only: bool = False,
     tag: str | None = None,
     search: str | None = None,
     include_suspended: bool = False,
@@ -1026,16 +1056,22 @@ async def list_cards(
     """Browse — also serves §9.5's "everything else" manual-override view."""
     stmt = select(Card).join(Deck, Deck.id == Card.deck_id).where(Deck.user_id == user.id)
     if deck_id:
-        from app.services.queue_service import deck_scope
         parsed_id = parse_uuid(deck_id, "deck_id")
-        scope = await deck_scope(db, user, parsed_id)
-        if scope and scope.deck_ids:
-            stmt = stmt.where(Card.deck_id.in_(scope.deck_ids))
-        else:
+        if direct_only:
             stmt = stmt.where(Card.deck_id == parsed_id)
+        else:
+            from app.services.queue_service import deck_scope
+            scope = await deck_scope(db, user, parsed_id)
+            if scope and scope.deck_ids:
+                stmt = stmt.where(Card.deck_id.in_(scope.deck_ids))
+            else:
+                stmt = stmt.where(Card.deck_id == parsed_id)
     if not include_suspended:
         stmt = stmt.where(Card.suspended.is_(False))
-    stmt = stmt.order_by(Card.due.is_(None), Card.due).limit(limit + offset)
+    if direct_only:
+        stmt = stmt.order_by(Card.position.is_(None), Card.position, Card.id).limit(limit + offset)
+    else:
+        stmt = stmt.order_by(Card.due.is_(None), Card.due).limit(limit + offset)
 
     cards = list((await db.scalars(stmt)).all())
     # Tag filtering happens here rather than in SQL: TEXT[] degrades to JSON on

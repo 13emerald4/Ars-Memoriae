@@ -34,6 +34,136 @@ function normalizeFenceLanguage(raw?: string, fallback?: string): string {
   return (fb && FENCE_LANG_ALIASES[fb]) || fb || 'typescript'
 }
 
+export type MarkdownSegment =
+  | { type: 'prose'; content: string }
+  | { type: 'code'; lang: string; rawLang: string; content: string }
+
+function appendSegment(segments: MarkdownSegment[], seg: MarkdownSegment) {
+  if (seg.type === 'prose') {
+    const trimmed = seg.content.trim()
+    if (!trimmed) return
+    const prev = segments[segments.length - 1]
+    if (prev && prev.type === 'prose') {
+      prev.content = `${prev.content}\n\n${trimmed}`
+      return
+    }
+    segments.push({ type: 'prose', content: trimmed })
+    return
+  }
+  segments.push(seg)
+}
+
+/**
+ * CommonMark-aware backtick fence parser:
+ * - Matches opening fences of N >= 3 backticks and only closes on >= N backticks,
+ *   so 4-backtick ````markdown blocks wrapping inner 3-backtick ```ts blocks never split.
+ * - Unwraps `markdown`/`md` fenced blocks recursively so transcribed README files
+ *   render as clean formatted prose + headings + inner code blocks.
+ */
+export function parseMarkdownSegments(text: string, fallbackLang?: string): MarkdownSegment[] {
+  const lines = text.split(/\r?\n/)
+  const segments: MarkdownSegment[] = []
+  let proseBuf: string[] = []
+
+  const flushProse = () => {
+    if (proseBuf.length > 0) {
+      appendSegment(segments, { type: 'prose', content: proseBuf.join('\n') })
+      proseBuf = []
+    }
+  }
+
+  let i = 0
+  while (i < lines.length) {
+    const openMatch = lines[i].match(/^[ \t]*(`{3,}|~{3,})([a-zA-Z0-9_+#.-]*)[ \t]*$/)
+    if (!openMatch) {
+      proseBuf.push(lines[i])
+      i++
+      continue
+    }
+
+    flushProse()
+    const fenceChar = openMatch[1][0]
+    const fenceLen = openMatch[1].length
+    const rawLang = (openMatch[2] || '').trim().toLowerCase()
+    const codeLines: string[] = []
+    i++
+
+    while (i < lines.length) {
+      const closeMatch = lines[i].match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/)
+      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+        i++
+        break
+      }
+      codeLines.push(lines[i])
+      i++
+    }
+
+    const innerContent = codeLines.join('\n')
+    if (rawLang === 'markdown' || rawLang === 'md') {
+      const unwrapped = parseMarkdownSegments(innerContent, fallbackLang)
+      for (const child of unwrapped) {
+        appendSegment(segments, child)
+      }
+    } else {
+      appendSegment(segments, {
+        type: 'code',
+        lang: normalizeFenceLanguage(rawLang, fallbackLang),
+        rawLang,
+        content: innerContent,
+      })
+    }
+  }
+
+  flushProse()
+  if (segments.length === 0 && text.trim()) {
+    segments.push({ type: 'prose', content: text })
+  }
+  return segments
+}
+
+function PlainCodeBlock({
+  code,
+  language,
+  rawLang,
+}: {
+  code: string
+  language: string
+  rawLang: string
+}) {
+  const [copied, setCopied] = useState(false)
+  const cleanCode = code.replace(/\n+$/, '')
+  const badgeLabel = rawLang ? language : ''
+
+  return (
+    <div
+      className="my-2.5 rounded-lg border border-ink-line/80 bg-[#0d121c]/90"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-ink-line/60 bg-[#121826]/80 px-3 py-1 text-xs rounded-t-lg">
+        <span className="font-mono text-[0.625rem] font-semibold uppercase tracking-wider text-slate-400">
+          {badgeLabel || 'code'}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            void navigator.clipboard.writeText(cleanCode)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1800)
+          }}
+          className="rounded px-2 py-0.5 text-[0.6875rem] font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition cursor-pointer shrink-0"
+          title="Copy code snippet"
+        >
+          {copied ? 'Copied ✓' : 'Copy'}
+        </button>
+      </div>
+      <pre className="m-0 px-3.5 py-2.5 font-mono text-[0.8125rem] leading-relaxed text-slate-200 whitespace-pre-wrap break-words [tab-size:2]">
+        <code>{cleanCode}</code>
+      </pre>
+    </div>
+  )
+}
+
 function QuestionCodeIdeBlock({
   code,
   language,
@@ -217,15 +347,31 @@ function renderMarkdownProse(chunk: string, keyPrefix: string): ReactNode {
           if (!trimmed) {
             return <div key={lIdx} className="h-1" />
           }
-          const headingMatch = line.match(/^\s*(#{1,3})\s+(.+)$/)
+          if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+            return <hr key={lIdx} className="my-2 border-ink-line/70" />
+          }
+          const quoteMatch = line.match(/^\s*>\s?(.*)$/)
+          if (quoteMatch) {
+            return (
+              <blockquote
+                key={lIdx}
+                className="border-l-2 border-sky-500/40 pl-3 py-0.5 text-slate-300 italic whitespace-pre-wrap break-words"
+              >
+                {renderInlineMarkdown(quoteMatch[1], `${keyPrefix}-q-${mIdx}-${lIdx}`)}
+              </blockquote>
+            )
+          }
+          const headingMatch = line.match(/^\s*(#{1,4})\s+(.+)$/)
           if (headingMatch) {
             const level = headingMatch[1].length
             const cls =
               level === 1
-                ? 'text-lg font-bold text-white pt-1'
+                ? 'text-lg font-bold text-white pt-1.5'
                 : level === 2
-                ? 'text-base font-bold text-slate-100 pt-1'
-                : 'text-sm font-bold text-sky-200 pt-0.5'
+                ? 'text-base font-bold text-slate-100 pt-1.5'
+                : level === 3
+                ? 'text-sm font-bold text-sky-200 pt-1'
+                : 'text-xs font-semibold uppercase tracking-wide text-sky-300/90 pt-0.5'
             return (
               <div key={lIdx} className={cls}>
                 {renderInlineMarkdown(headingMatch[2], `${keyPrefix}-h-${mIdx}-${lIdx}`)}
@@ -265,7 +411,7 @@ function renderMarkdownProse(chunk: string, keyPrefix: string): ReactNode {
   })
 }
 
-/** Renders markdown prose, inline code chips, media, and fenced code blocks inside read-only IDEs. */
+/** Renders markdown prose, inline code chips, media, and fenced code blocks (plain full-height `<pre>` or read-only IDE). */
 export function RichText({
   text,
   className = '',
@@ -274,6 +420,7 @@ export function RichText({
   compactCode = false,
   codeBlockLabel = 'Question Code',
   inline = false,
+  plainCodeBlocks = false,
 }: {
   text: string
   className?: string
@@ -282,6 +429,7 @@ export function RichText({
   compactCode?: boolean
   codeBlockLabel?: string
   inline?: boolean
+  plainCodeBlocks?: boolean
 }) {
   if (!text) return null
 
@@ -289,47 +437,30 @@ export function RichText({
     return <span className={`break-words ${className}`}>{renderInlineMarkdown(text, 'inline')}</span>
   }
 
-  const segments: Array<{ type: 'prose'; content: string } | { type: 'code'; lang: string; content: string }> = []
-  const fenceRegex = /```([a-zA-Z0-9_+#.-]*)[ \t]*\r?\n([\s\S]*?)(?:\r?\n?```|$)/g
-  let lastIndex = 0
-  let match: RegExpExecArray | null
-
-  while ((match = fenceRegex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      const proseBefore = text.slice(lastIndex, match.index).trim()
-      if (proseBefore) {
-        segments.push({ type: 'prose', content: proseBefore })
-      }
-    }
-    const lang = normalizeFenceLanguage(match[1], codeLanguage)
-    segments.push({ type: 'code', lang, content: match[2] })
-    lastIndex = match.index + match[0].length
-  }
-
-  if (lastIndex < text.length) {
-    const trailing = text.slice(lastIndex).trim()
-    if (trailing) {
-      segments.push({ type: 'prose', content: trailing })
-    }
-  }
-
-  if (segments.length === 0) {
-    segments.push({ type: 'prose', content: text })
-  }
+  const segments = parseMarkdownSegments(text, codeLanguage)
 
   return (
     <div className={`min-w-0 space-y-2 break-words ${className}`}>
       {segments.map((seg, idx) =>
         seg.type === 'code' ? (
-          <QuestionCodeIdeBlock
-            key={`ide-${idx}`}
-            code={seg.content}
-            language={seg.lang}
-            deckId={deckId}
-            fullContext={text}
-            compact={compactCode}
-            codeBlockLabel={codeBlockLabel}
-          />
+          plainCodeBlocks ? (
+            <PlainCodeBlock
+              key={`pre-${idx}`}
+              code={seg.content}
+              language={seg.lang}
+              rawLang={seg.rawLang}
+            />
+          ) : (
+            <QuestionCodeIdeBlock
+              key={`ide-${idx}`}
+              code={seg.content}
+              language={seg.lang}
+              deckId={deckId}
+              fullContext={text}
+              compact={compactCode}
+              codeBlockLabel={codeBlockLabel}
+            />
+          )
         ) : (
           <div key={`prose-${idx}`}>{renderMarkdownProse(seg.content, `seg-${idx}`)}</div>
         ),

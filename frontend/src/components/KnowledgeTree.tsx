@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { Deck, DeckStats, TreeNode } from '../api/types'
+import type { Card, Deck, DeckStats, TreeNode } from '../api/types'
 import { CompactDeckDistributionBars } from './DeckReviewStatsBar'
 import { storage } from '../utils/storage'
 
@@ -13,6 +13,7 @@ export interface KnowledgeTreeNode {
   kind: 'root' | 'topic' | 'deck' | 'source' | 'extract'
   parentId: string | null
   elementCount: number
+  directCardCount?: number
   dueCount?: number
   newCount?: number
   deckId?: string | null
@@ -39,7 +40,39 @@ interface KnowledgeTreeProps {
     position: DropPosition,
   ) => void | Promise<void>
   onOpenCards?: (node: KnowledgeTreeNode) => void
+  onLoadDeckCards?: (deckId: string) => Promise<Card[]>
+  onLoadAllDeckCards?: () => Promise<Card[]>
+  onOpenCard?: (deckId: string, cardId: string) => void
   initialSelectedId?: string | null
+}
+
+/** Formats a clean single-line display label for a card shown inside the tree. */
+function formatTreeCardTitle(card: Card): string {
+  if (card.title && card.title.trim()) {
+    return card.title.trim()
+  }
+  const lines = (card.front || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('```') && !l.startsWith('~~~'))
+  const raw = lines[0] || card.front || 'Untitled card'
+  const cleaned = raw
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\{\{c\d+::([^:}]+)(?:::[^}]*)?\}\}/g, '$1')
+    .trim()
+  return cleaned.length > 96 ? `${cleaned.slice(0, 93)}...` : cleaned
+}
+
+function sortDeckCards(cards: Card[]): Card[] {
+  return [...cards].sort((a, b) => {
+    const pa = a.position ?? Number.MAX_SAFE_INTEGER
+    const pb = b.position ?? Number.MAX_SAFE_INTEGER
+    if (pa !== pb) return pa - pb
+    return a.id.localeCompare(b.id)
+  })
 }
 
 /** 6-dots drag grip icon */
@@ -110,6 +143,9 @@ export function KnowledgeTree({
   onMove,
   onDropBranch,
   onOpenCards,
+  onLoadDeckCards,
+  onLoadAllDeckCards,
+  onOpenCard,
   initialSelectedId,
 }: KnowledgeTreeProps) {
   const navigate = useNavigate()
@@ -263,20 +299,114 @@ export function KnowledgeTree({
 
   const selectedNode = allNodesMap.get(selectedId) || allNodesMap.get('__root__')!
 
+  const [deckCardsMap, setDeckCardsMap] = useState<Record<string, Card[]>>({})
+  const [loadingDeckIds, setLoadingDeckIds] = useState<Set<string>>(() => new Set())
+
+  const ensureDeckCardsLoaded = useCallback(
+    async (deckId: string) => {
+      if (!onLoadDeckCards) return
+      setLoadingDeckIds((prev) => {
+        if (prev.has(deckId)) return prev
+        const next = new Set(prev)
+        next.add(deckId)
+        return next
+      })
+      try {
+        const loaded = await onLoadDeckCards(deckId)
+        setDeckCardsMap((prev) => ({
+          ...prev,
+          [deckId]: sortDeckCards(loaded),
+        }))
+      } catch {
+        // Keep silent inline; Browse Cards modal remains available
+      } finally {
+        setLoadingDeckIds((prev) => {
+          if (!prev.has(deckId)) return prev
+          const next = new Set(prev)
+          next.delete(deckId)
+          return next
+        })
+      }
+    },
+    [onLoadDeckCards],
+  )
+
+  // Refresh already-expanded leaf decks whenever tree data updates (e.g. new decks/cards created)
+  useEffect(() => {
+    if (!onLoadDeckCards) return
+    setDeckCardsMap({})
+    const toRefresh: string[] = []
+    allNodesMap.forEach((n, id) => {
+      if (id !== '__root__' && expanded.has(id) && n.kind === 'deck' && n.deckId && (n.directCardCount ?? 0) > 0) {
+        toRefresh.push(n.deckId)
+      }
+    })
+    if (toRefresh.length > 0) {
+      void Promise.all(toRefresh.map((did) => ensureDeckCardsLoaded(did)))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes])
+
   const toggleExpand = (id: string, e: React.MouseEvent) => {
     e.stopPropagation()
+    const isCurrentlyOpen = expanded.has(id)
     setExpanded((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
+    if (!isCurrentlyOpen) {
+      const target = allNodesMap.get(id)
+      if (
+        target &&
+        target.kind === 'deck' &&
+        target.deckId &&
+        (target.directCardCount ?? 0) > 0 &&
+        !(target.deckId in deckCardsMap)
+      ) {
+        void ensureDeckCardsLoaded(target.deckId)
+      }
+    }
   }
 
   const expandAll = () => {
     const next = new Set<string>(['__root__'])
-    allNodesMap.forEach((_, id) => next.add(id))
+    const decksNeedingCards: string[] = []
+    allNodesMap.forEach((n, id) => {
+      next.add(id)
+      if (n.kind === 'deck' && n.deckId && (n.directCardCount ?? 0) > 0 && !(n.deckId in deckCardsMap)) {
+        decksNeedingCards.push(n.deckId)
+      }
+    })
     setExpanded(next)
+    if (decksNeedingCards.length > 0) {
+      if (onLoadAllDeckCards) {
+        void (async () => {
+          try {
+            const allCards = await onLoadAllDeckCards()
+            const grouped: Record<string, Card[]> = {}
+            for (const did of decksNeedingCards) {
+              grouped[did] = []
+            }
+            for (const c of allCards) {
+              if (!grouped[c.deck_id]) grouped[c.deck_id] = []
+              grouped[c.deck_id].push(c)
+            }
+            for (const did of Object.keys(grouped)) {
+              grouped[did] = sortDeckCards(grouped[did])
+            }
+            setDeckCardsMap((prev) => ({ ...prev, ...grouped }))
+          } catch {
+            // fallback gracefully per deck if needed
+          }
+        })()
+      } else if (onLoadDeckCards) {
+        for (const did of decksNeedingCards) {
+          void ensureDeckCardsLoaded(did)
+        }
+      }
+    }
   }
 
   const collapseAll = () => {
@@ -836,6 +966,10 @@ export function KnowledgeTree({
                     onDrop={handleDropOnNode}
                     onStudy={handleStudyAction}
                     onOpenCards={onOpenCards}
+                    deckCardsMap={deckCardsMap}
+                    loadingDeckIds={loadingDeckIds}
+                    canLoadDeckCards={Boolean(onLoadDeckCards)}
+                    onOpenCard={onOpenCard}
                   />
                 ))}
             </div>
@@ -1068,6 +1202,10 @@ interface KnowledgeTreeNodeProps {
   onDrop: (node: KnowledgeTreeNode, e: React.DragEvent) => void
   onStudy?: (node: KnowledgeTreeNode, mode: 'standard' | 'unseen' | 'all_run' | 'persist_all') => void
   onOpenCards?: (node: KnowledgeTreeNode) => void
+  deckCardsMap: Record<string, Card[]>
+  loadingDeckIds: Set<string>
+  canLoadDeckCards: boolean
+  onOpenCard?: (deckId: string, cardId: string) => void
 }
 
 function KnowledgeTreeNodeComponent({
@@ -1091,10 +1229,20 @@ function KnowledgeTreeNodeComponent({
   onDrop,
   onStudy,
   onOpenCards,
+  deckCardsMap,
+  loadingDeckIds,
+  canLoadDeckCards,
+  onOpenCard,
 }: KnowledgeTreeNodeProps) {
   const isSelected = selectedId === node.id
   const hasChildren = node.children && node.children.length > 0
+  const hasDirectCards = Boolean(
+    canLoadDeckCards && node.kind === 'deck' && node.deckId && (node.directCardCount ?? 0) > 0,
+  )
+  const canExpand = hasChildren || hasDirectCards
   const isOpen = expanded.has(node.id)
+  const directCards = node.deckId ? deckCardsMap[node.deckId] || [] : []
+  const isLoadingCards = Boolean(node.deckId && loadingDeckIds.has(node.deckId))
 
   const isDraggingThis = draggingNode?.id === node.id
   const isDropTarget = dropTargetId === node.id
@@ -1155,14 +1303,14 @@ function KnowledgeTreeNodeComponent({
         </span>
 
         {/* Chevron */}
-        {hasChildren ? (
+        {canExpand ? (
           <button
             type="button"
             draggable={false}
             onClick={(e) => onToggle(node.id, e)}
             className="p-0.5 rounded hover:bg-slate-700/40 text-slate-400 hover:text-slate-200 transition shrink-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
             aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${node.title}`}
-            title={`${isOpen ? 'Collapse' : 'Expand'} branch`}
+            title={`${isOpen ? 'Collapse' : 'Expand'} ${hasChildren ? 'branch' : 'cards'}`}
           >
             <ChevronIcon expanded={isOpen} />
           </button>
@@ -1281,39 +1429,102 @@ function KnowledgeTreeNodeComponent({
         )}
       </div>
 
-      {/* Subtree Children */}
-      {hasChildren && isOpen && (
+      {/* Subtree Children & Inline Cards */}
+      {canExpand && isOpen && (
         <div className="relative pl-6 ml-2.5 mt-0.5">
           {/* Vertical guide line for children */}
           <div className={`absolute left-[11px] top-0 bottom-2 w-px ${guideLineColor}`} />
 
-          {node.children
-            .filter((c) => !searchQuery || c.title.toLowerCase().includes(searchQuery.toLowerCase()))
-            .map((child) => (
-              <KnowledgeTreeNodeComponent
-                key={child.id}
-                node={child}
-                depth={depth + 1}
-                expanded={expanded}
-                selectedId={selectedId}
-                searchQuery={searchQuery}
-                guideLineColor={guideLineColor}
-                isClassic={isClassic}
-                showBars={showBars}
-                draggingNode={draggingNode}
-                dropTargetId={dropTargetId}
-                dropPosition={dropPosition}
-                invalidTargetIds={invalidTargetIds}
-                onToggle={onToggle}
-                onSelect={onSelect}
-                onDragStart={onDragStart}
-                onDragEnd={onDragEnd}
-                onDragOver={onDragOver}
-                onDrop={onDrop}
-                onStudy={onStudy}
-                onOpenCards={onOpenCards}
-              />
-            ))}
+          {hasChildren &&
+            node.children
+              .filter((c) => !searchQuery || c.title.toLowerCase().includes(searchQuery.toLowerCase()))
+              .map((child) => (
+                <KnowledgeTreeNodeComponent
+                  key={child.id}
+                  node={child}
+                  depth={depth + 1}
+                  expanded={expanded}
+                  selectedId={selectedId}
+                  searchQuery={searchQuery}
+                  guideLineColor={guideLineColor}
+                  isClassic={isClassic}
+                  showBars={showBars}
+                  draggingNode={draggingNode}
+                  dropTargetId={dropTargetId}
+                  dropPosition={dropPosition}
+                  invalidTargetIds={invalidTargetIds}
+                  onToggle={onToggle}
+                  onSelect={onSelect}
+                  onDragStart={onDragStart}
+                  onDragEnd={onDragEnd}
+                  onDragOver={onDragOver}
+                  onDrop={onDrop}
+                  onStudy={onStudy}
+                  onOpenCards={onOpenCards}
+                  deckCardsMap={deckCardsMap}
+                  loadingDeckIds={loadingDeckIds}
+                  canLoadDeckCards={canLoadDeckCards}
+                  onOpenCard={onOpenCard}
+                />
+              ))}
+
+          {hasDirectCards && (
+            <>
+              {isLoadingCards && directCards.length === 0 && (
+                <div className="relative py-1.5 pl-2 text-[0.6875rem] text-slate-500 italic">
+                  <div className={`absolute -left-3.5 top-3.5 w-3 h-px ${guideLineColor}`} />
+                  Loading cards…
+                </div>
+              )}
+
+              {directCards
+                .filter((card) => {
+                  if (!searchQuery) return true
+                  const q = searchQuery.toLowerCase()
+                  return (
+                    formatTreeCardTitle(card).toLowerCase().includes(q) ||
+                    (card.front || '').toLowerCase().includes(q)
+                  )
+                })
+                .map((card, cardIdx) => {
+                  const cardTitle = formatTreeCardTitle(card)
+                  const stateStyle =
+                    card.state === 'new'
+                      ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                      : card.state === 'review'
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                      : 'border-sky-500/35 bg-sky-500/10 text-sky-300'
+                  return (
+                    <div key={card.id} className="relative py-0.5">
+                      <div className={`absolute -left-3.5 top-3.5 w-3 h-px ${guideLineColor}`} />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (node.deckId && onOpenCard) {
+                            onOpenCard(node.deckId, card.id)
+                          } else {
+                            onOpenCards?.(node)
+                          }
+                        }}
+                        className="group w-full flex items-center gap-2 py-1 px-2 rounded-md text-left text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent hover:border-sky-500/30 transition cursor-pointer"
+                        title={`Open card: ${cardTitle}`}
+                      >
+                        <span className="inline-flex items-center justify-center w-4 h-4 text-[0.625rem] font-bold font-mono rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 shrink-0 select-none">
+                          {card.position ?? cardIdx + 1}
+                        </span>
+                        <span className="truncate text-xs text-slate-200 group-hover:text-white min-w-0 flex-1">
+                          {cardTitle}
+                        </span>
+                        <span className={`rounded px-1.5 py-0.2 border text-[0.625rem] font-medium shrink-0 ${stateStyle}`}>
+                          {card.state}
+                        </span>
+                      </button>
+                    </div>
+                  )
+                })}
+            </>
+          )}
         </div>
       )}
     </div>

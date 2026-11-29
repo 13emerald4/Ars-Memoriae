@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { SubmitAnswerResponse, VramMetrics } from '../../api/types'
 import { getModelDisplayInfo, isAllowedGradingModel, isAntigravityModel } from '../../api/types'
@@ -146,6 +146,7 @@ export interface DiscreteModelSelectorProps {
   onModelsUpdated?: (models: string[]) => void
   onOpenDiagnostics?: () => void
   hasRecentIssue?: boolean
+  align?: 'start' | 'end'
   className?: string
 }
 
@@ -163,14 +164,17 @@ export function DiscreteModelSelector({
   onModelsUpdated,
   onOpenDiagnostics,
   hasRecentIssue = false,
+  align = 'end',
   className = '',
 }: DiscreteModelSelectorProps) {
+  const reactId = useId()
+  const popoverId = `model-selector-${reactId.replace(/:/g, '')}`
+  const popoverRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [vram, setVram] = useState<VramMetrics | null>(null)
   const [pullingModel, setPullingModel] = useState<string | null>(null)
   const [pullError, setPullError] = useState<string | null>(null)
   const [extraInstalled, setExtraInstalled] = useState<string[]>([])
-  const menuRef = useRef<HTMLDivElement>(null)
   const isAgyActive = isAntigravityModel(activeModel)
 
   const effectiveInstalled =
@@ -198,26 +202,36 @@ export function DiscreteModelSelector({
     }
   }
 
+  const closePopover = useCallback(() => {
+    const pop = popoverRef.current
+    if (pop && pop.matches(':popover-open')) {
+      try {
+        pop.hidePopover()
+      } catch {
+        setOpen(false)
+      }
+    } else {
+      setOpen(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const pop = popoverRef.current
+    if (!pop) return
+    const handleToggle = (e: Event) => {
+      const toggleEvent = e as ToggleEvent
+      setOpen(toggleEvent.newState === 'open')
+    }
+    pop.addEventListener('toggle', handleToggle)
+    return () => pop.removeEventListener('toggle', handleToggle)
+  }, [])
+
   useEffect(() => {
     if (!open) return
     if (isAgyActive) {
       setVram(null)
     } else {
       api.vramStatus(activeModel).then(setVram).catch(() => {})
-    }
-    const handleDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', handleDown)
-    document.addEventListener('keydown', handleKey)
-    return () => {
-      document.removeEventListener('mousedown', handleDown)
-      document.removeEventListener('keydown', handleKey)
     }
   }, [open, activeModel, isAgyActive])
 
@@ -227,10 +241,12 @@ export function DiscreteModelSelector({
   const isFast = currentInfo.badge?.toLowerCase().includes('fast') || currentInfo.badge?.toLowerCase().includes('speed')
 
   return (
-    <div className={`relative inline-block ${className}`} ref={menuRef}>
+    <div className={`relative inline-block ${className}`}>
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        popoverTarget={popoverId}
+        aria-expanded={open}
+        aria-controls={popoverId}
         className={`group flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all ${
           open
             ? 'border-sky-500/60 bg-sky-950/50 text-sky-200 ring-2 ring-sky-500/20'
@@ -259,8 +275,14 @@ export function DiscreteModelSelector({
         </span>
       </button>
 
-      {open && (
-        <div className="absolute bottom-full left-0 mb-2 w-88 rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 shadow-2xl backdrop-blur-md z-50 text-xs">
+      <div
+        id={popoverId}
+        ref={popoverRef}
+        popover="auto"
+        data-align={align}
+        className="model-selector-popover"
+      >
+        <div className="w-[22rem] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 shadow-2xl backdrop-blur-md text-xs">
           <div className="flex items-center justify-between pb-2 border-b border-slate-800">
             <div className="flex items-center gap-1.5">
               <span className="font-semibold text-slate-100">AI Grading Engine</span>
@@ -340,7 +362,7 @@ export function DiscreteModelSelector({
                   onClick={() => {
                     if (isSelectable) {
                       onSelectModel(m)
-                      setOpen(false)
+                      closePopover()
                     } else if (!pullingModel) {
                       void handlePullModel(m)
                     }
@@ -397,7 +419,7 @@ export function DiscreteModelSelector({
                         onClick={(e) => {
                           e.stopPropagation()
                           onGradeWithModel(m)
-                          setOpen(false)
+                          closePopover()
                         }}
                       >
                         {grading ? '↻ Retry' : isRevealed ? '↻ Re-grade' : 'Grade'}
@@ -454,7 +476,7 @@ export function DiscreteModelSelector({
                       : 'text-sky-400 hover:text-sky-200'
                   }`}
                   onClick={() => {
-                    setOpen(false)
+                    closePopover()
                     onOpenDiagnostics()
                   }}
                 >
@@ -468,7 +490,7 @@ export function DiscreteModelSelector({
                   onClick={() => {
                     const alt = models.find((m) => m !== activeModel) || activeModel
                     onGradeWithModel(alt)
-                    setOpen(false)
+                    closePopover()
                   }}
                 >
                   Cancel &amp; retry
@@ -477,7 +499,7 @@ export function DiscreteModelSelector({
             </div>
           </div>
         </div>
-      )}
+      </div>
     </div>
   )
 }

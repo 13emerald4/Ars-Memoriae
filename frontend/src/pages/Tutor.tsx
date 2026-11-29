@@ -823,7 +823,7 @@ export default function Tutor() {
                       )}
                     </div>
                     <div className="prose prose-invert prose-sm max-w-none leading-relaxed">
-                      <RichText text={m.text} />
+                      <RichText text={m.text} plainCodeBlocks />
                     </div>
                   </div>
                 )

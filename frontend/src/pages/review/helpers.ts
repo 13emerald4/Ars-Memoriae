@@ -1,5 +1,9 @@
 import type { Grade, QueueItem, RunCodeResponse } from '../../api/types'
-import { isCodeCard as checkIsCodeCard, looksLikeCode } from '../../utils/codeUtils'
+import {
+  extractReferenceTestsFromBack,
+  isCodeCard as checkIsCodeCard,
+  looksLikeCode,
+} from '../../utils/codeUtils'
 
 // Mirrors the backend's SCORE_BANDS (grading_service.py) — display only; the
 // server is the one source of truth for which band a score actually lands in.
@@ -69,8 +73,11 @@ export function formatExecutionSummary(res: RunCodeResponse | null): string | nu
 
 export function buildCompletedTestCode(item: QueueItem | null): string {
   if (!item) return ''
-  if ((item as any).reference_tests) return (item as any).reference_tests
+  if (item.reference_tests && item.reference_tests.trim()) return item.reference_tests
   if ((item as any).test_solution) return (item as any).test_solution
+
+  const embeddedRefTests = extractReferenceTestsFromBack(item.back)
+  if (embeddedRefTests) return embeddedRefTests
 
   const isCode = Boolean(
     item.starter_code ||

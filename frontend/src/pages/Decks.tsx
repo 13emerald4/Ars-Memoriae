@@ -997,6 +997,7 @@ function buildDeckTree(decks: Deck[]): KnowledgeTreeNode[] {
       kind: 'deck',
       parentId: d.parent_id,
       elementCount: d.total_card_count ?? d.card_count,
+      directCardCount: d.card_count,
       dueCount: d.total_due_count ?? d.due_count,
       newCount: d.total_new_count ?? d.new_count,
       deckId: d.id,
@@ -1365,6 +1366,9 @@ function DeckList({
           <KnowledgeTree
             rootTitle="All Decks"
             nodes={deckTreeNodes}
+            onLoadDeckCards={(deckId) => api.cards({ deck_id: deckId, direct_only: true, limit: 500 })}
+            onLoadAllDeckCards={() => api.cards({ limit: 500 })}
+            onOpenCard={(deckId, cardId) => navigate(`/review?deck=${deckId}&persist=1&card=${cardId}&from_viewer=1`)}
             onSelectNode={(node) => {
               if (node.deckId) onSelect(node.deckId)
               else if (node.id === '__root__') onSelect('__root__')

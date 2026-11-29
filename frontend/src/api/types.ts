@@ -130,6 +130,18 @@ export interface SocraticResponse {
   failed_model?: string | null
   fallback_model?: string | null
   available_fallback_models?: string[]
+  // Separate grading feedback for Solution implementation vs Unit Tests
+  solution_score?: number | null
+  solution_grade?: Grade | null
+  solution_reasoning?: string | null
+  solution_matched_points?: string[]
+  solution_missed_points?: string[]
+  tests_score?: number | null
+  tests_grade?: Grade | null
+  tests_reasoning?: string | null
+  tests_matched_points?: string[]
+  tests_missed_points?: string[]
+  tests_skipped_reason?: string | null
 }
 
 export interface SocraticLineHintRequest {
@@ -173,6 +185,7 @@ export interface QueueItem {
   references: CardReference[]
   starter_code?: string | null
   starter_tests?: string | null
+  reference_tests?: string | null
   test_cases?: Array<{ input: any; expected: any }>
   time_complexity?: string | null
   space_complexity?: string | null
@@ -295,6 +308,18 @@ export interface SubmitAnswerResponse {
   failed_model?: string | null
   fallback_model?: string | null
   available_fallback_models?: string[]
+  // Separate grading feedback for Solution implementation vs Unit Tests
+  solution_score?: number | null
+  solution_grade?: Grade | null
+  solution_reasoning?: string | null
+  solution_matched_points?: string[]
+  solution_missed_points?: string[]
+  tests_score?: number | null
+  tests_grade?: Grade | null
+  tests_reasoning?: string | null
+  tests_matched_points?: string[]
+  tests_missed_points?: string[]
+  tests_skipped_reason?: string | null
 }
 
 export interface WeaknessHintResponse {
@@ -494,6 +519,7 @@ export interface Card {
   leech_flag: boolean
   suspended: boolean
   tags: string[]
+  title?: string | null
   front: string
   back: string
   image?: string | null
@@ -631,6 +657,7 @@ export interface JsonImportNote {
   source_title?: string
   starter_code?: string
   starter_tests?: string
+  reference_tests?: string
   time_complexity?: string
   space_complexity?: string
 }

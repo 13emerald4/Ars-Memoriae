@@ -44,8 +44,62 @@ export function rgbToHex(r: number, g: number, b: number): string {
 }
 
 /**
+ * Returns a boolean mask marking blank lines and pure comment lines
+ * (`// ...`, `/* ... *\/`, JSDoc `* ...`, Python `# ...`) so green target
+ * highlighting only marks executable/declarative code the student must write.
+ */
+function buildNonCodeLineMask(lines: string[]): boolean[] {
+  const mask = new Array<boolean>(lines.length).fill(false)
+  let inBlockComment = false
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim()
+    if (!trimmed) {
+      mask[i] = true
+      continue
+    }
+
+    if (inBlockComment) {
+      mask[i] = true
+      const endIdx = trimmed.indexOf('*/')
+      if (endIdx !== -1) {
+        inBlockComment = false
+        // If executable code follows `*/` on the same line, treat it as code
+        if (trimmed.slice(endIdx + 2).trim().length > 0) {
+          mask[i] = false
+        }
+      }
+      continue
+    }
+
+    if (trimmed.startsWith('//') || trimmed.startsWith('#')) {
+      mask[i] = true
+      continue
+    }
+
+    if (trimmed.startsWith('/*')) {
+      const endIdx = trimmed.indexOf('*/', 2)
+      if (endIdx === -1) {
+        inBlockComment = true
+        mask[i] = true
+      } else {
+        mask[i] = trimmed.slice(endIdx + 2).trim().length === 0
+      }
+      continue
+    }
+  }
+
+  return mask
+}
+
+function normalizeLineForDiff(line: string): string {
+  return line.replace(/\t/g, '  ').trimEnd()
+}
+
+/**
  * Computes 1-based line numbers in `refCode` that were added or modified
- * relative to `starterCode` (i.e. the code the student is expected to write).
+ * relative to `starterCode` (i.e. only the executable/declarative code lines
+ * the student is expected to write — never comments or blank lines).
  */
 export function computeExpectedLines(
   starterCode?: string | null,
@@ -57,20 +111,24 @@ export function computeExpectedLines(
   }
 
   const normalizedRef = refCode.replace(/\r\n/g, '\n')
-  const refLines = normalizedRef.split('\n')
+  const rawRefLines = normalizedRef.split('\n')
+  const nonCodeMask = buildNonCodeLineMask(rawRefLines)
+  const refLines = rawRefLines.map(normalizeLineForDiff)
 
-  // If no starter code is provided, all non-empty lines are target lines
+  const markLine = (zeroBasedIdx: number) => {
+    if (!nonCodeMask[zeroBasedIdx]) {
+      expectedLineNumbers.add(zeroBasedIdx + 1)
+    }
+  }
+
+  // If no starter code is provided, highlight all non-comment code lines
   if (!starterCode || !starterCode.trim()) {
-    refLines.forEach((line, idx) => {
-      if (line.trim().length > 0) {
-        expectedLineNumbers.add(idx + 1)
-      }
-    })
+    rawRefLines.forEach((_line, idx) => markLine(idx))
     return expectedLineNumbers
   }
 
   const normalizedStarter = starterCode.replace(/\r\n/g, '\n')
-  const starterLines = normalizedStarter.split('\n')
+  const starterLines = normalizedStarter.split('\n').map(normalizeLineForDiff)
 
   const m = starterLines.length
   const n = refLines.length
@@ -81,14 +139,18 @@ export function computeExpectedLines(
     prefix++
   }
 
-  // Fast suffix match
+  // Only strip matching suffix when the DP table would be large; otherwise let
+  // LCS prefer matching starter lines (e.g. closing `}`) to their earliest
+  // occurrence in refCode so newly appended functions stay fully highlighted.
   let suffix = 0
-  while (
-    suffix < m - prefix &&
-    suffix < n - prefix &&
-    starterLines[m - 1 - suffix] === refLines[n - 1 - suffix]
-  ) {
-    suffix++
+  if ((m - prefix) * (n - prefix) > 250_000) {
+    while (
+      suffix < m - prefix &&
+      suffix < n - prefix &&
+      starterLines[m - 1 - suffix] === refLines[n - 1 - suffix]
+    ) {
+      suffix++
+    }
   }
 
   const sMid = starterLines.slice(prefix, m - suffix)
@@ -97,7 +159,7 @@ export function computeExpectedLines(
   if (sMid.length === 0) {
     // Pure additions in refCode
     for (let i = 0; i < rMid.length; i++) {
-      expectedLineNumbers.add(prefix + i + 1)
+      markLine(prefix + i)
     }
     return expectedLineNumbers
   }
@@ -119,14 +181,19 @@ export function computeExpectedLines(
     }
   }
 
+  // Backtrack preferring skipping later `rMid` lines when LCS length is tied,
+  // so starter lines match their earliest corresponding lines in `refCode`.
   let i = sMid.length
   let j = rMid.length
   while (i > 0 || j > 0) {
-    if (i > 0 && j > 0 && sMid[i - 1] === rMid[j - 1]) {
+    if (j > 0 && dp[i][j - 1] === dp[i][j]) {
+      markLine(prefix + j - 1)
+      j--
+    } else if (i > 0 && j > 0 && sMid[i - 1] === rMid[j - 1]) {
       i--
       j--
     } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
-      expectedLineNumbers.add(prefix + j)
+      markLine(prefix + j - 1)
       j--
     } else {
       i--

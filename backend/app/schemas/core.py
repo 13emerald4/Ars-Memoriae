@@ -268,6 +268,7 @@ class CardOut(BaseModel):
     leech_flag: bool
     suspended: bool
     tags: list[str]
+    title: str | None = None
     front: str
     back: str
     image: str | None = None
@@ -448,10 +449,16 @@ class GenerateCardsRequest(BaseModel):
 
 class SuggestedCard(BaseModel):
     kind: str
+    title: str | None = None
     front: str
     back: str
     cloze_text: str | None = None
     image: str | None = None
+    starter_code: str | None = Field(default=None, max_length=15_000)
+    starter_tests: str | None = Field(default=None, max_length=20_000)
+    reference_tests: str | None = Field(default=None, max_length=30_000)
+    test_cases: list[dict] = Field(default_factory=list)
+    language: str | None = Field(default=None, max_length=30)
     socratic_lesson: str | None = Field(default=None, max_length=10_000)
     key_points: list[str] = Field(default_factory=list)
     socratic_lessons: dict[str, dict] | None = None
@@ -484,8 +491,9 @@ class JsonImportNote(BaseModel):
     cloze_text: str | None = Field(default=None, max_length=20_000)
     image: str | None = Field(default=None, max_length=20_000)
     back_image: str | None = Field(default=None, max_length=20_000)
-    starter_code: str | None = Field(default=None, max_length=10_000)
+    starter_code: str | None = Field(default=None, max_length=15_000)
     starter_tests: str | None = Field(default=None, max_length=20_000)
+    reference_tests: str | None = Field(default=None, max_length=30_000)
     test_cases: list[dict] = Field(default_factory=list)
     # Code cards: the runner language, and an optional TypeScript type check
     # of the answer (strict) together with `type_tests`, lines that only
@@ -528,6 +536,8 @@ class JsonImportNote(BaseModel):
             or data.get("starter_code")
             or data.get("test_cases")
             or data.get("starter_tests")
+            or data.get("reference_tests")
+            or data.get("ref_tests")
         ):
             data.setdefault("kind", "code")
         elif "kind" not in data and card_type:
@@ -540,6 +550,9 @@ class JsonImportNote(BaseModel):
         answer = data.get("answer") or data.get("solution")
         if answer is not None:
             data.setdefault("back", answer)
+        ref_tests = data.get("reference_tests") or data.get("ref_tests") or data.get("test_solution")
+        if ref_tests is not None:
+            data.setdefault("reference_tests", ref_tests)
 
         img = (
             data.get("image")

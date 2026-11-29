@@ -47,6 +47,7 @@ export interface TiledEditorPaneProps {
   onDismissLineHint?: () => void
   onCursorChange?: (line: number, col: number) => void
   onGradeSolution?: () => void
+  onGradeTests?: () => void
   grading?: boolean
   learnMode?: boolean
   onUnlockTests?: () => void
@@ -98,6 +99,7 @@ export function TiledEditorPane({
   onDismissLineHint,
   onCursorChange,
   onGradeSolution,
+  onGradeTests,
   grading,
   learnMode = false,
   onUnlockTests,
@@ -224,7 +226,20 @@ export function TiledEditorPane({
                   ? 'bg-sky-600/30 text-sky-200 border border-sky-500/50 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
-              title={`Edit implementation logic (${paneId} pane)`}
+              title={`Edit your answer (${paneId} pane)`}
+            >
+              <span>Your Answer</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onTabChange('reference')}
+              className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${
+                currentTab === 'reference'
+                  ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+              title={`View solution (${paneId} pane)`}
             >
               <span>Solution</span>
             </button>
@@ -245,19 +260,6 @@ export function TiledEditorPane({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => onTabChange('reference')}
-              className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${
-                currentTab === 'reference'
-                  ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title={`View reference solution (${paneId} pane)`}
-            >
-              <span>Ref</span>
-            </button>
-
             {Boolean(cleanRefTestsCode.trim()) && (
               <button
                 type="button"
@@ -267,9 +269,9 @@ export function TiledEditorPane({
                     ? 'bg-purple-600/30 text-purple-200 border border-purple-500/50 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
-                title={`View completed reference test suite (${paneId} pane)`}
+                title={`View tests solution (${paneId} pane)`}
               >
-                <span>Ref Tests</span>
+                <span>Tests Solution</span>
               </button>
             )}
 
@@ -837,6 +839,8 @@ export function TiledEditorPane({
             onSharedQaHistoryChange={onSharedQaHistoryChange}
             activeModel={activeModel}
             onActiveModelChange={onActiveModelChange}
+            onGradeSolution={onGradeTests || onGradeSolution}
+            grading={grading}
             placeholder="// Write your unit tests here..."
           />
         )}

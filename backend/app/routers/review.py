@@ -265,6 +265,125 @@ def _format_execution_summary(exec_res: dict) -> str:
     return "\n".join(lines)
 
 
+def _grading_cache_hash(body: SubmitAnswerRequest) -> str:
+    """Keep legacy hash for plain answers so existing cache lookups stay compatible,
+    while keying code submissions with unit tests or explicit grade_target distinctly."""
+    raw_tests = (body.test_code or "").strip()
+    target = getattr(body, "grade_target", "both") or "both"
+    if not raw_tests and target == "both":
+        return new_answer_hash(body.typed_answer)
+    return new_answer_hash(f"{target}\n---ANS---\n{body.typed_answer}\n---TESTS---\n{raw_tests}")
+
+
+def _format_student_tests_execution_summary(exec_res: dict) -> str | None:
+    st_total = int(exec_res.get("student_total_count") or 0)
+    if st_total <= 0 and not exec_res.get("student_tests"):
+        return None
+    st_passed = int(exec_res.get("student_passed_count") or 0)
+    lines = [
+        f"Student Unit Test Suite Execution: {st_passed}/{st_total} student tests passed against candidate code."
+    ]
+    for st in (exec_res.get("student_tests") or [])[:6]:
+        name = st.get("test_name") or "unnamed test"
+        if st.get("passed"):
+            lines.append(f"- PASS: {name}")
+        else:
+            err = str(st.get("error") or "failed").strip()[:180]
+            lines.append(f"- FAIL: {name} ({err})")
+    return "\n".join(lines)
+
+
+def _merge_separate_code_and_test_results(
+    sol_result: dict | None,
+    tests_result: dict | None,
+    tests_skipped_reason: str | None,
+) -> dict:
+    """Combine independent Solution and Tests grading results into one cached payload
+    without blending or cross-penalizing their individual scores."""
+    sol_score = sol_result.get("score") if sol_result else None
+    tst_score = tests_result.get("score") if tests_result else None
+
+    if sol_score is not None and tst_score is not None:
+        overall_score = round((float(sol_score) + float(tst_score)) / 2.0)
+    elif sol_score is not None:
+        overall_score = int(sol_score)
+    elif tst_score is not None:
+        overall_score = int(tst_score)
+    else:
+        overall_score = 0
+
+    def _prefixed(items: list[str] | None, tag: str) -> list[str]:
+        if not items:
+            return []
+        return [f"[{tag}] {x}" for x in items if str(x).strip()]
+
+    both_ran = bool(sol_result and tests_result)
+    if both_ran:
+        matched_points = _prefixed(sol_result.get("matched_points"), "Solution") + _prefixed(
+            tests_result.get("matched_points"), "Tests"
+        )
+        missed_points = _prefixed(sol_result.get("missed_points"), "Solution") + _prefixed(
+            tests_result.get("missed_points"), "Tests"
+        )
+        weaknesses = _prefixed(sol_result.get("weaknesses"), "Solution") + _prefixed(
+            tests_result.get("weaknesses"), "Tests"
+        )
+        improvements = _prefixed(sol_result.get("improvements"), "Solution") + _prefixed(
+            tests_result.get("improvements"), "Tests"
+        )
+        persistent_weaknesses = _prefixed(sol_result.get("persistent_weaknesses"), "Solution") + _prefixed(
+            tests_result.get("persistent_weaknesses"), "Tests"
+        )
+        overlooked_phrases = list(sol_result.get("overlooked_phrases") or []) + list(
+            tests_result.get("overlooked_phrases") or []
+        )
+        reasoning_parts = []
+        if sol_result.get("reasoning"):
+            reasoning_parts.append(f"Solution: {sol_result['reasoning']}")
+        if tests_result.get("reasoning"):
+            reasoning_parts.append(f"Tests: {tests_result['reasoning']}")
+        reasoning = " | ".join(reasoning_parts)
+        confidence = min(float(sol_result.get("confidence", 0.5)), float(tests_result.get("confidence", 0.5)))
+        model_used = sol_result.get("model_used") or tests_result.get("model_used")
+        escalated = bool(sol_result.get("escalated") or tests_result.get("escalated"))
+    else:
+        primary = sol_result or tests_result or {}
+        matched_points = list(primary.get("matched_points") or [])
+        missed_points = list(primary.get("missed_points") or [])
+        weaknesses = list(primary.get("weaknesses") or [])
+        improvements = list(primary.get("improvements") or [])
+        persistent_weaknesses = list(primary.get("persistent_weaknesses") or [])
+        overlooked_phrases = list(primary.get("overlooked_phrases") or [])
+        reasoning = str(primary.get("reasoning") or "")
+        confidence = float(primary.get("confidence", 0.5))
+        model_used = primary.get("model_used")
+        escalated = bool(primary.get("escalated", False))
+
+    return {
+        "score": overall_score,
+        "grade": grade_for_score(overall_score),
+        "confidence": confidence,
+        "matched_points": matched_points[:16],
+        "missed_points": missed_points[:16],
+        "overlooked_phrases": overlooked_phrases[:16],
+        "weaknesses": weaknesses[:16],
+        "improvements": improvements[:16],
+        "persistent_weaknesses": persistent_weaknesses[:16],
+        "reasoning": reasoning,
+        "model_used": model_used,
+        "escalated": escalated,
+        "solution_score": sol_score,
+        "solution_reasoning": sol_result.get("reasoning") if sol_result else None,
+        "solution_matched_points": list(sol_result.get("matched_points") or []) if sol_result else [],
+        "solution_missed_points": list(sol_result.get("missed_points") or []) if sol_result else [],
+        "tests_score": tst_score,
+        "tests_reasoning": tests_result.get("reasoning") if tests_result else None,
+        "tests_matched_points": list(tests_result.get("matched_points") or []) if tests_result else [],
+        "tests_missed_points": list(tests_result.get("missed_points") or []) if tests_result else [],
+        "tests_skipped_reason": tests_skipped_reason,
+    }
+
+
 def _apply_execution_guardrails(result: dict, exec_res: dict) -> None:
     total = int(exec_res.get("total_count", 0))
     if total <= 0 or "score" not in result:
@@ -336,7 +455,7 @@ async def submit_answer(
 
     # §4.3 cache: identical resubmits on the *same* model reuse the cache;
     # switching models always re-grades with the newly selected model.
-    answer_hash = new_answer_hash(body.typed_answer)
+    answer_hash = _grading_cache_hash(body)
     cached = await db.get(GradingCache, (card.id, answer_hash))
     overlap = heuristic_overlap(back, body.typed_answer)
 
@@ -361,6 +480,7 @@ async def submit_answer(
 
     exec_res: dict | None = None
     execution_summary: str | None = None
+    student_tests_summary: str | None = None
     test_cases = fv.get("test_cases") or []
     # Grading a code card normally runs the answer against its test cases. A
     # caller who may not execute code on the host still gets graded, just on
@@ -384,24 +504,101 @@ async def submit_answer(
         if not _is_harness_redeclaration_error(candidate_exec, bool(body.test_code)):
             exec_res = candidate_exec
             execution_summary = _format_execution_summary(candidate_exec)
+            student_tests_summary = _format_student_tests_execution_summary(candidate_exec)
 
     profile = select_grading_profile(note.note_type.grading_profile, note.note_type.template_kind)
+    is_code_card = bool(
+        profile == "math_code"
+        or fv.get("starter_code")
+        or fv.get("starter_tests")
+        or fv.get("reference_tests")
+        or (isinstance(test_cases, list) and len(test_cases) > 0)
+        or (body.test_code or "").strip()
+        or getattr(body, "grade_target", "both") != "both"
+    )
+    is_pure_test_task = "See the Tests Solution tab" in back or "See the Ref Tests tab" in back
+    raw_answer = body.typed_answer.strip()
+    raw_tests = (body.test_code or "").strip()
+    starter_tests_clean = str(fv.get("starter_tests") or "").strip()
+    is_tests_unchanged_starter = bool(raw_tests and starter_tests_clean and raw_tests == starter_tests_clean)
+    grade_target = getattr(body, "grade_target", "both") or "both"
+
+    should_grade_solution = (
+        True
+        if not is_code_card
+        else (grade_target in ("both", "solution") and not is_pure_test_task and (bool(raw_answer) or not raw_tests))
+    )
+    should_grade_tests = bool(
+        raw_tests
+        and grade_target in ("both", "tests")
+        and (not is_tests_unchanged_starter or grade_target == "tests" or is_pure_test_task)
+    )
+    if is_code_card and not should_grade_solution and not should_grade_tests:
+        if grade_target == "tests":
+            should_grade_tests = True
+        else:
+            should_grade_solution = True
+
+    tests_skipped_reason: str | None = None
+    if (
+        is_code_card
+        and not should_grade_tests
+        and grade_target == "both"
+        and bool(fv.get("reference_tests") or fv.get("starter_tests"))
+    ):
+        tests_skipped_reason = "unchanged_starter" if is_tests_unchanged_starter else "not_submitted"
+
+    force_escalate = await _disputed_recently(db, card.id)
     try:
-        grade_kwargs: dict = {
-            "front": front,
-            "back": back,
-            "user_answer": body.typed_answer,
-            "profile": profile,
-            "card_type": note.note_type.template_kind,
-            "test_code": body.test_code,
-            "previous_weaknesses": card.active_weaknesses or [],
-            "model": target_model,
-            "allow_smaller_model": False,
-            "force_escalate": await _disputed_recently(db, card.id),
-        }
-        if execution_summary is not None:
-            grade_kwargs["execution_summary"] = execution_summary
-        result = await service.grade_with_escalation(**grade_kwargs)
+        sol_result: dict | None = None
+        tests_result: dict | None = None
+
+        if should_grade_solution:
+            grade_kwargs: dict = {
+                "front": front,
+                "back": back,
+                "user_answer": body.typed_answer,
+                "profile": profile,
+                "card_type": note.note_type.template_kind,
+                "test_code": body.test_code,
+                "previous_weaknesses": card.active_weaknesses or [],
+                "model": target_model,
+                "allow_smaller_model": False,
+                "force_escalate": force_escalate,
+            }
+            if is_code_card:
+                grade_kwargs["grade_scope"] = "solution"
+            if execution_summary is not None:
+                grade_kwargs["execution_summary"] = execution_summary
+            sol_result = await service.grade_with_escalation(**grade_kwargs)
+            if exec_res is not None:
+                _apply_execution_guardrails(sol_result, exec_res)
+
+        if should_grade_tests:
+            ref_tests_str = str(fv.get("reference_tests") or "").strip() or None
+            test_kwargs: dict = {
+                "front": front,
+                "back": ref_tests_str or back,
+                "user_answer": raw_tests,
+                "profile": profile,
+                "card_type": note.note_type.template_kind,
+                "test_code": raw_tests,
+                "previous_weaknesses": card.active_weaknesses or [],
+                "model": target_model,
+                "allow_smaller_model": False,
+                "force_escalate": force_escalate,
+                "grade_scope": "tests",
+                "reference_tests": ref_tests_str,
+            }
+            if student_tests_summary is not None:
+                test_kwargs["execution_summary"] = student_tests_summary
+            tests_result = await service.grade_with_escalation(**test_kwargs)
+
+        if is_code_card and (sol_result is not None or tests_result is not None):
+            # When non-code callers didn't care or single call ran on legacy mock, still split cleanly
+            result = _merge_separate_code_and_test_results(sol_result, tests_result, tests_skipped_reason)
+        else:
+            result = sol_result or {}
     except VramExhaustedError as exc:
         return _manual(
             back,
@@ -420,9 +617,6 @@ async def submit_answer(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=getattr(exc, "message", str(exc)),
         ) from exc
-
-    if exec_res is not None:
-        _apply_execution_guardrails(result, exec_res)
 
     # Built before the commit: a rollback below would expire `user`.
     response = _build_response(
@@ -457,18 +651,35 @@ def _build_response(
     latency_note: str | None = None,
     latency_ms: int | None = None,
 ) -> SubmitAnswerResponse:
-    # Calibration is applied to the score, and the suggested grade is derived
-    # from that same calibrated number — so the % the user reads and the grade
-    # button highlighted for them always agree.
-    raw_score = result.get("score")
-    if raw_score is None:
-        # A cache entry written before scoring existed: no score to show, but
-        # its stored grade is still perfectly usable.
-        score = None
-        grade = result["grade"]
-    else:
-        score = apply_bias(int(raw_score), user.grading_bias)
+    # Calibration is applied to each score independently, and the suggested
+    # grade is derived from that same calibrated number — so the % the user
+    # reads and the grade badge always agree.
+    raw_sol = result.get("solution_score")
+    raw_tst = result.get("tests_score")
+    sol_score: int | None = apply_bias(int(raw_sol), user.grading_bias) if raw_sol is not None else None
+    sol_grade: Grade | None = Grade(grade_for_score(sol_score)) if sol_score is not None else None
+    tst_score: int | None = apply_bias(int(raw_tst), user.grading_bias) if raw_tst is not None else None
+    tst_grade: Grade | None = Grade(grade_for_score(tst_score)) if tst_score is not None else None
+
+    if sol_score is not None and tst_score is not None:
+        score: int | None = round((sol_score + tst_score) / 2.0)
         grade = grade_for_score(score)
+    elif sol_score is not None:
+        score = sol_score
+        grade = sol_grade.value if sol_grade else result["grade"]
+    elif tst_score is not None:
+        score = tst_score
+        grade = tst_grade.value if tst_grade else result["grade"]
+    else:
+        raw_score = result.get("score")
+        if raw_score is None:
+            # A cache entry written before scoring existed: no score to show, but
+            # its stored grade is still perfectly usable.
+            score = None
+            grade = result["grade"]
+        else:
+            score = apply_bias(int(raw_score), user.grading_bias)
+            grade = grade_for_score(score)
 
     automaticity_exceeded = False
     automaticity_note = None
@@ -505,6 +716,17 @@ def _build_response(
         automaticity_exceeded=automaticity_exceeded,
         automaticity_threshold_ms=user.automaticity_threshold_ms,
         automaticity_note=automaticity_note,
+        solution_score=sol_score,
+        solution_grade=sol_grade,
+        solution_reasoning=result.get("solution_reasoning"),
+        solution_matched_points=result.get("solution_matched_points", []),
+        solution_missed_points=result.get("solution_missed_points", []),
+        tests_score=tst_score,
+        tests_grade=tst_grade,
+        tests_reasoning=result.get("tests_reasoning"),
+        tests_matched_points=result.get("tests_matched_points", []),
+        tests_missed_points=result.get("tests_missed_points", []),
+        tests_skipped_reason=result.get("tests_skipped_reason"),
     )
 
 

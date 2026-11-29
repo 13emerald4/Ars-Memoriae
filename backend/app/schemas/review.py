@@ -47,6 +47,7 @@ class QueueItem(BaseModel):
     # Coding problem metadata for the LeetCode 50/50 Split IDE
     starter_code: str | None = None
     starter_tests: str | None = None
+    reference_tests: str | None = None
     test_cases: list[dict] = Field(default_factory=list)
     time_complexity: str | None = None
     space_complexity: str | None = None
@@ -100,6 +101,7 @@ class SubmitAnswerRequest(BaseModel):
     latency_ms: int
     model: str | None = None
     allow_smaller_model: bool = False
+    grade_target: Literal["both", "solution", "tests"] = "both"
 
     @field_validator("model")
     @classmethod
@@ -149,6 +151,18 @@ class SubmitAnswerResponse(BaseModel):
     failed_model: str | None = None
     fallback_model: str | None = None
     available_fallback_models: list[str] = Field(default_factory=list)
+    # Independent grading axes for coding cards (Solution vs Unit Tests)
+    solution_score: float | None = None
+    solution_grade: Grade | None = None
+    solution_reasoning: str | None = None
+    solution_matched_points: list[str] = Field(default_factory=list)
+    solution_missed_points: list[str] = Field(default_factory=list)
+    tests_score: float | None = None
+    tests_grade: Grade | None = None
+    tests_reasoning: str | None = None
+    tests_matched_points: list[str] = Field(default_factory=list)
+    tests_missed_points: list[str] = Field(default_factory=list)
+    tests_skipped_reason: str | None = None
 
 
 class WeaknessHintResponse(BaseModel):
@@ -226,6 +240,18 @@ class SocraticResponse(BaseModel):
     failed_model: str | None = None
     fallback_model: str | None = None
     available_fallback_models: list[str] = Field(default_factory=list)
+    # Independent grading axes for coding cards (Solution vs Unit Tests)
+    solution_score: float | None = None
+    solution_grade: Grade | None = None
+    solution_reasoning: str | None = None
+    solution_matched_points: list[str] = Field(default_factory=list)
+    solution_missed_points: list[str] = Field(default_factory=list)
+    tests_score: float | None = None
+    tests_grade: Grade | None = None
+    tests_reasoning: str | None = None
+    tests_matched_points: list[str] = Field(default_factory=list)
+    tests_missed_points: list[str] = Field(default_factory=list)
+    tests_skipped_reason: str | None = None
 
 
 class SocraticLineHintRequest(BaseModel):

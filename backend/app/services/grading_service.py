@@ -44,7 +44,11 @@ from app.services.grading_profiles import (
     WEAKNESS_HINT_PROMPT,
     build_prompt,
 )
-from app.services.question_format_service import format_question_with_code_blocks
+from app.services.question_format_service import (
+    format_question_with_code_blocks,
+    split_solution_and_reference_tests,
+    strip_exhaustive_assignment_comments,
+)
 
 log = logging.getLogger(__name__)
 
@@ -920,6 +924,8 @@ class GradingService:
         allow_smaller_model: bool = False,
         num_ctx: int | None = None,
         execution_summary: str | None = None,
+        grade_scope: str = "default",
+        reference_tests: str | None = None,
     ) -> dict:
         prompt = build_prompt(
             profile,
@@ -930,6 +936,8 @@ class GradingService:
             test_code=test_code,
             previous_weaknesses=previous_weaknesses,
             execution_summary=execution_summary,
+            grade_scope=grade_scope,
+            reference_tests=reference_tests,
         )
         target_model = model or self.model
         extra_kwargs: dict[str, Any] = {}
@@ -955,6 +963,8 @@ class GradingService:
         force_escalate: bool = False,
         num_ctx: int | None = None,
         execution_summary: str | None = None,
+        grade_scope: str = "default",
+        reference_tests: str | None = None,
     ) -> dict:
         """§4.2 escalation: a disputed card or a math/code profile goes straight
         to the escalation model; a low-confidence grade is retried on it.
@@ -967,18 +977,25 @@ class GradingService:
         primary_model = model or self.model
 
         async def grade_on(m: str) -> dict:
+            grade_kwargs: dict[str, Any] = {
+                "test_code": test_code,
+                "previous_weaknesses": previous_weaknesses,
+                "model": m,
+                "allow_smaller_model": allow_smaller_model,
+                "num_ctx": num_ctx,
+                "execution_summary": execution_summary,
+            }
+            if grade_scope != "default":
+                grade_kwargs["grade_scope"] = grade_scope
+            if reference_tests is not None:
+                grade_kwargs["reference_tests"] = reference_tests
             result = await self.grade(
                 front,
                 back,
                 user_answer,
                 profile,
                 card_type,
-                test_code=test_code,
-                previous_weaknesses=previous_weaknesses,
-                model=m,
-                allow_smaller_model=allow_smaller_model,
-                num_ctx=num_ctx,
-                execution_summary=execution_summary,
+                **grade_kwargs,
             )
             result["model_used"] = self.last_used_model or m
             result["escalated"] = m != primary_model
@@ -1580,11 +1597,23 @@ class GradingService:
 def _normalize_generated_card(c: dict) -> dict:
     """One model-proposed card, coerced to the shape the accept endpoints take."""
     is_cloze = c.get("kind") == "cloze" and bool(c.get("cloze_text"))
-    is_code = c.get("kind") == "code" or bool(c.get("starter_code")) or bool(c.get("starter_tests"))
+    is_code = (
+        c.get("kind") == "code"
+        or bool(c.get("starter_code"))
+        or bool(c.get("starter_tests"))
+        or bool(c.get("reference_tests"))
+        or bool(c.get("ref_tests"))
+    )
     image = str(c.get("image") or c.get("image_url") or c.get("picture") or "").strip() or None
     raw_front = str(c.get("front", "")).strip()
     starter_code = c.get("starter_code")
     lang = c.get("language")
+    raw_ref_tests = c.get("reference_tests") or c.get("ref_tests") or c.get("test_solution")
+    clean_back, clean_ref_tests = split_solution_and_reference_tests(
+        str(c.get("back", "")).strip(),
+        str(raw_ref_tests).strip() if isinstance(raw_ref_tests, str) and raw_ref_tests.strip() else None,
+        is_code=is_code,
+    )
     socratic_lesson = str(c.get("socratic_lesson") or c.get("lesson") or "").strip() or None
     raw_kps = c.get("key_points")
     key_points = [str(p).strip() for p in raw_kps if str(p).strip()] if isinstance(raw_kps, list) else []
@@ -1611,13 +1640,13 @@ def _normalize_generated_card(c: dict) -> dict:
                 if not key_points and med["key_points"]:
                     key_points = med["key_points"]
     item = {
-        "kind": "cloze" if is_cloze else ("code" if is_code else "qa"),
+        "kind": "cloze" if is_cloze else ("code" if (is_code or clean_ref_tests) else "qa"),
         "front": format_question_with_code_blocks(
             raw_front,
             starter_code=starter_code,
             language=lang,
         ),
-        "back": str(c.get("back", "")).strip(),
+        "back": clean_back,
         "cloze_text": str(c.get("cloze_text", "")).strip() or None,
         "socratic_lesson": socratic_lesson,
         "key_points": key_points,
@@ -1625,11 +1654,23 @@ def _normalize_generated_card(c: dict) -> dict:
     }
     if image:
         item["image"] = image
-    if is_code:
+    if is_code or clean_ref_tests:
         item["title"] = c.get("title")
-        item["starter_code"] = c.get("starter_code")
-        item["starter_tests"] = c.get("starter_tests")
+        item["starter_code"] = (
+            strip_exhaustive_assignment_comments(str(starter_code), strip_short_todo=False)
+            if isinstance(starter_code, str) and starter_code.strip()
+            else None
+        )
+        raw_starter_tests = c.get("starter_tests")
+        item["starter_tests"] = (
+            strip_exhaustive_assignment_comments(str(raw_starter_tests), strip_short_todo=False)
+            if isinstance(raw_starter_tests, str) and raw_starter_tests.strip()
+            else None
+        )
+        item["reference_tests"] = clean_ref_tests
         item["test_cases"] = c.get("test_cases") or []
+        if lang:
+            item["language"] = lang
     return item
 
 

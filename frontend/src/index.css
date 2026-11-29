@@ -222,6 +222,57 @@ html[data-oled='true'] {
       transform: translateY(-4px) scale(0.98);
     }
   }
+
+  /* Viewport-aware Top-Layer popover for AI Grading Engine model selector */
+  .model-selector-popover {
+    inset: 0;
+    margin: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    overflow: visible;
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+    transition:
+      opacity 140ms ease-out,
+      transform 140ms ease-out,
+      overlay 140ms ease-out allow-discrete,
+      display 140ms ease-out allow-discrete;
+  }
+
+  .model-selector-popover:popover-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    .model-selector-popover:popover-open {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+  }
+
+  @supports (position-area: block-start) {
+    .model-selector-popover {
+      inset: auto;
+      margin: 0;
+      margin-block: 0.5rem;
+      position-area: block-start span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+
+    .model-selector-popover[data-align='start'] {
+      position-area: block-start span-inline-end;
+    }
+  }
+
+  @supports not (position-area: block-start) {
+    .model-selector-popover::backdrop {
+      background: rgb(2 6 23 / 0.45);
+      backdrop-filter: blur(2px);
+    }
+  }
 }
 
 /* Smooth View Transitions for workspace presets & card/viewer navigation */
@@ -265,7 +316,8 @@ html[data-oled='true'] {
   }
   dialog.native-dialog,
   dialog.native-dialog::backdrop,
-  .native-popover {
+  .native-popover,
+  .model-selector-popover {
     transition: none;
   }
   ::view-transition-old(root),

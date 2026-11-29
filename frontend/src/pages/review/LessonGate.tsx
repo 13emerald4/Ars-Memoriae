@@ -577,6 +577,7 @@ export function LessonGate({
                       className="text-sm md:text-base font-medium text-slate-100 leading-relaxed"
                       codeLanguage={detectedLang}
                       deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                      plainCodeBlocks
                     />
                   )}
                 </div>

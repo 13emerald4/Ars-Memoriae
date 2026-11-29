@@ -458,3 +458,234 @@ def format_question_with_code_blocks(
 
     # 2. Otherwise promote any unambiguous multi-line code or typed function signature in standalone questions
     return _fence_unfenced_code_in_prose(raw_front, inferred_lang)
+
+
+_DIRECTIVE_OR_HEADER_RE = re.compile(
+    r"^\s*//\s*(?:===.*===|---.*---|@ts-|biome-ignore|eslint-disable|prettier-ignore)"
+)
+_STUB_COMMENT_RE = re.compile(
+    r"^\s*//\s*(?:TODO\b|This is a stub\b|Replace\b|Write the\b|Add your\b|Implement\b|Be sure to\b)",
+    re.IGNORECASE,
+)
+_TEST_HEADING_RE = re.compile(
+    r"(?:test/|tests/|\.test\.|\.spec\.|\btest_[a-z0-9_]+\.py\b|\bunit tests?\b|\breference tests?\b|\btest suite\b)",
+    re.IGNORECASE,
+)
+_TEST_CODE_RE = re.compile(
+    r"(?:from\s+[\"'](?:vitest|@ubccpsc/210-toolkit|@jest/globals)[\"']"
+    r"|^\s*(?:describe|test|it)\s*\("
+    r"|\bcheckExpect\s*\(|\bcheckError\s*\("
+    r"|^\s*import\s+(?:unittest|pytest)\b"
+    r"|^\s*def\s+test_[a-zA-Z0-9_]+\s*\()",
+    re.MULTILINE,
+)
+
+
+def strip_exhaustive_assignment_comments(code: str, *, strip_short_todo: bool = True) -> str:
+    """Remove verbose assignment instructions / JSDoc walls from code files.
+
+    Preserves executable code, type declarations, compiler directives (`@ts-*`,
+    `biome-ignore`), and short single-line section markers (`// === ... ===`,
+    `// --- ... ---`). When `strip_short_todo=False` (used for starter stubs),
+    brief single-line `// TODO` placeholders are kept intact.
+    """
+    if not code or not code.strip():
+        return (code or "").strip()
+
+    lines = code.replace("\r\n", "\n").split("\n")
+    out: list[str] = []
+    i = 0
+    n = len(lines)
+
+    while i < n:
+        line = lines[i]
+        stripped = line.strip()
+
+        # 1. Full-line block comment / JSDoc (`/** ... */` or `/* ... */`)
+        if stripped.startswith("/*"):
+            block_lines = [line]
+            if "*/" not in stripped[2:]:
+                i += 1
+                while i < n:
+                    block_lines.append(lines[i])
+                    if "*/" in lines[i]:
+                        break
+                    i += 1
+            block_text = "\n".join(block_lines)
+            # Keep single-line compiler directives inside block comments if any
+            if len(block_lines) == 1 and re.search(r"@ts-|biome-ignore|eslint-disable", block_text):
+                out.append(line)
+            i += 1
+            continue
+
+        # 2. Contiguous full-line `//` comment run
+        if stripped.startswith("//"):
+            run_start = i
+            while i < n and lines[i].strip().startswith("//"):
+                i += 1
+            run = lines[run_start:i]
+            if len(run) == 1:
+                single = run[0]
+                # Keep short section markers, compiler directives, and concise non-TODO notes
+                if _DIRECTIVE_OR_HEADER_RE.match(single):
+                    out.append(single)
+                elif _STUB_COMMENT_RE.match(single):
+                    if not strip_short_todo and len(single.strip()) <= 45:
+                        out.append(single)
+                elif len(single.strip()) <= 90 and not re.search(
+                    r"\b(?:precondition|activity|task\s+\d|grader|assignment|stub|signature)\b",
+                    single,
+                    re.IGNORECASE,
+                ):
+                    out.append(single)
+            else:
+                # Multi-line `//` wall (assignment instructions / JSDoc prose):
+                # drop prose lines, keep only directives or file/section banners
+                for rline in run:
+                    if _DIRECTIVE_OR_HEADER_RE.match(rline):
+                        out.append(rline)
+            continue
+
+        out.append(line)
+        i += 1
+
+    # Collapse excessive blank lines while preserving clean paragraph spacing
+    cleaned: list[str] = []
+    blank_streak = 0
+    for line in out:
+        if not line.strip():
+            blank_streak += 1
+            if blank_streak <= 1 and cleaned:
+                cleaned.append("")
+        else:
+            blank_streak = 0
+            cleaned.append(line)
+
+    while cleaned and not cleaned[-1].strip():
+        cleaned.pop()
+
+    return "\n".join(cleaned)
+
+
+def _extract_heading_label(heading_line: str) -> str:
+    text = re.sub(r"^\s*#{1,6}\s+", "", heading_line).strip()
+    backtick_match = re.search(r"`([^`]+)`", text)
+    if backtick_match:
+        return backtick_match.group(1).strip()
+    return text
+
+
+def _parse_fenced_code_blocks_with_headings(markdown_text: str) -> list[tuple[str, str, str]]:
+    """Return list of `(heading_label, lang, code)` for every fenced code block."""
+    lines = markdown_text.replace("\r\n", "\n").split("\n")
+    blocks: list[tuple[str, str, str]] = []
+    last_heading = ""
+    i = 0
+    n = len(lines)
+
+    while i < n:
+        line = lines[i]
+        if re.match(r"^\s*#{1,6}\s+\S", line):
+            last_heading = _extract_heading_label(line)
+            i += 1
+            continue
+
+        open_m = re.match(r"^[ \t]*(`{3,}|~{3,})([a-zA-Z0-9_+#.-]*)[ \t]*$", line)
+        if not open_m:
+            i += 1
+            continue
+
+        fence_char = open_m.group(1)[0]
+        fence_len = len(open_m.group(1))
+        lang = (open_m.group(2) or "").strip().lower()
+        code_lines: list[str] = []
+        i += 1
+        while i < n:
+            close_m = re.match(r"^[ \t]*(`{3,}|~{3,})[ \t]*$", lines[i])
+            if close_m and close_m.group(1)[0] == fence_char and len(close_m.group(1)) >= fence_len:
+                i += 1
+                break
+            code_lines.append(lines[i])
+            i += 1
+
+        if lang in ("markdown", "md"):
+            continue
+        blocks.append((last_heading, lang, "\n".join(code_lines)))
+
+    return blocks
+
+
+def _join_named_code_blocks(blocks: list[tuple[str, str]]) -> str:
+    """Join one or more `(label, clean_code)` pairs with minimal file banners when multiple."""
+    non_empty = [(lbl, code.strip()) for lbl, code in blocks if code.strip()]
+    if not non_empty:
+        return ""
+    if len(non_empty) == 1:
+        return non_empty[0][1]
+    parts: list[str] = []
+    for lbl, code in non_empty:
+        if lbl:
+            parts.append(f"// === {lbl} ===\n{code}")
+        else:
+            parts.append(code)
+    return "\n\n".join(parts)
+
+
+def split_solution_and_reference_tests(
+    back: str | None,
+    reference_tests: str | None = None,
+    *,
+    is_code: bool = False,
+) -> tuple[str, str | None]:
+    """Ensure a code card's `Back` holds ONLY clean solution code and `reference_tests`
+    holds the reference unit tests (never mixed together, and without exhaustive
+    assignment instruction walls).
+
+    Safe and no-op on non-code prose/conceptual cards.
+    """
+    raw_back = (back or "").replace("\r\n", "\n").strip()
+    clean_ref_tests = (
+        strip_exhaustive_assignment_comments(reference_tests)
+        if reference_tests and reference_tests.strip()
+        else None
+    )
+    if not raw_back:
+        return "", clean_ref_tests
+
+    blocks = _parse_fenced_code_blocks_with_headings(raw_back)
+    if blocks:
+        sol_blocks: list[tuple[str, str]] = []
+        test_blocks: list[tuple[str, str]] = []
+        for heading, _lang, code in blocks:
+            is_test_block = bool(
+                (heading and _TEST_HEADING_RE.search(heading))
+                or _TEST_CODE_RE.search(code)
+            )
+            cleaned = strip_exhaustive_assignment_comments(code)
+            if not cleaned:
+                continue
+            if is_test_block:
+                test_blocks.append((heading, cleaned))
+            else:
+                sol_blocks.append((heading, cleaned))
+
+        # Only rewrite when this is a code card OR we actually detected test blocks mixed in
+        if is_code or test_blocks:
+            extracted_tests = _join_named_code_blocks(test_blocks)
+            if extracted_tests and not clean_ref_tests:
+                clean_ref_tests = extracted_tests
+
+            if sol_blocks:
+                return _join_named_code_blocks(sol_blocks), clean_ref_tests
+            if test_blocks:
+                # Pure test-authoring exercise (no src/ implementation changes)
+                return (
+                    "// Implementation is provided unmodified.\n"
+                    "// See the Ref Tests tab for the completed reference test suite."
+                ), clean_ref_tests
+
+    if is_code:
+        # Raw unfenced code solution: strip exhaustive instruction walls
+        return strip_exhaustive_assignment_comments(raw_back), clean_ref_tests
+
+    return raw_back, clean_ref_tests

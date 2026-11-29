@@ -18,7 +18,11 @@ from app.models import (
 from app.routers.deps import current_user
 from app.schemas.core import JsonImportNote, JsonImportRequest, JsonImportResult
 from app.services.note_service import default_note_type, sync_cards
-from app.services.question_format_service import format_question_with_code_blocks
+from app.services.question_format_service import (
+    format_question_with_code_blocks,
+    split_solution_and_reference_tests,
+    strip_exhaustive_assignment_comments,
+)
 
 router = APIRouter(prefix="/api/import", tags=["import"])
 
@@ -95,6 +99,7 @@ async def import_json(
             or getattr(item, "card_type", None) == "code"
             or bool(item.starter_code)
             or bool(item.starter_tests)
+            or bool(item.reference_tests)
         )
         if is_cloze:
             if not (item.cloze_text or "").strip():
@@ -118,16 +123,27 @@ async def import_json(
                 starter_code=item.starter_code,
                 language=getattr(item, "language", None),
             )
-            field_values = {"Front": formatted_front, "Back": item.back}
+            clean_back, clean_ref_tests = split_solution_and_reference_tests(
+                item.back,
+                item.reference_tests,
+                is_code=is_code,
+            )
+            field_values = {"Front": formatted_front, "Back": clean_back}
+            if clean_ref_tests:
+                field_values["reference_tests"] = clean_ref_tests
             if item.image:
                 field_values["Image"] = item.image.strip()
             if item.back_image:
                 field_values["BackImage"] = item.back_image.strip()
-            if is_code:
+            if is_code or clean_ref_tests:
                 if item.starter_code:
-                    field_values["starter_code"] = item.starter_code
+                    field_values["starter_code"] = strip_exhaustive_assignment_comments(
+                        item.starter_code, strip_short_todo=False
+                    )
                 if item.starter_tests:
-                    field_values["starter_tests"] = item.starter_tests
+                    field_values["starter_tests"] = strip_exhaustive_assignment_comments(
+                        item.starter_tests, strip_short_todo=False
+                    )
                 if item.test_cases:
                     field_values["test_cases"] = item.test_cases
                 if item.time_complexity:

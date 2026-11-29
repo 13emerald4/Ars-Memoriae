@@ -1535,6 +1535,7 @@ export function DeckCardsViewer({
                               <RichText
                                 text={selectedCard.front || 'No prompt specified'}
                                 deckId={activeDeckId}
+                                plainCodeBlocks
                               />
                             </div>
 
@@ -1882,6 +1883,26 @@ export function DeckCardsViewer({
                                           language={codeLanguage}
                                           readOnly={true}
                                           height="160px"
+                                          hideHeader={true}
+                                          borderless={true}
+                                          context={selectedCard.title || selectedCard.front}
+                                          deckId={activeDeckId}
+                                        />
+                                      </div>
+                                    )}
+
+                                    {/* Reference Tests */}
+                                    {selectedCard.reference_tests && (
+                                      <div className="space-y-1.5">
+                                        <h4 className="text-[0.6875rem] font-semibold text-emerald-300/90 uppercase tracking-wider">
+                                          Reference Tests
+                                        </h4>
+                                        <CodeEditor
+                                          code={selectedCard.reference_tests}
+                                          onChange={() => {}}
+                                          language={codeLanguage}
+                                          readOnly={true}
+                                          height="200px"
                                           hideHeader={true}
                                           borderless={true}
                                           context={selectedCard.title || selectedCard.front}

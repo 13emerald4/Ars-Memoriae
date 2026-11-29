@@ -52,6 +52,8 @@ export function isCodeCard(
   item?: {
     grading_profile?: string | null
     starter_code?: string | null
+    starter_tests?: string | null
+    reference_tests?: string | null
     test_cases?: unknown[] | null
     time_complexity?: string | null
     space_complexity?: string | null
@@ -68,12 +70,73 @@ export function isCodeCard(
       item.template_kind === 'code' ||
       item.card_type === 'code' ||
       (item.starter_code && item.starter_code.trim()) ||
+      (item.starter_tests && item.starter_tests.trim()) ||
+      (item.reference_tests && item.reference_tests.trim()) ||
       (item.test_cases && item.test_cases.length > 0) ||
       (item.time_complexity && item.time_complexity.trim()) ||
       (item.space_complexity && item.space_complexity.trim()) ||
       (item.tags && (item.tags.includes('code') || item.tags.includes('coding'))) ||
       looksLikeCode(item.back)
   )
+}
+
+const TEST_HEADING_PATTERN = /(?:test\/|tests\/|\.test\.|\.spec\.|\bunit tests?\b|\breference tests?\b|\btest suite\b)/i
+const TEST_CODE_PATTERN =
+  /(?:from\s+['"](?:vitest|@ubccpsc\/210-toolkit|@jest\/globals)['"]|^\s*(?:describe|test|it)\s*\(|\bcheckExpect\s*\(|\bcheckError\s*\(|^\s*import\s+(?:unittest|pytest)\b|^\s*def\s+test_[a-zA-Z0-9_]+\s*\()/m
+
+function parseFencedBlocksWithHeadings(text: string): Array<{ heading: string; code: string }> {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const blocks: Array<{ heading: string; code: string }> = []
+  let lastHeading = ''
+  let i = 0
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (/^\s*#{1,6}\s+\S/.test(line)) {
+      const stripped = line.replace(/^\s*#{1,6}\s+/, '').trim()
+      const bt = stripped.match(/`([^`]+)`/)
+      lastHeading = bt ? bt[1].trim() : stripped
+      i++
+      continue
+    }
+    const open = line.match(/^[ \t]*(`{3,}|~{3,})([a-zA-Z0-9_+#.-]*)[ \t]*$/)
+    if (!open) {
+      i++
+      continue
+    }
+    const fenceChar = open[1][0]
+    const fenceLen = open[1].length
+    const lang = (open[2] || '').trim().toLowerCase()
+    const codeLines: string[] = []
+    i++
+    while (i < lines.length) {
+      const close = lines[i].match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/)
+      if (close && close[1][0] === fenceChar && close[1].length >= fenceLen) {
+        i++
+        break
+      }
+      codeLines.push(lines[i])
+      i++
+    }
+    if (lang === 'markdown' || lang === 'md') continue
+    const code = codeLines.join('\n').trim()
+    if (code) blocks.push({ heading: lastHeading, code })
+  }
+
+  return blocks
+}
+
+export function extractReferenceTestsFromBack(raw?: string | null): string {
+  if (!raw) return ''
+  const blocks = parseFencedBlocksWithHeadings(raw)
+  const testBlocks = blocks.filter(
+    (b) => (b.heading && TEST_HEADING_PATTERN.test(b.heading)) || TEST_CODE_PATTERN.test(b.code)
+  )
+  if (testBlocks.length === 0) return ''
+  if (testBlocks.length === 1) return testBlocks[0].code
+  return testBlocks
+    .map((b) => (b.heading ? `// === ${b.heading} ===\n${b.code}` : b.code))
+    .join('\n\n')
 }
 
 export function extractCleanCode(raw?: string | null): string {
@@ -86,7 +149,25 @@ export function extractCleanCode(raw?: string | null): string {
     return fenceMatch[1].trim()
   }
 
-  // If there's an embedded fenced block that forms the bulk of the content
+  // Multi-block markdown (legacy cards): extract ONLY non-test implementation blocks
+  const blocks = parseFencedBlocksWithHeadings(trimmed)
+  if (blocks.length > 0) {
+    const solBlocks = blocks.filter(
+      (b) => !(b.heading && TEST_HEADING_PATTERN.test(b.heading)) && !TEST_CODE_PATTERN.test(b.code)
+    )
+    if (solBlocks.length === 1) return solBlocks[0].code
+    if (solBlocks.length > 1) {
+      return solBlocks
+        .map((b) => (b.heading ? `// === ${b.heading} ===\n${b.code}` : b.code))
+        .join('\n\n')
+    }
+    // Pure test-authoring card where every fenced block in back was tests
+    if (blocks.length > 0 && solBlocks.length === 0) {
+      return '// Implementation is provided unmodified.\n// See the Ref Tests tab for the completed reference test suite.'
+    }
+  }
+
+  // Fallback for single embedded fence
   const embeddedMatch = trimmed.match(CODE_FENCE_REGEX)
   if (embeddedMatch && embeddedMatch[1].trim().length > trimmed.length * 0.4) {
     return embeddedMatch[1].trim()
