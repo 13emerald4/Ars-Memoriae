@@ -1,5 +1,6 @@
 import { dialogs } from './dialogs'
 import { useEffect, useState, useMemo, useCallback, useRef, useDeferredValue, useOptimistic, useTransition } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Deck, DeckDocumentOut, DeckStats, Lesson, QueueItem } from '../api/types'
 import { CodeEditor } from './CodeEditor'
@@ -95,6 +96,7 @@ export function DeckCardsViewer({
   codeLanguage = 'typescript',
   allDecks: propDecks,
 }: DeckCardsViewerProps) {
+  const navigate = useNavigate()
   const [cards, setCards] = useState<QueueItem[]>([])
   const [optimisticCards, applyOptimisticCards] = useOptimistic<
     QueueItem[],
@@ -834,6 +836,17 @@ export function DeckCardsViewer({
               <>
                 <button
                   type="button"
+                  onClick={() => {
+                    onClose()
+                    navigate(`/tutor/deck/${activeDeckId}`)
+                  }}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-emerald-500/40 bg-emerald-950/40 hover:bg-emerald-900/50 text-emerald-200 transition cursor-pointer shadow-sm"
+                  title="Launch Jane Street Socratic Tutor for this deck"
+                >
+                  <span>Deck Tutor</span>
+                </button>
+                <button
+                  type="button"
                   disabled={autoPalacing}
                   onClick={handleAutoPalace}
                   className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-purple-500/40 bg-purple-950/40 hover:bg-purple-900/50 text-purple-200 transition cursor-pointer shadow-sm disabled:opacity-40"
@@ -1432,6 +1445,18 @@ export function DeckCardsViewer({
 
                     <button
                       type="button"
+                      onClick={() => {
+                        onClose()
+                        navigate(`/tutor/card/${selectedCard.id}`)
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-semibold whitespace-nowrap transition cursor-pointer"
+                      title="Drill this card's subskills in the Jane Street Socratic Tutor"
+                    >
+                      <span>Drill in Tutor</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setAnalyticsCardId(selectedCard.id)}
                       className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 text-xs font-semibold whitespace-nowrap transition cursor-pointer"
                       title="View card analytics, memory retention dynamics, and weak points"
@@ -1557,6 +1582,13 @@ export function DeckCardsViewer({
                                   ) : selectedLesson && selectedLesson.available ? (
                                     <SocraticLessonPanel
                                       lesson={selectedLesson}
+                                      cardId={selectedCard.id}
+                                      onLessonUpdated={(updated) => {
+                                        if (!updated.is_temporary) {
+                                          lessonCacheRef.current.set(selectedCard.id, updated)
+                                        }
+                                        setSelectedLesson(updated)
+                                      }}
                                       codeLanguage={detectCodeLanguage(
                                         selectedCard.back || selectedCard.starter_code || selectedCard.front || '',
                                         codeLanguage,

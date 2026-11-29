@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.models import CardReference, Deck, Extract, KnowledgeNode, Note, Source, User
+from app.models import CardLesson, CardReference, Deck, Extract, KnowledgeNode, Note, Source, User
 from app.routers.deps import current_user, parse_uuid
 from app.schemas.documents import (
     AcceptDeckRequest,
@@ -256,6 +256,9 @@ async def generate_deck(
                     quote_verified=c["quote_verified"],
                     locator=extract.locator,
                     extract_id=str(extract.id),
+                    socratic_lesson=c.get("socratic_lesson"),
+                    key_points=c.get("key_points") or [],
+                    socratic_lessons=c.get("socratic_lessons"),
                 )
             )
 
@@ -386,6 +389,14 @@ async def accept_deck(
         notes_created += 1
         cards_created += len(new_cards)
 
+        from app.services.lesson_service import normalize_lesson_variants
+
+        lesson_text, clean_kps, lesson_variants = normalize_lesson_variants(
+            socratic_lessons=item.socratic_lessons,
+            socratic_lesson=item.socratic_lesson,
+            key_points=item.key_points,
+            model_used="preseeded",
+        )
         for card in new_cards:
             db.add(
                 CardReference(
@@ -399,6 +410,16 @@ async def accept_deck(
                 )
             )
             references_created += 1
+            if lesson_text:
+                db.add(
+                    CardLesson(
+                        card_id=card.id,
+                        body=lesson_text,
+                        key_points=clean_kps,
+                        variants=lesson_variants,
+                        model_used="preseeded",
+                    )
+                )
 
     await db.commit()
     return AcceptDeckResponse(

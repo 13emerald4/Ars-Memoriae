@@ -37,6 +37,7 @@ from app.services.grading_profiles import (
     CARD_GEN_PROMPT,
     DOC_CARD_GEN_PROMPT,
     LEECH_PROMPT,
+    LESSON_DIFFICULTY_GUIDES,
     LESSON_PROMPT,
     SOCRATIC_LINE_HINT_PROMPT,
     SOCRATIC_PROMPT,
@@ -585,6 +586,21 @@ class GradingService:
         num_ctx = kwargs.get("num_ctx") or settings.ollama_num_ctx
         keep_alive = kwargs.get("keep_alive") or settings.ollama_keep_alive
         clean_prompt = sanitize_prompt_for_ollama(prompt)
+        is_qwen3 = "qwen3" in model.lower()
+        options: dict[str, Any] = {
+            # Ollama silently drops the *start* of an over-long prompt —
+            # the instructions — so this must fit the longest prompt.
+            "num_ctx": num_ctx,
+            # Greedy decoding on every call: Ollama's default temperature
+            # samples, so the same answer could get a different grade.
+            "temperature": 0,
+            # Note: repeat_penalty > 1.0 on Qwen 3/3.5 hybrid attention runners
+            # can suppress stop tokens and trigger "token repeat limit reached".
+            "repeat_penalty": 1.0 if is_qwen3 else 1.1,
+        }
+        if kwargs.get("num_predict") is not None:
+            options["num_predict"] = int(kwargs["num_predict"])
+
         payload: dict[str, Any] = {
             "model": model,
             "prompt": clean_prompt,
@@ -594,16 +610,7 @@ class GradingService:
             # with greedy decoding (temperature=0), small thinking models can enter
             # repetitive <think> loops and abort with "prediction aborted, token repeat limit reached".
             "think": False,
-            "options": {
-                # Ollama silently drops the *start* of an over-long prompt —
-                # the instructions — so this must fit the longest prompt.
-                "num_ctx": num_ctx,
-                # Greedy decoding on every call: Ollama's default temperature
-                # samples, so the same answer could get a different grade.
-                "temperature": 0,
-                # Discourage token repetition loops in local runners
-                "repeat_penalty": 1.1,
-            },
+            "options": options,
         }
         # Note: We intentionally avoid setting payload["format"] = "json" for Ollama.
         # Ollama's GBNF grammar constraint engine causes local models (e.g. Qwen 2.5/3.5)
@@ -611,22 +618,43 @@ class GradingService:
         # All prompts already request JSON explicitly, and parse_json() extracts JSON tolerantly.
 
         last_exc = None
-        for attempt in range(2):
+        saw_repeat_abort = False
+        for attempt in range(3):
             try:
                 cur_payload = payload
+                endpoint = f"{self.base_url}/api/generate"
                 if attempt > 0:
-                    # On retry, introduce a slight temperature and penalty adjustment to break deterministic repetition loops
                     cur_payload = json.loads(json.dumps(payload))
-                    cur_payload["options"]["temperature"] = 0.2
-                    cur_payload["options"]["repeat_penalty"] = 1.15
+                    if saw_repeat_abort or is_qwen3:
+                        cur_payload["options"]["repeat_penalty"] = 1.0
+                        cur_payload["options"]["temperature"] = 0.4 if attempt == 1 else 0.6
+                        cur_payload["options"]["top_p"] = 0.9
+                    else:
+                        cur_payload["options"]["temperature"] = 0.2
+                        cur_payload["options"]["repeat_penalty"] = 1.15
+                if attempt == 2 and saw_repeat_abort:
+                    endpoint = f"{self.base_url}/api/chat"
+                    cur_payload = {
+                        "model": model,
+                        "messages": [{"role": "user", "content": clean_prompt}],
+                        "stream": False,
+                        "keep_alive": keep_alive,
+                        "think": payload.get("think", False),
+                        "options": cur_payload["options"],
+                    }
                 async with httpx.AsyncClient(timeout=60.0) as client:
-                    resp = await client.post(
-                        f"{self.base_url}/api/generate",
-                        json=cur_payload,
-                    )
+                    if attempt == 2 and saw_repeat_abort:
+                        with contextlib.suppress(Exception):
+                            await client.post(
+                                f"{self.base_url}/api/generate",
+                                json={"model": model, "keep_alive": 0},
+                            )
+                    resp = await client.post(endpoint, json=cur_payload)
                     resp.raise_for_status()
                     data = resp.json()
                     self.last_used_model = model
+                    if endpoint.endswith("/api/chat"):
+                        return (data.get("message") or {}).get("content", "")
                     return data.get("response", "")
             except httpx.ConnectError as exc:
                 raise GradingUnavailable(
@@ -650,16 +678,26 @@ class GradingService:
                     last_exc = exc
                     continue
 
+                if "token repeat" in (err_detail or "").lower():
+                    saw_repeat_abort = True
+                    last_exc = exc
+                    await asyncio.sleep(0.25)
+                    continue
+
                 # If this is a VRAM / out of memory error, don't sleep & retry the exact same failing model
                 if is_memory_or_vram_error(err_detail or exc):
                     raise GradingUnavailable(f"Ollama generation failed: {err_detail or exc}") from exc
 
                 last_exc = exc
+                if attempt >= 1 and not saw_repeat_abort:
+                    break
                 await asyncio.sleep(0.5 * (attempt + 1))
             except Exception as exc:
                 if is_memory_or_vram_error(exc):
                     raise
                 last_exc = exc
+                if attempt >= 1 and not saw_repeat_abort:
+                    break
                 await asyncio.sleep(0.5 * (attempt + 1))
 
         if last_exc:
@@ -1024,6 +1062,7 @@ class GradingService:
         passages: list[str],
         max_words: int = 160,
         model: str | None = None,
+        difficulty: str = "medium",
     ) -> dict:
         """A short lesson teaching the idea a card tests, from its citations.
 
@@ -1036,27 +1075,61 @@ class GradingService:
         if not passages:
             raise GradingUnavailable("no source passages to teach from")
         joined = "\n\n---\n\n".join(p.strip() for p in passages if p and p.strip())[:8000]
-        raw = await self._generate(
-            LESSON_PROMPT.format(
-                front=front, back=back, passages=joined, max_words=max_words
-            ),
-            model or self.model,
+        card_lang = _detect_card_language(front, back)
+        lang_directive = (
+            "\n\nIMPORTANT: This flashcard is in Spanish (español). "
+            "Write BOTH 'lesson' and ALL 'key_points' 100% in Spanish (español). "
+            "Do NOT write in English."
+            if card_lang == "es"
+            else ""
         )
+        difficulty_guide = LESSON_DIFFICULTY_GUIDES.get(
+            (difficulty or "medium").strip().lower(),
+            LESSON_DIFFICULTY_GUIDES["medium"],
+        )
+        base_prompt = (
+            LESSON_PROMPT.format(
+                front=front,
+                back=back,
+                passages=joined,
+                max_words=max_words,
+            )
+            + f"\n\n{difficulty_guide}"
+            + lang_directive
+        )
+        raw = await self._generate(base_prompt, model or self.model)
         try:
             data = parse_json(raw)
         except GradingUnavailable:
             # Retry once if the model returned truncated/unparseable JSON
-            raw = await self._generate(
-                LESSON_PROMPT.format(
-                    front=front, back=back, passages=joined, max_words=max_words
-                ),
-                model or self.model,
-            )
+            raw = await self._generate(base_prompt, model or self.model)
             data = parse_json(raw)
         lesson = str(data.get("lesson", "")).strip() if isinstance(data, dict) else ""
         if not lesson:
             raise GradingUnavailable("lesson generation returned nothing")
         points = [str(p).strip() for p in (data.get("key_points") or []) if str(p).strip()]
+
+        # If a non-English (e.g. Spanish) card received an English lesson/takeaways from a local model,
+        # retry once with an explicit language correction so cached lessons stay in the card's language.
+        if card_lang == "es" and (_looks_english(lesson) or _looks_english(" ".join(points))):
+            retry_prompt = (
+                base_prompt
+                + "\n\nCORRECCIÓN OBLIGATORIA DE IDIOMA: Tu respuesta anterior estuvo en inglés, "
+                "pero la tarjeta está en ESPAÑOL. Reescribe TODO el JSON ('lesson' y 'key_points') "
+                "estrictamente en ESPAÑOL, sin ninguna palabra en inglés."
+            )
+            try:
+                raw_es = await self._generate(retry_prompt, model or self.model)
+                data_es = parse_json(raw_es)
+                if isinstance(data_es, dict):
+                    lesson_es = str(data_es.get("lesson", "")).strip()
+                    points_es = [str(p).strip() for p in (data_es.get("key_points") or []) if str(p).strip()]
+                    if lesson_es and not _looks_english(lesson_es):
+                        lesson = lesson_es
+                    if points_es and not _looks_english(" ".join(points_es)):
+                        points = points_es
+            except Exception:
+                pass
 
         # Guard against small local models returning only 1-2 takeaways by requesting
         # a fuller breakdown when fewer than 3 key points are produced.
@@ -1071,6 +1144,7 @@ class GradingService:
                 f"Lesson:\n{lesson}\n\n"
                 f"Source passage(s):\n{joined[:4000]}\n\n"
                 'Respond with ONLY a JSON object: {"key_points": ["point 1", "point 2", "point 3"]}'
+                + lang_directive
             )
             try:
                 raw_kp = await self._generate(enrich_prompt, model or self.model)
@@ -1081,7 +1155,9 @@ class GradingService:
                         for p in (kp_data.get("key_points") or [])
                         if str(p).strip()
                     ]
-                    if len(enriched) > len(points):
+                    if len(enriched) > len(points) and not (
+                        card_lang == "es" and _looks_english(" ".join(enriched))
+                    ):
                         points = enriched
             except Exception:
                 pass
@@ -1130,25 +1206,57 @@ class GradingService:
                 "has_past_weaknesses": False,
             }
 
+        card_lang = _detect_card_language(front, back)
+        lang_directive = (
+            "\n\nIMPORTANT: This card is in Spanish (español). Write 'hint' 100% in Spanish (español)."
+            if card_lang == "es"
+            else ""
+        )
         weaknesses_text = "\n".join(f"- {w}" for w in active_weaknesses[:8])
-        raw = await self._generate(
+        hint_prompt = (
             WEAKNESS_HINT_PROMPT.format(
                 front=front,
                 back=back,
                 weaknesses_text=weaknesses_text,
-            ),
+            )
+            + lang_directive
+        )
+        raw = await self._generate(
+            hint_prompt,
             model or self.model,
             schema={"type": "OBJECT", "properties": {"hint": {"type": "STRING"}}, "required": ["hint"]},
             allow_smaller_model=allow_smaller_model,
         )
         data = parse_json(raw)
         hint = str(data.get("hint", "")).strip() if isinstance(data, dict) else ""
+        if card_lang == "es" and hint and _looks_english(hint):
+            try:
+                raw_es = await self._generate(
+                    hint_prompt + "\n\nRESPONDE ESTRICTAMENTE EN ESPAÑOL.",
+                    model or self.model,
+                    schema={"type": "OBJECT", "properties": {"hint": {"type": "STRING"}}, "required": ["hint"]},
+                    allow_smaller_model=allow_smaller_model,
+                )
+                data_es = parse_json(raw_es)
+                hint_es = str(data_es.get("hint", "")).strip() if isinstance(data_es, dict) else ""
+                if hint_es and not _looks_english(hint_es):
+                    hint = hint_es
+            except Exception:
+                pass
         if not hint:
-            hint = f"Focus on avoiding your past stumbling blocks: {', '.join(active_weaknesses[:2])}."
+            hint = (
+                f"Presta atención a tus dificultades anteriores: {', '.join(active_weaknesses[:2])}."
+                if card_lang == "es"
+                else f"Focus on avoiding your past stumbling blocks: {', '.join(active_weaknesses[:2])}."
+            )
 
         if leaks_reference_answer(back, hint):
             log.warning("weakness hint leaked reference answer; substituting generic reminder")
-            hint = f"Keep in mind your previous difficulty with: {active_weaknesses[0]}."
+            hint = (
+                f"Ten en cuenta tu dificultad anterior con: {active_weaknesses[0]}."
+                if card_lang == "es"
+                else f"Keep in mind your previous difficulty with: {active_weaknesses[0]}."
+            )
 
         return {
             "hint": hint,
@@ -1207,14 +1315,25 @@ class GradingService:
             test_code=test_code,
             execution_summary=execution_summary,
         )
-        raw = await self._generate(
+        card_lang = _detect_card_language(front, back)
+        lang_directive = (
+            "\n\nIMPORTANT: This flashcard is in Spanish (español). "
+            "Write 'message' 100% in Spanish (español) — never in English."
+            if card_lang == "es"
+            else ""
+        )
+        socratic_prompt = (
             SOCRATIC_PROMPT.format(
                 front=front,
                 back=back,
                 work_section=work_section,
                 history=full_convo or "(none yet)",
                 latest=latest.strip() or "(the student hasn't replied yet — ask an opening question)",
-            ),
+            )
+            + lang_directive
+        )
+        raw = await self._generate(
+            socratic_prompt,
             model or self.model,
             allow_smaller_model=allow_smaller_model,
         )
@@ -1223,9 +1342,28 @@ class GradingService:
         if not message:
             raise GradingUnavailable("guide returned no message")
 
+        if card_lang == "es" and _looks_english(message):
+            try:
+                raw_es = await self._generate(
+                    socratic_prompt + "\n\nRESPONDE ESTRICTAMENTE EN ESPAÑOL.",
+                    model or self.model,
+                    allow_smaller_model=allow_smaller_model,
+                )
+                data_es = parse_json(raw_es)
+                msg_es = str(data_es.get("message", "")).strip() if isinstance(data_es, dict) else ""
+                if msg_es and not _looks_english(msg_es):
+                    data = data_es
+                    message = msg_es
+            except Exception:
+                pass
+
         if leaks_reference_answer(back, message):
             log.warning("socratic guide reply echoed the reference answer; substituting a nudge")
-            message = "Let's hold off on the full answer — what part of it are you already sure of?"
+            message = (
+                "No demos todavía la respuesta completa: ¿qué parte del concepto ya tienes clara?"
+                if card_lang == "es"
+                else "Let's hold off on the full answer — what part of it are you already sure of?"
+            )
 
         return {"message": message, "on_track": bool(isinstance(data, dict) and data.get("on_track"))}
 
@@ -1447,6 +1585,31 @@ def _normalize_generated_card(c: dict) -> dict:
     raw_front = str(c.get("front", "")).strip()
     starter_code = c.get("starter_code")
     lang = c.get("language")
+    socratic_lesson = str(c.get("socratic_lesson") or c.get("lesson") or "").strip() or None
+    raw_kps = c.get("key_points")
+    key_points = [str(p).strip() for p in raw_kps if str(p).strip()] if isinstance(raw_kps, list) else []
+    raw_tiers = c.get("socratic_lessons")
+    socratic_lessons: dict[str, dict] | None = None
+    if isinstance(raw_tiers, dict):
+        parsed_tiers: dict[str, dict] = {}
+        for tier in ("easy", "medium", "hard"):
+            tv = raw_tiers.get(tier)
+            if isinstance(tv, str) and tv.strip():
+                parsed_tiers[tier] = {"lesson": tv.strip(), "key_points": []}
+            elif isinstance(tv, dict):
+                t_body = str(tv.get("lesson") or tv.get("body") or "").strip()
+                t_kps_raw = tv.get("key_points")
+                t_kps = [str(p).strip() for p in t_kps_raw if str(p).strip()] if isinstance(t_kps_raw, list) else []
+                if t_body:
+                    parsed_tiers[tier] = {"lesson": t_body, "key_points": t_kps}
+        if parsed_tiers:
+            socratic_lessons = parsed_tiers
+            med = parsed_tiers.get("medium") or parsed_tiers.get("easy") or parsed_tiers.get("hard")
+            if med:
+                if not socratic_lesson:
+                    socratic_lesson = med["lesson"]
+                if not key_points and med["key_points"]:
+                    key_points = med["key_points"]
     item = {
         "kind": "cloze" if is_cloze else ("code" if is_code else "qa"),
         "front": format_question_with_code_blocks(
@@ -1456,6 +1619,9 @@ def _normalize_generated_card(c: dict) -> dict:
         ),
         "back": str(c.get("back", "")).strip(),
         "cloze_text": str(c.get("cloze_text", "")).strip() or None,
+        "socratic_lesson": socratic_lesson,
+        "key_points": key_points,
+        "socratic_lessons": socratic_lessons,
     }
     if image:
         item["image"] = image
@@ -1661,3 +1827,43 @@ def apply_bias(score: int, bias: float) -> int:
     a one-grade correction is asking for.
     """
     return round(min(max(score + bias * BIAS_SCORE_STEP, 0.0), 100.0))
+
+
+_SPANISH_WORDS = {
+    "qué", "que", "cuál", "cuáles", "cómo", "dónde", "cuándo", "quién", "quiénes",
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "del", "al",
+    "de", "en", "por", "para", "con", "sin", "entre", "sobre", "desde", "hasta",
+    "según", "mientras", "ambos", "ambas", "son", "eran", "fue", "fueron",
+    "comparar", "diferencia", "semejanza", "siglo", "ensayo", "explica", "describe",
+}
+
+_ENGLISH_WORDS = {
+    "the", "and", "both", "first", "second", "third", "finally", "while", "however",
+    "whereas", "instead", "between", "with", "from", "this", "that", "these", "those",
+    "which", "what", "when", "where", "how", "why", "must", "note", "features",
+    "displays", "shows", "replaces", "covers", "answer", "question", "compare",
+    "contrast", "although", "because", "therefore", "other", "another",
+}
+
+
+def _detect_card_language(front: str, back: str) -> str | None:
+    """Detect whether a flashcard is written in Spanish ('es') so prompts can enforce output language."""
+    combined = f"{front or ''}\n{back or ''}"
+    lowered = combined.lower()
+    words = re.findall(r"[a-záéíóúüñ]+", lowered)
+    es_diacritics = len(re.findall(r"[áéíóúüñ¿¡]", lowered))
+    es_hits = sum(1 for w in words if w in _SPANISH_WORDS)
+    en_hits = sum(1 for w in words if w in _ENGLISH_WORDS)
+    if (es_diacritics >= 2 or es_hits >= 3) and (es_hits + es_diacritics) > en_hits * 2:
+        return "es"
+    return None
+
+
+def _looks_english(text: str) -> bool:
+    """Return True when generated prose is clearly English rather than Spanish."""
+    if not text or not text.strip():
+        return False
+    words = re.findall(r"[a-záéíóúüñ]+", text.lower())
+    en_hits = sum(1 for w in words if w in _ENGLISH_WORDS)
+    es_hits = sum(1 for w in words if w in _SPANISH_WORDS)
+    return en_hits >= 4 and en_hits > es_hits * 3

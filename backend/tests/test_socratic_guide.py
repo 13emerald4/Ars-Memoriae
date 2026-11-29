@@ -54,6 +54,27 @@ class TestLeakGuard:
         assert "Student: Europe" in captured["prompt"]
         assert "I think it starts with P" in captured["prompt"]
 
+    async def test_spanish_card_retries_english_guide_reply(self):
+        svc = GradingService("qwen3.5:9b")
+        calls: list[str] = []
+
+        async def fake_generate(prompt, model, schema=None, **kwargs):
+            calls.append(prompt)
+            if len(calls) == 1:
+                return '{"message": "What material do the Visigothic walls use while the mosque uses mosaic?", "on_track": false}'
+            return '{"message": "¿Qué material contrasta entre los muros visigodos y el mihrab de Córdoba?", "on_track": false}'
+
+        svc._generate = fake_generate
+        result = await svc.ask_socratic_question(
+            "COMPARAR (Imagen): ¿En qué se diferencian San Juan de Baños y el Mihrab de Córdoba?",
+            "La iglesia visigoda usa piedra pesada mientras que el mihrab emplea mosaico polícromo.",
+            [],
+            "",
+        )
+        assert len(calls) == 2
+        assert "ESTRICTAMENTE EN ESPAÑOL" in calls[1]
+        assert result["message"].startswith("¿Qué material")
+
 
 class TestGuideEndpoint:
     async def test_degrades_without_consent(self, auth_client):

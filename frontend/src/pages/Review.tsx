@@ -2588,6 +2588,7 @@ export default function Review() {
                 codeLanguage={codeLanguage}
                 activeModel={activeModel}
                 onActiveModelChange={(m) => void handleSwitchModel(m)}
+                onLessonUpdated={setLesson}
               />
             </div>
             <aside className="w-full xl:w-80 2xl:w-96 shrink-0 xl:sticky xl:top-16">
@@ -4454,6 +4455,8 @@ export default function Review() {
                     setShowPrimer(false)
                     shownAt.current = Date.now()
                   }}
+                  activeModel={activeModel}
+                  onLessonUpdated={setPrimerLesson}
                 />
               )}
 
@@ -4624,6 +4627,14 @@ export default function Review() {
                         Stuck? Ask your Socratic Guide
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="btn text-xs border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15"
+                      onClick={() => navigate(`/tutor/card/${item.id}`)}
+                      title="Open full Jane Street Socratic Tutor drill for this card"
+                    >
+                      Deep Tutor
+                    </button>
                     {item.active_weaknesses && item.active_weaknesses.length > 0 && (
                       <button
                         type="button"
@@ -4650,6 +4661,7 @@ export default function Review() {
                       onClose={() => setGuideOpen(false)}
                       onCommit={() => setGuideOpen(false)}
                       onRetry={() => void askGuide(guideInput || '')}
+                      onOpenDeepTutor={() => navigate(`/tutor/card/${item.id}`)}
                     />
                   )}
                 </div>
@@ -4687,6 +4699,9 @@ export default function Review() {
                     error={lessonError}
                     codeLanguage={codeLanguage}
                     deckId={item.deck_or_source_id}
+                    cardId={item.kind === 'card' ? item.id : undefined}
+                    activeModel={activeModel}
+                    onLessonUpdated={setLesson}
                   />
 
                   {result?.latency_note && (
@@ -5214,6 +5229,8 @@ export default function Review() {
                   shownAt.current = Date.now()
                   inputRef.current?.focus()
                 }}
+                activeModel={activeModel}
+                onLessonUpdated={setPrimerLesson}
               />
             )}
 
@@ -6243,6 +6260,14 @@ export default function Review() {
                       Stuck? Ask your Guide
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="btn border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15"
+                    onClick={() => navigate(`/tutor/card/${item.id}`)}
+                    title="Open full Jane Street Socratic Tutor drill for this card"
+                  >
+                    Deep Tutor
+                  </button>
                   {item.active_weaknesses && item.active_weaknesses.length > 0 && (
                     <button
                       type="button"
@@ -6316,6 +6341,7 @@ export default function Review() {
                       inputRef.current?.focus()
                     }}
                     onRetry={() => void askGuide(guideInput || '')}
+                    onOpenDeepTutor={() => navigate(`/tutor/card/${item.id}`)}
                   />
                 )}
               </div>
@@ -6352,6 +6378,9 @@ export default function Review() {
                   error={lessonError}
                   codeLanguage={codeLanguage}
                   deckId={item.deck_or_source_id}
+                  cardId={item.kind === 'card' ? item.id : undefined}
+                  activeModel={activeModel}
+                  onLessonUpdated={setLesson}
                 />
 
                 {result?.latency_note && (

@@ -187,14 +187,22 @@ async def import_json(
                 )
                 citations_created += 1
 
-        lesson_text = (item.socratic_lesson or item.lesson or "").strip()
+        from app.services.lesson_service import normalize_lesson_variants
+
+        lesson_text, clean_kps, lesson_variants = normalize_lesson_variants(
+            socratic_lessons=item.socratic_lessons,
+            socratic_lesson=item.socratic_lesson or item.lesson,
+            key_points=item.key_points,
+            model_used="imported",
+        )
         if lesson_text:
             for card in cards:
                 db.add(
                     CardLesson(
                         card_id=card.id,
                         body=lesson_text,
-                        key_points=item.key_points or [],
+                        key_points=clean_kps,
+                        variants=lesson_variants,
                         model_used="imported",
                     )
                 )

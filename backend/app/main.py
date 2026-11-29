@@ -35,6 +35,7 @@ from app.routers import (
     stats,
     sync,
     tree,
+    tutor,
 )
 from app.services import (
     plugins,
@@ -153,6 +154,7 @@ for router in (
     export.router,
     optimize.router,
     sync.router,
+    tutor.router,
 ):
     app.include_router(router)
 

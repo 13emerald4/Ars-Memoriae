@@ -275,3 +275,284 @@ class TestKeyPointsRobustness:
         )
         assert len(out["key_points"]) >= 3
 
+    async def test_generate_lesson_retries_when_spanish_card_gets_english_response(self, monkeypatch):
+        import json
+        from app.services.grading_service import GradingService
+
+        calls: list[str] = []
+
+        async def fake_generate(self, prompt, model=None, schema=None, **kwargs):
+            calls.append(prompt)
+            if len(calls) == 1:
+                return json.dumps(
+                    {
+                        "lesson": "To compare both monuments, first note that both use the horseshoe arch and columns.",
+                        "key_points": [
+                            "Both monuments use the horseshoe arch and columns.",
+                            "The Visigothic church has bare stone walls while the mosque uses mosaic.",
+                            "The Generalife capital features fine filigree and Arabic script.",
+                        ],
+                    }
+                )
+            return json.dumps(
+                {
+                    "lesson": "Para comparar ambos monumentos, observa que tanto San Juan de Baños como el Mihrab de Córdoba emplean el arco de herradura sobre columnas.",
+                    "key_points": [
+                        "Ambos monumentos emplean el arco de herradura sobre columnas.",
+                        "San Juan de Baños muestra piedra desnuda mientras que Córdoba añade mosaico y alfiz.",
+                        "El capitel del Generalife presenta lacerías y caligrafía árabe.",
+                    ],
+                }
+            )
+
+        monkeypatch.setattr(GradingService, "_generate", fake_generate)
+        svc = GradingService("qwen3.5:9b")
+        out = await svc.generate_lesson(
+            front="COMPARAR (Imagen): Mihrab de Córdoba frente a San Juan de Baños de Cerrato.",
+            back="Semejanza: ambos usan el arco de herradura sobre columnas. Diferencia: piedra austera frente a mosaico polícromo y alfiz.",
+            passages=["Tanto el Mihrab de Córdoba como San Juan de Baños emplean el arco de herradura."],
+        )
+        assert len(calls) == 2
+        assert "CORRECCIÓN OBLIGATORIA DE IDIOMA" in calls[1]
+        assert out["lesson"].startswith("Para comparar ambos monumentos")
+        assert all("arquitectura" in kp or "arco" in kp or "San Juan" in kp or "Generalife" in kp for kp in out["key_points"])
+
+
+class TestPreseededGeneratedLessons:
+    def test_generation_prompts_require_socratic_lesson_and_key_points(self):
+        from app.services.grading_profiles import CARD_GEN_PROMPT, DOC_CARD_GEN_PROMPT
+
+        for prompt in (CARD_GEN_PROMPT, DOC_CARD_GEN_PROMPT):
+            assert '"socratic_lesson"' in prompt
+            assert '"key_points"' in prompt
+
+    def test_normalize_generated_card_preserves_socratic_lesson_and_key_points(self):
+        from app.services.grading_service import _normalize_generated_card
+
+        item = _normalize_generated_card(
+            {
+                "kind": "qa",
+                "front": "Why use an invariant?",
+                "back": "To keep state valid.",
+                "socratic_lesson": "  Think about invalid states. Ask yourself: what breaks first?  ",
+                "key_points": ["  First rule  ", "", "Second rule"],
+            }
+        )
+        assert item["socratic_lesson"] == "Think about invalid states. Ask yourself: what breaks first?"
+        assert item["key_points"] == ["First rule", "Second rule"]
+
+        alias_item = _normalize_generated_card(
+            {
+                "kind": "qa",
+                "front": "Q?",
+                "back": "A.",
+                "lesson": "Lesson via alias.",
+                "key_points": ["Point 1"],
+            }
+        )
+        assert alias_item["socratic_lesson"] == "Lesson via alias."
+        assert alias_item["key_points"] == ["Point 1"]
+
+    async def test_accept_deck_persists_preseeded_lesson_served_without_llm(self, auth_client, monkeypatch):
+        from app.services.grading_service import GradingService
+
+        async def boom(self, *args, **kwargs):
+            raise AssertionError("generate_lesson should not be called for preseeded lessons")
+
+        monkeypatch.setattr(GradingService, "generate_lesson", boom)
+
+        doc = (
+            await auth_client.post(
+                "/api/documents",
+                files={"file": ("notes.md", io.BytesIO(MARKDOWN.encode()), "text/markdown")},
+            )
+        ).json()
+        extracts = (await auth_client.get(f"/api/sources/{doc['source_id']}/extracts")).json()
+        cited = next(e for e in extracts if e["locator"] == "The Behavioral Shift")
+
+        accepted = (
+            await auth_client.post(
+                f"/api/documents/{doc['source_id']}/accept-deck",
+                json={
+                    "deck": "Macro Preseeded",
+                    "cards": [
+                        {
+                            "kind": "qa",
+                            "front": "What replaces profit maximization after a bubble bursts?",
+                            "back": "Debt minimization.",
+                            "quote": "shifts from profit maximization to debt minimization",
+                            "quote_verified": True,
+                            "locator": cited["locator"],
+                            "extract_id": cited["id"],
+                            "socratic_lesson": "Consider why firms stop chasing profit when balance sheets break.\n\nAsk yourself: what takes priority instead?",
+                            "key_points": [
+                                "Private sector shifts from profit maximization to debt minimization.",
+                                "Paying down debt takes priority over expansion.",
+                                "Balance sheet repair drives deleveraging.",
+                            ],
+                        }
+                    ],
+                },
+            )
+        ).json()
+        cards = (await auth_client.get(f"/api/cards?deck_id={accepted['deck_id']}")).json()
+        resp = await auth_client.get(f"/api/review/{cards[0]['id']}/lesson")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["available"] is True
+        assert body["generated"] is True
+        assert body["cached"] is True
+        assert body["model_used"] == "preseeded"
+        assert "balance sheets break" in body["body"]
+        assert len(body["key_points"]) == 3
+
+    async def test_accept_cards_persists_preseeded_lesson_served_without_llm(self, auth_client, monkeypatch):
+        from app.services.grading_service import GradingService
+
+        async def boom(self, *args, **kwargs):
+            raise AssertionError("generate_lesson should not be called for preseeded lessons")
+
+        monkeypatch.setattr(GradingService, "generate_lesson", boom)
+
+        deck_id = (await auth_client.post("/api/decks", json={"name": "IR Preseeded"})).json()["id"]
+        src = (
+            await auth_client.post(
+                "/api/sources",
+                json={"title": "Recessions", "raw_text": MARKDOWN},
+            )
+        ).json()
+        extracts = (await auth_client.get(f"/api/sources/{src['id']}/extracts")).json()
+        resp = await auth_client.post(
+            f"/api/extracts/{extracts[0]['id']}/accept-cards",
+            json={
+                "deck_id": deck_id,
+                "cards": [
+                    {
+                        "kind": "qa",
+                        "front": "Why does monetary policy lose traction in a balance-sheet recession?",
+                        "back": "Debt minimization replaces borrowing.",
+                        "socratic_lesson": "Think about who borrows when rates fall.\n\nAsk yourself: what happens if firms only want to pay down debt?",
+                        "key_points": [
+                            "Households and firms prioritize debt repayment.",
+                            "Lower rates fail to stimulate borrowing when balance sheets are underwater.",
+                            "Focus shifts from profit maximization to debt minimization.",
+                        ],
+                    }
+                ],
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        cards = (await auth_client.get(f"/api/cards?deck_id={deck_id}")).json()
+        lesson_resp = await auth_client.get(f"/api/review/{cards[0]['id']}/lesson")
+        assert lesson_resp.status_code == 200, lesson_resp.text
+        lesson_body = lesson_resp.json()
+        assert lesson_body["available"] is True
+        assert lesson_body["cached"] is True
+        assert lesson_body["model_used"] == "preseeded"
+        assert "who borrows when rates fall" in lesson_body["body"]
+        assert len(lesson_body["key_points"]) == 3
+
+    async def test_three_tier_lessons_preseeded_and_regenerated_independently(
+        self, auth_client, client, monkeypatch
+    ):
+        import app.services.lesson_service as svc
+
+        calls: list[str] = []
+
+        async def fake_generate(self, **kwargs):
+            diff = kwargs.get("difficulty", "medium")
+            calls.append(diff)
+            return {
+                "lesson": f"Fresh regenerated {diff} explanation.",
+                "key_points": [f"{diff} takeaway 1", f"{diff} takeaway 2", f"{diff} takeaway 3"],
+            }
+
+        monkeypatch.setattr(svc.GradingService, "generate_lesson", fake_generate)
+        await auth_client.patch("/api/me", json={"llm_grading_consent": True})
+
+        # 1. Import JSON card carrying all 3 preseeded tiers (easy, medium, hard)
+        imp = await auth_client.post(
+            "/api/import/json",
+            json={
+                "deck": "Three Tier Deck",
+                "notes": [
+                    {
+                        "front": "What does clamp(v, min, max) return?",
+                        "back": "min if v < min, max if v > max, else v.",
+                        "quote": "Clamp restricts a value to [min, max].",
+                        "socratic_lessons": {
+                            "easy": {
+                                "lesson": "Think of clamp like bumper rails in bowling.\n\nAsk yourself: what if v is below min?",
+                                "key_points": ["Below min -> min", "Above max -> max", "Inside -> v"],
+                            },
+                            "medium": {
+                                "lesson": "Clamp enforces the closed interval [min, max].\n\nAsk yourself: what if min === max?",
+                                "key_points": ["Closed bounds [min, max]", "Handles min === max", "Pure function"],
+                            },
+                            "hard": {
+                                "lesson": "Check precondition min <= max and IEEE -0/NaN edge behavior.\n\nAsk yourself: what happens if min > max?",
+                                "key_points": ["Precondition min <= max", "Boundary equality", "Parameter swap mutant"],
+                            },
+                        },
+                    }
+                ],
+            },
+        )
+        assert imp.status_code == 201, imp.text
+        deck_id = imp.json()["deck_id"]
+        cards = (await auth_client.get(f"/api/cards?deck_id={deck_id}")).json()
+        card_id = cards[0]["id"]
+
+        # 2. All 3 tiers serve from cache with ZERO LLM calls
+        for tier, expected_snip in [
+            ("easy", "bumper rails"),
+            ("medium", "closed interval"),
+            ("hard", "IEEE -0/NaN"),
+        ]:
+            r = await auth_client.get(f"/api/review/{card_id}/lesson?difficulty={tier}")
+            assert r.status_code == 200, r.text
+            data = r.json()
+            assert data["cached"] is True
+            assert data["difficulty"] == tier
+            assert data["available_difficulties"] == ["easy", "medium", "hard"]
+            assert expected_snip in data["body"]
+        assert calls == []
+
+        # 3. Regenerating hard returns an ephemeral view without overwriting the default
+        regen = await auth_client.post(
+            f"/api/review/{card_id}/lesson/regenerate",
+            json={"difficulty": "hard"},
+        )
+        assert regen.status_code == 200, regen.text
+        rdata = regen.json()
+        assert rdata["cached"] is False
+        assert rdata["is_temporary"] is True
+        assert rdata["difficulty"] == "hard"
+        assert "Fresh regenerated hard explanation." in rdata["body"]
+        assert "bumper rails" in rdata["variants"]["easy"]["body"]
+        assert "closed interval" in rdata["variants"]["medium"]["body"]
+        assert calls == ["hard"]
+
+        # Re-entering the card later restores the untouched default hard lesson without calling LLM
+        reenter = await auth_client.get(f"/api/review/{card_id}/lesson?difficulty=hard")
+        assert reenter.status_code == 200, reenter.text
+        reenter_data = reenter.json()
+        assert reenter_data["cached"] is True
+        assert reenter_data["is_temporary"] is False
+        assert "IEEE -0/NaN" in reenter_data["body"]
+        assert calls == ["hard"]
+
+        # 4. Tenant isolation: stranger gets 404 on regenerate
+        stranger = await client.post(
+            "/api/auth/register",
+            json={"email": "stranger-lesson@example.com", "password": "hunter2hunter2"},
+        )
+        assert stranger.status_code == 201
+        headers = {"Authorization": f"Bearer {stranger.json()['access_token']}"}
+        denied = await client.post(
+            f"/api/review/{card_id}/lesson/regenerate",
+            json={"difficulty": "easy"},
+            headers=headers,
+        )
+        assert denied.status_code == 404
+

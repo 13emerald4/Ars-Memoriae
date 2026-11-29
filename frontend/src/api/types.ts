@@ -86,6 +86,14 @@ export interface SocraticLessonData {
   doc_links: SocraticDocLink[]
 }
 
+export type LessonDifficulty = 'easy' | 'medium' | 'hard'
+
+export interface LessonVariant {
+  body: string
+  key_points: string[]
+  model_used?: string | null
+}
+
 /** Learn & Practice: what to teach before a card's question. */
 export interface Lesson {
   /** False when the card has no citations to teach from. */
@@ -101,6 +109,10 @@ export interface Lesson {
   citations: CardReference[]
   /** Structured non-spoiling Socratic lesson payload grounded in the study guides. */
   socratic?: SocraticLessonData | null
+  difficulty?: LessonDifficulty
+  available_difficulties?: LessonDifficulty[]
+  variants?: Partial<Record<LessonDifficulty, LessonVariant>>
+  is_temporary?: boolean
 }
 
 export interface SocraticTurn {
@@ -212,6 +224,9 @@ export interface CitedCard {
   quote_verified: boolean
   locator: string | null
   extract_id: string | null
+  socratic_lesson?: string | null
+  key_points?: string[]
+  socratic_lessons?: Partial<Record<LessonDifficulty, { lesson?: string; body?: string; key_points?: string[] }>> | null
 }
 
 export interface DocumentUpload {
@@ -567,6 +582,9 @@ export interface SuggestedCard {
   front: string
   back: string
   cloze_text: string | null
+  socratic_lesson?: string | null
+  key_points?: string[]
+  socratic_lessons?: Partial<Record<LessonDifficulty, { lesson?: string; body?: string; key_points?: string[] }>> | null
 }
 
 export interface GenerateCardsResponse {
@@ -1521,6 +1539,90 @@ export interface CardNeuroPropsUpdate {
   spatial_locus?: string | null
   mnemonic_vignette?: string | null
 }
+
+export interface TutorSubskill {
+  id: string
+  title: string
+  card_id?: string | null
+  branch_index: number
+  level: number
+  level_label: string
+  checks_passed: number
+  unprompted_checks: number
+  edge_case_passed: boolean
+  consecutive_misses: number
+  needs_retest: boolean
+  misconceptions: string[]
+  last_tested_turn: number
+}
+
+export interface TutorBranch {
+  index: number
+  title: string
+  subskill_ids: string[]
+}
+
+export interface TutorMessage {
+  role: 'tutor' | 'student' | 'system'
+  text: string
+  phase: string
+  subskill_id?: string | null
+  turn_mode?: string | null
+  verdict?: string | null
+  misconception?: string | null
+  created_at: string
+}
+
+export interface TutorTurnMeta {
+  command?: string | null
+  verdict?: string | null
+  leveled_up: boolean
+  leveled_down: boolean
+  weakness_recorded?: string | null
+  weakness_card_id?: string | null
+  turn_mode?: string | null
+}
+
+export interface TutorSessionSummary {
+  id: string
+  scope: 'deck' | 'card'
+  deck_id?: string | null
+  card_id?: string | null
+  topic: string
+  target_level: number
+  phase: 'diagnostic' | 'teaching' | 'final_assessment' | 'completed'
+  active_branch_index: number
+  overall_progress_pct: number
+  branch_progress_pct: number
+  subskill_count: number
+  turn_count: number
+  model_used?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface TutorSessionOut extends TutorSessionSummary {
+  difficulty_bias: number
+  branches: TutorBranch[]
+  subskills: TutorSubskill[]
+  current_subskill_id?: string | null
+  awaiting_devils_advocate: boolean
+  messages: TutorMessage[]
+  skill_map_ascii: string
+  last_turn_meta?: TutorTurnMeta | null
+}
+
+export interface TutorCreateRequest {
+  deck_id?: string | null
+  card_id?: string | null
+  target_level?: 4 | 5
+  branch_index?: number
+  model?: string | null
+  resume_state?: string | null
+  skip_diagnostic?: boolean
+  reuse_active?: boolean
+}
+
 
 
 

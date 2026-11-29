@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -172,6 +173,22 @@ class LessonOut(BaseModel):
     model_used: str | None = None
     cached: bool = False
     citations: list[dict] = Field(default_factory=list)
+    difficulty: str = "medium"
+    available_difficulties: list[str] = Field(default_factory=list)
+    variants: dict[str, dict] = Field(default_factory=dict)
+    is_temporary: bool = False
+
+
+class RegenerateLessonRequest(BaseModel):
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+    model: str | None = None
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: str | None) -> str | None:
+        from app.services.grading_service import validate_grading_model_name
+
+        return validate_grading_model_name(v)
 
 
 class SocraticTurn(BaseModel):

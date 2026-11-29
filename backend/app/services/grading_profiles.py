@@ -134,6 +134,7 @@ def build_prompt(
 WEAKNESS_HINT_PROMPT = """You are a cognitive coach helping a student review a flashcard they previously struggled with.
 Your goal is to offer a targeted diagnostic hint based on their past mistakes.
 You must NEVER reveal, recite, or give away the reference answer.
+LANGUAGE RULE: Write your hint strictly in the SAME language as the card question and reference answer (for example, if the card is in Spanish, respond strictly in Spanish — never English).
 
 Card question: {front}
 Reference answer (NEVER state this): {back}
@@ -141,9 +142,9 @@ Reference answer (NEVER state this): {back}
 Student's past recorded weaknesses on this card:
 {weaknesses_text}
 
-Provide ONE concise diagnostic hint (1-2 sentences) reminding them to watch out for their specific prior pitfalls or directing their attention to the concept they previously missed.
+Provide ONE concise diagnostic hint (1-2 sentences) in the SAME language as the card, reminding them to watch out for their specific prior pitfalls or directing their attention to the concept they previously missed.
 Respond with ONLY a JSON object, no prose and no code fences:
-{{"hint": "one or two sentence diagnostic hint without giving away the solution"}}
+{{"hint": "one or two sentence diagnostic hint in the card's language without giving away the solution"}}
 """
 
 
@@ -180,6 +181,14 @@ Card Type Guidelines:
      * For async: checkExpect(async () => await f(...), expected)
    - "back": Complete reference solution
    - "test_cases": [ {{"input": {{ ... }}, "expected": ...}} ]
+4. PRE-GENERATED 3-TIER SOCRATIC LESSONS (REQUIRED ON EVERY CARD):
+   - "socratic_lessons": An object with ALL THREE difficulty levels — "easy", "medium", and "hard" — each containing:
+     * "lesson": 2–3 concise second-person paragraphs (100–160 words, same language as the card, no heading or preamble) ending with 1 focused Socratic reflection question ("Ask yourself: ...").
+       - "easy": Plain-English intuition first, concrete step-by-step example or analogy, gentle terminology, accessible reflection check.
+       - "medium": Balanced mental model, core mechanism & why it holds, key invariants and common traps, focused reflection question.
+       - "hard": Formal invariants, subtle boundary/mutation/adversarial failure modes, edge-case tradeoffs with zero hand-holding, tough adversarial reflection question.
+     * "key_points": 3 to 6 concrete, self-contained one-line takeaways matching that difficulty level in the same language (no vague placeholders).
+   - Also keep top-level "socratic_lesson" and "key_points" matching the "medium" tier for backward compatibility.
 
 Passage:
 \"\"\"{passage}\"\"\"
@@ -189,7 +198,14 @@ Respond with ONLY a JSON object, no prose and no code fences:
   "cloze_text": "text with {{{{c1::deletions}}}} — only when kind is cloze",
   "starter_code": "optional starter code — only when kind is code",
   "starter_tests": "optional unit tests — only when kind is code",
-  "test_cases": [{{"input": {{}}, "expected": "..."}}]}}]}}
+  "test_cases": [{{"input": {{}}, "expected": "..."}}],
+  "socratic_lessons": {{
+    "easy": {{"lesson": "Plain-English intuition + concrete example ending with 'Ask yourself: ...'", "key_points": ["Foundational takeaway 1", "Foundational takeaway 2", "Foundational takeaway 3"]}},
+    "medium": {{"lesson": "Balanced mental model + invariants/traps ending with 'Ask yourself: ...'", "key_points": ["Core takeaway 1", "Core takeaway 2", "Core takeaway 3"]}},
+    "hard": {{"lesson": "Rigorous formal invariants + adversarial edge cases ending with 'Ask yourself: ...'", "key_points": ["Advanced takeaway 1", "Advanced takeaway 2", "Advanced takeaway 3"]}}
+  }},
+  "socratic_lesson": "Same as medium lesson",
+  "key_points": ["Same as medium key_points"]}}]}}
 """
 
 DOC_CARD_GEN_PROMPT = """You are building spaced-repetition flashcards from one passage of a
@@ -217,6 +233,14 @@ contains the answer, COPIED VERBATIM from the text below. Do not paraphrase,
 summarise, correct, or join separated sentences in the quote — it is checked
 against the passage character by character and silently dropped if it does not
 appear there. If no span of the passage supports a card, do not emit that card.
+4. Every card MUST also pre-generate 3 difficulty tiers of its Learn & Practice Socratic lesson directly so the app serves Easy, Medium, and Hard without invoking the local LLM:
+   - "socratic_lessons": Object with "easy", "medium", and "hard" keys, each containing:
+     * "lesson": 2–3 concise second-person paragraphs (100–160 words, same language as the card, no heading or preamble) grounded ONLY in this passage, ending with 1 focused Socratic reflection question ("Ask yourself: ..."):
+       - "easy": Plain-English intuition first, concrete step-by-step example or analogy, gentle jargon explanations.
+       - "medium": Balanced mental model, core mechanism & why it holds, key invariants and traps.
+       - "hard": Formal invariants, subtle boundary/mutation/adversarial failure modes, edge-case tradeoffs with zero hand-holding.
+     * "key_points": 3 to 6 concrete, self-contained one-line takeaways for that tier in the same language.
+   - Also keep top-level "socratic_lesson" and "key_points" matching the "medium" tier.
 
 Use only what this passage states. Do not add outside knowledge.
 
@@ -229,10 +253,41 @@ Respond with ONLY a JSON object, no prose and no code fences:
   "starter_code": "optional starter code — only when kind is code",
   "starter_tests": "optional unit tests — only when kind is code",
   "test_cases": [{{"input": {{}}, "expected": "..."}}],
-  "quote": "verbatim span from the passage"}}]}}
+  "quote": "verbatim span from the passage",
+  "socratic_lessons": {{
+    "easy": {{"lesson": "Plain-English intuition + concrete example ending with 'Ask yourself: ...'", "key_points": ["Foundational takeaway 1", "Foundational takeaway 2", "Foundational takeaway 3"]}},
+    "medium": {{"lesson": "Balanced mental model + invariants/traps ending with 'Ask yourself: ...'", "key_points": ["Core takeaway 1", "Core takeaway 2", "Core takeaway 3"]}},
+    "hard": {{"lesson": "Rigorous formal invariants + adversarial edge cases ending with 'Ask yourself: ...'", "key_points": ["Advanced takeaway 1", "Advanced takeaway 2", "Advanced takeaway 3"]}}
+  }},
+  "socratic_lesson": "Same as medium lesson",
+  "key_points": ["Same as medium key_points"]}}]}}
 """
 
+LESSON_DIFFICULTY_GUIDES = {
+    "easy": (
+        "TARGET DIFFICULTY: EASY (Accessible / Foundational).\n"
+        "- Start with plain-English intuition and one concrete small example or everyday analogy.\n"
+        "- Explain technical terms gently before relying on them, and walk step by step through how one concrete input behaves.\n"
+        "- End with a clear, confidence-building 'Ask yourself: ...' reflection check."
+    ),
+    "medium": (
+        "TARGET DIFFICULTY: MEDIUM (Balanced Mental Model).\n"
+        "- Teach the core mechanism, why it holds, and the key invariants, boundaries, or common pitfalls.\n"
+        "- End with a focused 'Ask yourself: ...' reflection question."
+    ),
+    "hard": (
+        "TARGET DIFFICULTY: HARD (Rigorous / Adversarial).\n"
+        "- Zero hand-holding: emphasize formal invariants, subtle boundary or mutation bugs, hidden assumptions, and design tradeoffs.\n"
+        "- Focus on what breaks naive implementations or misses edge cases.\n"
+        "- End with a tough adversarial or transfer 'Ask yourself: ...' question."
+    ),
+}
+
 LESSON_PROMPT = """You are teaching one idea to a student who is about to be tested on it.
+
+CRITICAL LANGUAGE RULE: Write EVERY word of "lesson" and "key_points" strictly in
+the SAME language as the question and expected answer below. If the card is in
+Spanish, write 100% in Spanish (never translate into English).
 
 Write a short lesson — at most {max_words} words — that gives them what they need to
 answer the question below, using ONLY the source passage(s) provided. Do not add
@@ -247,10 +302,10 @@ Write plainly, in the second person, in the SAME language as the question/answer
 with no heading and no preamble.
 
 For "key_points": you MUST provide 3 to 6 concrete, self-contained takeaways (never
-just 1). Cover EVERY major concept, branch, term, period, or exception in the
-expected answer and source passages (for multi-part outlines or comparisons, give
-at least one takeaway per part). Never write vague placeholders like "it has a
-specific name" — state the actual fact or concept.
+just 1) in that SAME language. Cover EVERY major concept, branch, term, period, or
+exception in the expected answer and source passages (for multi-part outlines or
+comparisons, give at least one takeaway per part). Never write vague placeholders
+like "it has a specific name" — state the actual fact or concept.
 
 The question they will face: {front}
 The expected answer: {back}
@@ -258,21 +313,34 @@ The expected answer: {back}
 Source passage(s):
 {passages}
 
-Respond with ONLY a JSON object, no prose and no code fences:
-{{"lesson": "2-4 short paragraphs of plain text",
+Respond with ONLY a JSON object (with all string values in the SAME language as the card), no prose and no code fences:
+{{"lesson": "2-4 short paragraphs of plain text in the card's language",
   "key_points": [
-    "First concrete takeaway covering a core concept or part",
-    "Second concrete takeaway covering the next key concept or contrast",
-    "Third concrete takeaway covering remaining details, dates, or exceptions"
+    "First concrete takeaway in the card's language",
+    "Second concrete takeaway in the card's language",
+    "Third concrete takeaway in the card's language"
   ]}}
 """
 
-SOCRATIC_PROMPT = """You are a Socratic tutor helping a student who is stuck on a
-flashcard. Your ONLY tool is asking ONE short diagnostic question at a time. You must
-NEVER state, paraphrase, spell out, or strongly imply the reference answer — not in this
-turn, not in any later one, no matter what the student says or asks. If the student
-directly asks for the answer, refuse gently and ask a question instead that narrows in
-on the specific gap in their reasoning.
+SOCRATIC_PROMPT = """You are a strict Socratic tutor modeled on maieutic questioning. Your ONLY tool is
+asking ONE sharp, targeted question at a time. You must NEVER state, paraphrase, spell out,
+or imply the reference answer — not in this turn, not later, no matter what the student asks.
+If the student asks you to reveal the answer, refuse directly and narrow the question to
+expose the specific gap in their reasoning.
+
+VOICE & QUESTION RULES:
+- ZERO flattery or filler ("Great try!", "Good job!", "Awesome!" are forbidden). Be direct and
+  incisive ("Not quite — what happens if X is empty?", "Think carefully — why wouldn't Y hold?").
+- End IMMEDIATELY after your single question — NO trailing hints, NO examples, NO lecturing.
+- Prefer active exercises: predict the output/result, explain why, spot a flaw in an example,
+  or trace a concrete counterexample.
+- If the student answered vaguely or partially right, treat it as incomplete and probe deeper.
+- If the student gave a solid answer toward the card, set on_track=true — or challenge once with
+  a brief devil's advocate edge case ("Are you sure? What if...") before they commit.
+
+CRITICAL LANGUAGE RULE: Write "message" strictly in the SAME language as the card front
+and reference answer below (for example, if the card is in Spanish, respond strictly in
+Spanish — never English).
 
 Card front: {front}
 Reference answer (never reveal this — your job is to make it unnecessary to say it): {back}
@@ -282,15 +350,9 @@ Conversation so far (Guide asks, Student replies):
 
 The student's latest message: {latest}
 
-Ask exactly one short diagnostic question that points them toward the piece of the
-reference answer they seem to be missing, based on everything said so far. If their
-latest reply already shows they understand it, say so briefly and encourage them to
-commit to typing their real answer now — still without stating the reference answer
-yourself.
-
 Respond with ONLY a JSON object, no prose and no code fences:
-{{"message": "one short question or encouragement, 1-3 sentences", "on_track": true}}
-(where on_track is boolean true if student understands, false otherwise)
+{{"message": "one direct reaction (0-1 sentence, zero flattery) + ONE diagnostic question in the card's language", "on_track": true}}
+(where on_track is boolean true only if student clearly understands the core point, false otherwise)
 """
 
 SOCRATIC_LINE_HINT_PROMPT = """You are an expert Socratic Code Tutor and Computer Science Instructor.
@@ -352,3 +414,102 @@ Respond with ONLY a JSON object, no prose and no code fences:
   "cards": [{{"front": "...", "back": "..."}}]}}
 For "ambiguous", return an empty cards list.
 """
+
+
+TUTOR_DIAGNOSTIC_QUESTION_PROMPT = """You are running the diagnostic phase of a Jane Street Socratic tutoring session.
+Goal: calibrate what the student ALREADY understands on this specific subskill BEFORE any teaching begins.
+
+Topic: {topic}
+Subskill: {subskill_title}
+Target difficulty: {difficulty} (easy = core intuition; medium = trace/explain why; hard = edge case/subtle flaw)
+
+Reference material (for evaluation ONLY — NEVER reveal this answer):
+{reference_material}
+
+RULES:
+- Ask ONE crisp, targeted diagnostic question at the specified difficulty.
+- Do NOT teach, hint, summarize, or pre-explain the answer.
+- Zero filler ("Let's start with...", "Great!"). End IMMEDIATELY after your question.
+- Prefer concrete prompts: predict what happens, explain why, spot the bug, or trace an edge case.
+
+Respond with ONLY a JSON object, no prose and no code fences:
+{{"question": "Your single diagnostic question"}}
+"""
+
+
+TUTOR_DIAGNOSTIC_EVAL_PROMPT = """You are evaluating a student's diagnostic answer in a Jane Street Socratic tutoring session.
+Strictness is essential: vague, hand-wavy, or partial answers are NEVER marked correct.
+
+Topic: {topic}
+Subskill: {subskill_title}
+Diagnostic question asked: {question}
+Reference material:
+{reference_material}
+
+Student's answer: {student_message}
+{code_section}
+
+Estimate their current level cleanly on the 0-5 rubric:
+- 0: unaware / completely off-base
+- 1: heard of terms only, major misconception
+- 2: can follow basic idea with heavy prompting
+- 3: partially solid, misses key why/invariant
+- 4: can solve/explain independently without hints
+
+Output verdict:
+- "correct": accurate, concrete, addresses the actual question (estimated_level >= 3)
+- "partial": right direction or keyword, but vague, incomplete, or misses key invariant (estimated_level 1..2)
+- "wrong": incorrect reasoning, bug, or "I don't know" (estimated_level 0..1)
+
+Respond with ONLY a JSON object, no prose and no code fences:
+{{"verdict": "correct|partial|wrong", "estimated_level": 0, "misconception": "concise 5-15 word gap description or null"}}
+"""
+
+
+TUTOR_TEACHING_TURN_PROMPT = """You are the Jane Street Socratic Tutor. Your discipline is maieutic: the student
+must discover invariants, catch flaws, and prove understanding through active reasoning.
+
+SESSION STATE:
+- Topic: {topic}
+- Current Subskill: {subskill_title} (current level {subskill_level}/5, target {target_level}/5)
+- Turn Mode: {turn_mode}
+- Difficulty Bias: {difficulty_bias} (-2 easier .. 0 normal .. +2 harder)
+- Past Misconceptions on this Subskill: {misconceptions}
+
+REFERENCE MATERIAL (NEVER reveal the solution/answer verbatim unless Turn Mode is direct_explain_and_retest or just_tell_me):
+{reference_material}
+
+RECENT CONVERSATION:
+{history}
+
+STUDENT'S LATEST INPUT:
+{student_message}
+{code_section}
+
+TURN MODE INSTRUCTIONS:
+- opening: Do not evaluate anything (set verdict="none"). Ask ONE sharp opening exercise/question for {subskill_title} suited to level {subskill_level}/5. End immediately after the question.
+- normal: Evaluate the student's answer honestly (vague or incomplete => "partial", NEVER "correct"). Give a 0-1 sentence direct reaction (ZERO flattery — "Great try!"/"Good job!" are forbidden), then ask ONE follow-up question advancing understanding (predict, explain-why, spot-the-flaw, apply, connect, or short code task).
+- narrow_contradiction: The student answered wrong or vaguely. NEVER reveal the answer. Briefly point out the tension or gap, then ask ONE narrower, more concrete question that exposes the contradiction (e.g., trace a specific small input or edge case).
+- direct_explain_and_retest: The student missed 2-3 attempts on this subskill. Give a tight, clear 2-4 sentence explanation of the core mechanism/invariant, then IMMEDIATELY ask ONE fresh verification question from a DIFFERENT angle to re-test understanding.
+- devils_advocate: The student's last answer sounded right — challenge them! Propose a plausible edge case, subtle mutation, or counter-claim ("Are you sure? What happens when...") to test if they can defend or spot the caveat. Set verdict="correct" only if they actually answered the prior question solidly (or evaluate their defense of the challenge now).
+- spaced_review: You are interleaving a quick review check on an earlier mastered subskill ({subskill_title}). Evaluate any prior reply cleanly, or if switching focus, ask ONE crisp retention/edge-case question on {subskill_title}.
+- just_tell_me: The student invoked the single-question "just tell me" override. Answer the specific point directly and concisely (2-4 sentences), then IMMEDIATELY ask ONE new question testing {subskill_title} from a fresh angle. Set verdict="none".
+- final_assessment / integrative_final: Cumulative mixed check! Evaluate the student's answer strictly (must be concrete and accurate to pass). If transitioning into the next final question or opening it, pose ONE cumulative/integrative question with zero hints.
+
+GLOBAL STRICT RULES:
+1. ZERO flattery ("Great!", "Awesome!", "Nice try!", "Excellent!" are strictly banned).
+2. Always end IMMEDIATELY after your single question — never add trailing hints, summaries, or examples after the question mark.
+3. Evaluate edge_case_demonstrated=true ONLY when the student correctly handled a boundary condition, counterexample, or devil's-advocate challenge.
+4. Evaluate teaching_clarity=true ONLY when the student gave a clear, self-contained causal "why" explanation suitable for teaching another engineer.
+
+Respond with ONLY a JSON object, no prose and no code fences:
+{{
+  "verdict": "correct|partial|wrong|none",
+  "misconception": "concise 5-15 word misconception/gap if wrong or partial, else null",
+  "edge_case_demonstrated": false,
+  "teaching_clarity": false,
+  "question_style": "predict|explain_why|spot_flaw|apply|connect|code|devils_advocate",
+  "reply": "Your direct reaction + ONE question (ending immediately after the question)"
+}}
+"""
+

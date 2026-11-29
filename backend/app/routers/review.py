@@ -17,8 +17,9 @@ import uuid
 import weakref
 from collections import OrderedDict
 from datetime import UTC, datetime
+from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +43,7 @@ from app.schemas.review import (
     MutatePromptResponse,
     PretestPredictionRequest,
     PretestPredictionResponse,
+    RegenerateLessonRequest,
     RunReviewCodeRequest,
     SocraticLineHintRequest,
     SocraticLineHintResponse,
@@ -509,6 +511,7 @@ def _build_response(
 @router.get("/{card_id}/lesson", response_model=LessonOut)
 async def card_lesson(
     card_id: str,
+    difficulty: Literal["easy", "medium", "hard"] = Query(default="medium"),
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ) -> LessonOut:
@@ -520,7 +523,34 @@ async def card_lesson(
     """
     card = await _owned_card(db, user, parse_uuid(card_id))
     try:
-        return LessonOut(**await lesson_service.get_lesson(db, user, card))
+        return LessonOut(**await lesson_service.get_lesson(db, user, card, difficulty=difficulty))
+    except (GradingUnavailable, VramExhaustedError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=getattr(exc, "message", str(exc)),
+        ) from exc
+
+
+@router.post("/{card_id}/lesson/regenerate", response_model=LessonOut)
+async def regenerate_card_lesson(
+    card_id: str,
+    body: RegenerateLessonRequest,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+) -> LessonOut:
+    """Regenerate a card's Socratic lesson at easy, medium, or hard difficulty."""
+    card = await _owned_card(db, user, parse_uuid(card_id))
+    try:
+        return LessonOut(
+            **await lesson_service.get_lesson(
+                db,
+                user,
+                card,
+                difficulty=body.difficulty,
+                regenerate=True,
+                model=body.model,
+            )
+        )
     except (GradingUnavailable, VramExhaustedError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

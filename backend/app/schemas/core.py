@@ -452,6 +452,9 @@ class SuggestedCard(BaseModel):
     back: str
     cloze_text: str | None = None
     image: str | None = None
+    socratic_lesson: str | None = Field(default=None, max_length=10_000)
+    key_points: list[str] = Field(default_factory=list)
+    socratic_lessons: dict[str, dict] | None = None
 
 
 class GenerateCardsResponse(BaseModel):
@@ -506,6 +509,7 @@ class JsonImportNote(BaseModel):
     socratic_lesson: str | None = Field(default=None, max_length=10_000)
     lesson: str | None = Field(default=None, max_length=10_000)
     key_points: list[str] = Field(default_factory=list)
+    socratic_lessons: dict[str, dict] | None = None
 
     @model_validator(mode="before")
     @classmethod

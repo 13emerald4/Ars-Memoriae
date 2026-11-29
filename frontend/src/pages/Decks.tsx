@@ -1580,6 +1580,20 @@ function DeckList({
                   Study
                 </button>
 
+                {(d.total_card_count ?? d.card_count) > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      navigate(`/tutor/deck/${d.id}`)
+                    }}
+                    className="btn border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 text-xs px-2.5 py-1 font-semibold transition cursor-pointer"
+                    title={`Launch Jane Street Socratic Tutor on ${d.name}`}
+                  >
+                    Tutor
+                  </button>
+                )}
+
                 {d.card_count > 0 && (
                   <button
                     type="button"
@@ -2634,7 +2648,23 @@ Output ONLY a JSON array containing both types:
   "space_complexity": "O(1)",
   "edge_cases": ["Target not found", "Single element array", "Array rotated at 0"],
   "quote": "<1-4 sentence textbook excerpt explaining the underlying algorithm or principle>",
-  "locator": "<Chapter/Section/Page>"
+  "locator": "<Chapter/Section/Page>",
+  "socratic_lessons": {
+    "easy": {
+      "lesson": "<Plain-English intuition + one concrete small example/analogy ending with 'Ask yourself: ...'>",
+      "key_points": ["<Foundational takeaway 1>", "<Foundational takeaway 2>", "<Foundational takeaway 3>"]
+    },
+    "medium": {
+      "lesson": "<2-3 concise second-person paragraphs teaching the mental model, invariants/traps, and ending with 'Ask yourself: ...'>",
+      "key_points": ["<Core takeaway 1>", "<Core takeaway 2>", "<Core takeaway 3>"]
+    },
+    "hard": {
+      "lesson": "<Rigorous formal invariants, subtle boundary/mutation traps & tradeoffs ending with an adversarial 'Ask yourself: ...'>",
+      "key_points": ["<Advanced takeaway 1>", "<Advanced takeaway 2>", "<Advanced takeaway 3>"]
+    }
+  },
+  "socratic_lesson": "<Same as medium lesson>",
+  "key_points": ["<Same as medium key_points>"]
 }
 
 --- CONCEPTUAL CARD FORMAT ---
@@ -2645,13 +2675,30 @@ Output ONLY a JSON array containing both types:
   "back": "<Accurate, complete explanation with essential terminology>",
   "quote": "<Verbatim excerpt from the textbook explaining this principle>",
   "locator": "<Chapter/Section/Page>",
-  "tags": ["<topic>"]
+  "tags": ["<topic>"],
+  "socratic_lessons": {
+    "easy": {
+      "lesson": "<Plain-English intuition + concrete analogy ending with 'Ask yourself: ...'>",
+      "key_points": ["<Foundational takeaway 1>", "<Foundational takeaway 2>", "<Foundational takeaway 3>"]
+    },
+    "medium": {
+      "lesson": "<2-3 concise second-person paragraphs teaching the mental model, invariants/traps, and ending with 'Ask yourself: ...'>",
+      "key_points": ["<Core takeaway 1>", "<Core takeaway 2>", "<Core takeaway 3>"]
+    },
+    "hard": {
+      "lesson": "<Rigorous invariants, edge-case traps & tradeoffs ending with an adversarial 'Ask yourself: ...'>",
+      "key_points": ["<Advanced takeaway 1>", "<Advanced takeaway 2>", "<Advanced takeaway 3>"]
+    }
+  },
+  "socratic_lesson": "<Same as medium lesson>",
+  "key_points": ["<Same as medium key_points>"]
 }
 
 Rules:
 - Intelligently classify: Use "code" for algorithms/coding logic; use "qa" for definitions/theorems/concepts.
 - "image" is optional: include a direct image URL whenever a question or answer benefits from a diagram, chart, or graph.
 - "quote" is REQUIRED on every card. It powers the Pre-Answer Primer ("Review Related Content") and reference reading citations.
+- "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") is REQUIRED on every card (plus top-level "socratic_lesson" & "key_points" mirroring "medium"). Each level needs 2-3 concise second-person paragraphs (100-160 words, same language as the card, ending with "Ask yourself: ...") and 3-6 concrete one-line takeaways so Easy, Med, and Hard Socratic Lessons load instantaneously without calling the local LLM.
 - "back" on both types must be precise and comprehensive so the automated LLM grader can highlight any overlooked points.
 - Provide 2-4 realistic "test_cases" on every coding card so it can execute in the sandbox.
 
@@ -2679,8 +2726,28 @@ Output ONLY a JSON array where each element is an executable coding problem in t
   "space_complexity": "O(1)",
   "edge_cases": ["Empty input", "Negative values", "Duplicates"],
   "quote": "<1-4 sentence excerpt explaining the core algorithmic pattern>",
-  "locator": "<section or chapter>"
+  "locator": "<section or chapter>",
+  "socratic_lessons": {
+    "easy": {
+      "lesson": "<Plain-English intuition + small concrete trace ending with 'Ask yourself: ...'>",
+      "key_points": ["<Foundational takeaway 1>", "<Foundational takeaway 2>", "<Foundational takeaway 3>"]
+    },
+    "medium": {
+      "lesson": "<2-3 concise second-person paragraphs teaching the mental model, invariants/edge cases, and ending with 'Ask yourself: ...'>",
+      "key_points": ["<Core takeaway 1>", "<Core takeaway 2>", "<Core takeaway 3>"]
+    },
+    "hard": {
+      "lesson": "<Formal invariants, adversarial boundary/mutation traps & complexity tradeoffs ending with 'Ask yourself: ...'>",
+      "key_points": ["<Advanced takeaway 1>", "<Advanced takeaway 2>", "<Advanced takeaway 3>"]
+    }
+  },
+  "socratic_lesson": "<Same as medium lesson>",
+  "key_points": ["<Same as medium key_points>"]
 }
+
+Rules:
+- "socratic_lessons" with ALL THREE levels ("easy", "medium", "hard") — each having 100-160 words (2-3 second-person paragraphs ending with "Ask yourself: ...") and 3-6 concrete one-line takeaways — plus top-level "socratic_lesson" & "key_points" mirroring "medium" are REQUIRED on every card.
+- Include realistic "test_cases" covering normal and edge inputs.
 
 Generate coding problems from the material below:
 <PASTE YOUR TOPIC / PROBLEM LIST HERE>`
@@ -2698,7 +2765,14 @@ Basic (question/answer):
   "quote": "<1-4 sentence verbatim excerpt from the source that explains this fact>",
   "locator": "<section/heading/page this came from, if known>",
   "source_title": "<title of the source material>",
-  "tags": ["<topic>"]
+  "tags": ["<topic>"],
+  "socratic_lessons": {
+    "easy": { "lesson": "<Plain-English intuition + concrete example ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Balanced mental model + invariants/traps ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Formal invariants + adversarial edge cases ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+  },
+  "socratic_lesson": "<Same as medium lesson>",
+  "key_points": ["<Same as medium key_points>"]
 }
 
 Cloze (fill-in-the-blank, for terms/definitions embedded in a sentence or 4+ item lists):
@@ -2710,7 +2784,14 @@ Cloze (fill-in-the-blank, for terms/definitions embedded in a sentence or 4+ ite
   "quote": "<1-4 sentence verbatim excerpt from the source this sentence is drawn from>",
   "locator": "<section/heading/page>",
   "source_title": "<title of the source material>",
-  "tags": ["<topic>"]
+  "tags": ["<topic>"],
+  "socratic_lessons": {
+    "easy": { "lesson": "<Plain-English intuition + concrete example ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Balanced mental model + invariants/traps ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Formal invariants + adversarial edge cases ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+  },
+  "socratic_lesson": "<Same as medium lesson>",
+  "key_points": ["<Same as medium key_points>"]
 }
 
 Strict Cognitive Science & Formatting Rules:
@@ -2722,9 +2803,10 @@ Strict Cognitive Science & Formatting Rules:
    1. Qué es (What it is) -> 2. Dónde y Cuándo (Where & When) -> 3. Qué vemos (Visual Features) -> 4. Función / Significado (Significance / Function).
 6. ASCII CONTEXT ANCHORS: When testing a specific sub-branch, you may include a 2-3 level ASCII tree on the back marking [THIS CARD] to maintain spatial context.
 7. QUOTE IS MANDATORY: Every card MUST carry a verbatim 1-4 sentence excerpt in "quote" to power Ars Memoriae's Pre-Answer Primer reading mode. During review, any concepts the student overlooks are highlighted directly in this quote!
-8. "image" is optional: include an image URL (https://... or /media/...) whenever a diagram, chart, or image helps test or clarify the concept.
-9. "front"/"cloze_text" must be answerable without seeing "back" first.
-10. Do not invent facts. If the source doesn't support a fact, drop the card.
+8. PRE-GENERATED 3-TIER SOCRATIC LESSONS ARE MANDATORY: Every card MUST include "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard"), each containing "lesson" (2-3 concise second-person paragraphs, 100-160 words, same language as the card, ending with "Ask yourself: ...") and "key_points" (3-6 concrete one-line takeaways), plus top-level "socratic_lesson" and "key_points" matching "medium". Ground strictly in the source so Easy, Med, and Hard Socratic Lessons load instantaneously without calling the local LLM.
+9. "image" is optional: include an image URL (https://... or /media/...) whenever a diagram, chart, or image helps test or clarify the concept.
+10. "front"/"cloze_text" must be answerable without seeing "back" first.
+11. Do not invent facts. If the source doesn't support a fact, drop the card.
 
 Generate cards from the material below:
 

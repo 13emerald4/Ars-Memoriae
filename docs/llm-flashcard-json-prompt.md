@@ -38,7 +38,14 @@ Basic (question/answer):
   "quote": "<1-4 sentence verbatim excerpt from the source explaining this concept>",
   "locator": "<Slide, chapter, or page reference>",
   "source_title": "<Title of the source material>",
-  "tags": ["<topic>", "<subtopic>"]
+  "tags": ["<topic>", "<subtopic>"],
+  "socratic_lessons": {
+    "easy": { "lesson": "<Plain-English intuition + concrete example ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Balanced mental model + invariants/traps ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Formal invariants + adversarial edge cases ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+  },
+  "socratic_lesson": "<Same as medium lesson>",
+  "key_points": ["<Same as medium key_points>"]
 }
 
 Cloze (fill-in-the-blank, for terms/definitions embedded in a sentence or 4+ item lists):
@@ -50,7 +57,14 @@ Cloze (fill-in-the-blank, for terms/definitions embedded in a sentence or 4+ ite
   "quote": "<1-4 sentence verbatim excerpt from the source>",
   "locator": "<Slide, chapter, or page reference>",
   "source_title": "<Title of the source material>",
-  "tags": ["<topic>", "<subtopic>"]
+  "tags": ["<topic>", "<subtopic>"],
+  "socratic_lessons": {
+    "easy": { "lesson": "<Plain-English intuition + concrete example ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Balanced mental model + invariants/traps ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Formal invariants + adversarial edge cases ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+  },
+  "socratic_lesson": "<Same as medium lesson>",
+  "key_points": ["<Same as medium key_points>"]
 }
 
 Strict Formatting & Cognitive Rules:
@@ -66,6 +80,7 @@ Strict Formatting & Cognitive Rules:
    1. Qué es (What it is) -> 2. Dónde y Cuándo (Where & When) -> 3. Qué vemos (Visual Features) -> 4. Función / Significado (Significance/Function).
 6. ASCII CONTEXT ANCHORS: When testing a specific sub-branch, you may include a 2-3 level ASCII tree on the back marking [THIS CARD] to maintain spatial context.
 7. QUOTE IS MANDATORY: Every card MUST carry a verbatim 1-4 sentence excerpt in "quote" to power Ars Memoriae's Pre-Answer Primer reading mode.
+8. PRE-GENERATED 3-TIER SOCRATIC LESSONS ARE MANDATORY: Every card MUST include "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard"), each containing "lesson" (2-3 concise second-person paragraphs, 100-160 words, same language as the card, ending with "Ask yourself: ...") and "key_points" (3-6 concrete one-line takeaways), plus top-level "socratic_lesson" and "key_points" matching "medium". Ground strictly in the source so Easy, Med, and Hard Socratic Lessons load instantaneously without calling the local LLM.
 
 Generate cards from the material below:
 
@@ -209,7 +224,9 @@ When generating or refactoring cards, format each item using this JSON schema:
   "cloze_text": "Text with {{c1::cloze deletions}} if card_type is cloze",
   "quote": "1-4 sentence verbatim excerpt from course PPT/reading",
   "locator": "Slide or guide reference",
-  "tags": ["topic", "subtopic"]
+  "tags": ["topic", "subtopic"],
+  "socratic_lesson": "2-3 concise second-person paragraphs teaching the mental model, invariants/traps, and ending with 'Ask yourself: ...'",
+  "key_points": ["Concrete takeaway 1", "Concrete takeaway 2", "Concrete takeaway 3"]
 }
 ```
 
@@ -254,7 +271,13 @@ Parse the provided flashcard deck:
     "back": "El Ius Latii otorgaba los derechos del derecho romano a los latinos en el plano civil, comercial y matrimonial, pero no en el político (no podían votar ni ser magistrados en Roma).\n\nClases sociales (Roma)\n├── 1. Libres\n│   ├── Ciudadanos romanos (Caracalla, s. III d. C.)\n│   ├── Latinos (Ius Latii, Vespasiano, s. I d. C.) <-- [ESTA CARTA]\n│   └── Extranjeros\n├── 2. Semilibres (colonos)\n└── 3. Esclavos",
     "quote": "Ius Latii: El derecho romano se aplicaba a los ciudadanos romanos y a los latinos. Los latinos disfrutaban de algunos derechos civiles, comerciales y matrimoniales, pero no políticos.",
     "locator": "Tema 2 PPT, diap. 12 · Guía de Marisol, p. 2",
-    "tags": ["organización romana", "derecho romano", "Ius Latii"]
+    "tags": ["organización romana", "derecho romano", "Ius Latii"],
+    "socratic_lesson": "Distingue entre ciudadanía plena y latinidad parcial antes de responder: el Ius Latii integraba en la vida civil y económica romana, pero mantenía cerrada la puerta del poder político.\n\nPregúntate: ¿qué tres ámbitos jurídicos recibían los latinos y qué dos derechos políticos seguían reservados exclusivamente a los ciudadanos romanos?",
+    "key_points": [
+      "El Ius Latii otorgaba derechos civiles, comerciales y matrimoniales a los latinos.",
+      "No concedía derechos políticos (sin voto ni acceso a magistraturas en Roma).",
+      "Vespasiano concedió el Ius Latii en el s. I d. C.; Caracalla la ciudadanía universal en el s. III d. C."
+    ]
   }
 ]
 ```
@@ -265,7 +288,7 @@ Parse the provided flashcard deck:
 
 - **Web UI:** Decks → **Import JSON** → paste the JSON array → name the deck → click **Import**.
 - **REST API:** `POST /api/import/json?deck=<Deck+Name>` with the JSON array as the request body.
-- **Learn & Practice:** Every card with a non-empty `quote` field automatically unlocks reading citations and the Pre-Answer Primer.
+- **Learn & Practice:** Every card with a non-empty `quote` field automatically unlocks reading citations and the Pre-Answer Primer, and any card carrying `socratic_lesson` + `key_points` populates `CardLesson` directly so no local LLM generation is needed.
 
 ---
 
@@ -288,7 +311,13 @@ be the **first** function in the code.
     { "input": [[]], "expected": { "$undefined": true } }
   ],
   "type_check": true,
-  "type_tests": "// @ts-expect-error: the result may be undefined\nconst n: number = firstElement([1]);"
+  "type_tests": "// @ts-expect-error: the result may be undefined\nconst n: number = firstElement([1]);",
+  "socratic_lesson": "Think carefully about the return type when an array can be empty: returning `T` directly promises an element that may not exist, while typing the parameter `any[]` erases type safety for callers.\n\nAsk yourself: how does a generic parameter `<T>` combined with `T | undefined` make callers narrow before using the returned value?",
+  "key_points": [
+    "Parameterize the function as `<T>(arr: T[]): T | undefined` instead of using `any`.",
+    "An empty array returns `undefined` at index `0`, so the return type must be `T | undefined`.",
+    "Include both non-empty and empty-array test cases plus `// @ts-expect-error` type checks."
+  ]
 }
 ```
 

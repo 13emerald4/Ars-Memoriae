@@ -315,10 +315,22 @@ export const api = {
   // ── review (§7.1) ───────────────────────────────────────────────────────
   // Learn & Practice — fetched on demand, since the mode is opt-in and each
   // lesson may cost a generation.
-  lesson: (cardId: string) =>
-    request<Lesson>(`/api/review/${cardId}/lesson`, {
+  lesson: (cardId: string, difficulty?: import('./types').LessonDifficulty) => {
+    const qs = difficulty ? `?difficulty=${difficulty}` : ''
+    return request<Lesson>(`/api/review/${cardId}/lesson${qs}`, {
       trace: { operation: 'Socratic Lesson' },
-    }),
+    })
+  },
+  regenerateLesson: (
+    cardId: string,
+    difficulty: import('./types').LessonDifficulty,
+    model?: string | null,
+  ) =>
+    post<Lesson>(
+      `/api/review/${cardId}/lesson/regenerate`,
+      { difficulty, model: model || undefined },
+      { trace: { operation: `Regenerate Lesson (${difficulty})` } },
+    ),
   // Socratic AI Guide — one diagnostic question at a time, never the answer.
   // Stateless: the full turn history goes up with every message.
   guide: (
@@ -754,6 +766,33 @@ export const api = {
     }),
   getContrastDrill: (pairId: string) =>
     post<ContrastDrillResponse>(`/api/interference/${pairId}/contrast-drill`, {}),
+  tutorSessions: (params?: { deck_id?: string; card_id?: string; scope?: 'deck' | 'card' }) => {
+    const qs = new URLSearchParams()
+    if (params?.deck_id) qs.set('deck_id', params.deck_id)
+    if (params?.card_id) qs.set('card_id', params.card_id)
+    if (params?.scope) qs.set('scope', params.scope)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<import('./types').TutorSessionSummary[]>(`/api/tutor/sessions${suffix}`)
+  },
+  getTutorSession: (sessionId: string) =>
+    request<import('./types').TutorSessionOut>(`/api/tutor/sessions/${sessionId}`),
+  createTutorSession: (body: import('./types').TutorCreateRequest) =>
+    post<import('./types').TutorSessionOut>('/api/tutor/sessions', body),
+  tutorTurn: (
+    sessionId: string,
+    body: { message: string; user_code?: string | null; model?: string | null },
+  ) => post<import('./types').TutorSessionOut>(`/api/tutor/sessions/${sessionId}/turn`, body),
+  patchTutorSession: (
+    sessionId: string,
+    body: {
+      current_subskill_id?: string | null
+      active_branch_index?: number
+      target_level?: 4 | 5
+      difficulty_bias?: number
+    },
+  ) => patch<import('./types').TutorSessionOut>(`/api/tutor/sessions/${sessionId}`, body),
+  deleteTutorSession: (sessionId: string) =>
+    request<void>(`/api/tutor/sessions/${sessionId}`, { method: 'DELETE' }),
 }
 
 /** Fresh id for one attempt at a card (see `confirmReview`). */

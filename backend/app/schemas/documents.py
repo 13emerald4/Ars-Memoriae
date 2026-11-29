@@ -30,6 +30,9 @@ class CitedCard(BaseModel):
     quote_verified: bool = False
     locator: str | None = None
     extract_id: str | None = None
+    socratic_lesson: str | None = Field(default=None, max_length=10_000)
+    key_points: list[str] = Field(default_factory=list)
+    socratic_lessons: dict[str, dict] | None = None
 
 
 class GenerateDeckRequest(BaseModel):

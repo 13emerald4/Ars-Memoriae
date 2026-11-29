@@ -75,6 +75,7 @@ export function SocraticGuide({
   onClose,
   onCommit,
   onRetry,
+  onOpenDeepTutor,
 }: {
   history: SocraticTurn[]
   input: string
@@ -86,14 +87,29 @@ export function SocraticGuide({
   onClose: () => void
   onCommit: () => void
   onRetry?: () => void
+  onOpenDeepTutor?: () => void
 }) {
   return (
     <div className="mt-3 space-y-2 rounded-lg border border-ink-line bg-ink p-3">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-400">Guide</span>
-        <button className="text-xs text-slate-600 underline hover:text-slate-400" onClick={onClose}>
-          close
-        </button>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-slate-400">
+          Socratic Guide · Strict Maieutic Mode
+        </span>
+        <div className="flex items-center gap-3">
+          {onOpenDeepTutor && (
+            <button
+              type="button"
+              className="text-xs text-emerald-300 hover:text-emerald-200 underline cursor-pointer"
+              onClick={onOpenDeepTutor}
+              title="Open full Jane Street Socratic Tutor session with 0-5 subskill mastery map"
+            >
+              Deep Tutor →
+            </button>
+          )}
+          <button className="text-xs text-slate-600 underline hover:text-slate-400" onClick={onClose}>
+            close
+          </button>
+        </div>
       </div>
 
       {degraded ? (

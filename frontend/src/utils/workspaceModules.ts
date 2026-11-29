@@ -104,6 +104,7 @@ export interface NavRouteItem {
 export const ALL_NAV_ROUTES: NavRouteItem[] = [
   { to: '/review', label: 'Review', description: 'Active-recall spaced repetition queue', core: true },
   { to: '/decks', label: 'Decks', description: 'Browse, organize, and create decks & cards' },
+  { to: '/tutor', label: 'Tutor', description: 'Jane Street Socratic Tutor with 0–5 mastery skill maps' },
   { to: '/code', label: 'Code Lab', description: 'Algorithmic coding studio & test runner' },
   { to: '/code/fundamentals', label: 'Pre-LeetCode', description: 'MIT 6.0001 structured coding drills' },
   { to: '/tree', label: 'Tree', description: 'Knowledge hierarchy & mastery gating' },
@@ -113,7 +114,7 @@ export const ALL_NAV_ROUTES: NavRouteItem[] = [
   { to: '/settings', label: 'Settings', description: 'FSRS tuning, models & account preferences' },
 ]
 
-export const DEFAULT_PINNED_NAV: string[] = ['/review', '/decks', '/code', '/read', '/stats']
+export const DEFAULT_PINNED_NAV: string[] = ['/review', '/decks', '/tutor', '/code', '/read', '/stats']
 
 export const DEFAULT_TOP_ORDER: ReviewTopBarId[] = ['queueSummary', 'deckStatsBar', 'sessionTimer']
 

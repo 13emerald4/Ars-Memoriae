@@ -434,6 +434,7 @@ class CardLesson(Base):
     )
     body: Mapped[str] = mapped_column(Text, nullable=False, default="")
     key_points: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    variants: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
     model_used: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
@@ -765,6 +766,63 @@ class ConceptEdge(Base):
     )
 
 
+class TutorSession(Base):
+    """Persistent Jane Street Socratic Tutor session over a deck or single card.
+
+    Tracks a 0-5 subskill mastery map, optional 2-level branches for larger
+    decks, diagnostic placement, interleaved spaced review, devil's advocate
+    edge-case probes, and final mixed assessment — completely independent of
+    FSRS card scheduling.
+    """
+
+    __tablename__ = "tutor_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    deck_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("decks.id", ondelete="SET NULL"), nullable=True
+    )
+    card_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("cards.id", ondelete="SET NULL"), nullable=True
+    )
+    scope: Mapped[str] = mapped_column(Text, nullable=False, default="deck")
+    topic: Mapped[str] = mapped_column(Text, nullable=False)
+    target_level: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=4)
+    phase: Mapped[str] = mapped_column(Text, nullable=False, default="diagnostic")
+    difficulty_bias: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    branches: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    active_branch_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    subskills: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    current_subskill_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    diagnostic_queue: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    final_queue: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    turn_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    turns_since_review: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    awaiting_devils_advocate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    messages: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    model_used: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    __table_args__ = (
+        CheckConstraint("scope IN ('deck','card')", name="ck_tutor_sessions_scope"),
+        CheckConstraint("target_level IN (4, 5)", name="ck_tutor_sessions_target"),
+        CheckConstraint(
+            "phase IN ('diagnostic','teaching','final_assessment','completed')",
+            name="ck_tutor_sessions_phase",
+        ),
+        Index("idx_tutor_sessions_user_updated", "user_id", "updated_at"),
+        Index("idx_tutor_sessions_user_deck", "user_id", "deck_id"),
+        Index("idx_tutor_sessions_user_card", "user_id", "card_id"),
+    )
+
+
 __all__ = [
     "Base",
     "Card",
@@ -788,6 +846,7 @@ __all__ = [
     "SisterPair",
     "Source",
     "StudySession",
+    "TutorSession",
     "User",
     "utcnow",
 ]

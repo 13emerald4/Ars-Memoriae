@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.models import Card, Deck, Extract, KnowledgeNode, Note, Source, User
+from app.models import Card, CardLesson, Deck, Extract, KnowledgeNode, Note, Source, User
 from app.routers.deps import current_user, parse_uuid
 from app.schemas.core import (
     AcceptCardsRequest,
@@ -403,6 +403,25 @@ async def accept_cards(
             origin_extract_id=extract.id,
             tags=["ir", source.title[:40]],
         )
+        from app.services.lesson_service import normalize_lesson_variants
+
+        lesson_text, clean_kps, lesson_variants = normalize_lesson_variants(
+            socratic_lessons=suggestion.socratic_lessons,
+            socratic_lesson=suggestion.socratic_lesson,
+            key_points=suggestion.key_points,
+            model_used="preseeded",
+        )
+        if lesson_text:
+            for card in cards:
+                db.add(
+                    CardLesson(
+                        card_id=card.id,
+                        body=lesson_text,
+                        key_points=clean_kps,
+                        variants=lesson_variants,
+                        model_used="preseeded",
+                    )
+                )
         created += len(cards)
 
     # Working an extract into cards is progress: shed priority and resurface later.

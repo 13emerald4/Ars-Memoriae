@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { CardReference, Lesson, QueueItem } from '../../api/types'
+import { api } from '../../api/client'
+import type { CardReference, Lesson, LessonDifficulty, QueueItem } from '../../api/types'
 import { CodeEditor } from '../../components/CodeEditor'
 import { OcclusionCard } from '../../components/Occlusion'
 import { RichText } from '../../components/RichText'
@@ -32,6 +33,7 @@ export function LessonGate({
   codeLanguage = 'typescript',
   activeModel,
   onActiveModelChange,
+  onLessonUpdated,
 }: {
   item: QueueItem
   lesson: Lesson | null
@@ -42,6 +44,7 @@ export function LessonGate({
   codeLanguage?: string
   activeModel?: string | null
   onActiveModelChange?: (modelId: string) => void
+  onLessonUpdated?: (updated: Lesson) => void
 }) {
   const { openLexicon } = useLexicon()
   const isCode = checkIsCodeCard(item) || looksLikeCode(item.back)
@@ -493,6 +496,9 @@ export function LessonGate({
                   ) : lesson && lesson.available ? (
                     <SocraticLessonPanel
                       lesson={lesson}
+                      cardId={item.kind === 'card' ? item.id : undefined}
+                      activeModel={activeModel}
+                      onLessonUpdated={onLessonUpdated}
                       codeLanguage={detectedLang}
                       deckId={item.kind === 'card' ? item.deck_or_source_id : null}
                     />
@@ -771,12 +777,18 @@ export function RevealedLesson({
   error,
   codeLanguage,
   deckId,
+  cardId,
+  activeModel,
+  onLessonUpdated,
 }: {
   lesson: Lesson | null
   loading: boolean
   error: string | null
   codeLanguage?: string
   deckId?: string | null
+  cardId?: string
+  activeModel?: string | null
+  onLessonUpdated?: (updated: Lesson) => void
 }) {
   const [open, setOpen] = useState(true)
 
@@ -797,7 +809,14 @@ export function RevealedLesson({
       </div>
       {open &&
         (lesson && lesson.available ? (
-          <SocraticLessonPanel lesson={lesson} codeLanguage={codeLanguage} deckId={deckId} />
+          <SocraticLessonPanel
+            lesson={lesson}
+            cardId={cardId}
+            activeModel={activeModel}
+            onLessonUpdated={onLessonUpdated}
+            codeLanguage={codeLanguage}
+            deckId={deckId}
+          />
         ) : loading ? (
           <Spinner label="Loading Socratic lesson…" />
         ) : (
@@ -807,44 +826,233 @@ export function RevealedLesson({
   )
 }
 
+const LESSON_TIERS: Array<{ id: LessonDifficulty; label: string }> = [
+  { id: 'easy', label: 'Easy' },
+  { id: 'medium', label: 'Med' },
+  { id: 'hard', label: 'Hard' },
+]
+
 /** Structured, non-spoiling Socratic Lesson renderer shared by Learn & Practice and PrimerDrawer. */
 export function SocraticLessonPanel({
   lesson,
   codeLanguage = 'javascript',
   deckId = null,
   compact = false,
+  cardId,
+  activeModel = null,
+  onLessonUpdated,
 }: {
   lesson: Lesson
   codeLanguage?: string
   deckId?: string | null
   compact?: boolean
+  cardId?: string
+  activeModel?: string | null
+  onLessonUpdated?: (updated: Lesson) => void
 }) {
-  const s = lesson.socratic
+  // Unconditional hooks above any early returns
+  const [currentLesson, setCurrentLesson] = useState<Lesson>(lesson)
+  const [selectedDiff, setSelectedDiff] = useState<LessonDifficulty>(lesson.difficulty || 'medium')
+  const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setCurrentLesson(lesson)
+    setSelectedDiff(lesson.difficulty || 'medium')
+    setActionError(null)
+  }, [lesson, cardId])
+
+  const variants = currentLesson.variants || {}
+  const activeVariant = variants[selectedDiff]
+  const displayBody = activeVariant?.body ?? currentLesson.body
+  const displayKeyPoints = activeVariant?.key_points ?? currentLesson.key_points ?? []
+  const displayModel = activeVariant?.model_used ?? currentLesson.model_used
+
+  async function handleSelectTier(tier: LessonDifficulty) {
+    setActionError(null)
+    if (variants[tier]?.body) {
+      setSelectedDiff(tier)
+      return
+    }
+    if (!cardId || busyAction) {
+      setSelectedDiff(tier)
+      return
+    }
+    setBusyAction(`Loading ${tier}…`)
+    try {
+      const fetched = await api.lesson(cardId, tier)
+      setCurrentLesson(fetched)
+      setSelectedDiff(tier)
+      onLessonUpdated?.(fetched)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to load lesson tier')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  async function handleRegenerate(tier: LessonDifficulty) {
+    if (!cardId || busyAction) return
+    setActionError(null)
+    setBusyAction(`Regenerating ${tier}…`)
+    try {
+      const updated = await api.regenerateLesson(cardId, tier, activeModel)
+      setCurrentLesson(updated)
+      setSelectedDiff(tier)
+      onLessonUpdated?.(updated)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to regenerate lesson')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  async function handleResetDefault() {
+    if (!cardId || busyAction) return
+    setActionError(null)
+    setBusyAction('Restoring default…')
+    try {
+      const freshDefault = await api.lesson(cardId, selectedDiff)
+      setCurrentLesson(freshDefault)
+      onLessonUpdated?.(freshDefault)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to restore default lesson')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const easierTier: LessonDifficulty =
+    selectedDiff === 'hard' ? 'medium' : 'easy'
+  const harderTier: LessonDifficulty =
+    selectedDiff === 'easy' ? 'medium' : 'hard'
+
+  const renderTierToolbar = () => (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <div
+        role="group"
+        aria-label="Lesson difficulty"
+        className="inline-flex rounded-lg border border-ink-line/80 bg-[#0b101b] p-0.5 text-[0.6875rem]"
+      >
+        {LESSON_TIERS.map((t) => {
+          const isActive = selectedDiff === t.id
+          const isPreloaded = Boolean(variants[t.id]?.body)
+          return (
+            <button
+              key={t.id}
+              type="button"
+              disabled={Boolean(busyAction)}
+              onClick={() => void handleSelectTier(t.id)}
+              title={
+                isPreloaded
+                  ? `Switch to ${t.label} lesson (cached)`
+                  : `Generate ${t.label} lesson`
+              }
+              className={`px-2 py-0.5 rounded font-semibold transition cursor-pointer disabled:opacity-50 ${
+                isActive
+                  ? t.id === 'easy'
+                    ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40'
+                    : t.id === 'hard'
+                      ? 'bg-amber-500/25 text-amber-200 border border-amber-500/40'
+                      : 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {t.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {cardId && (
+        <div className="inline-flex items-center gap-1 text-[0.6875rem]">
+          <button
+            type="button"
+            disabled={Boolean(busyAction)}
+            onClick={() => void handleRegenerate(easierTier)}
+            className="rounded-md border border-emerald-500/35 bg-emerald-950/30 hover:bg-emerald-900/40 px-2 py-0.5 font-medium text-emerald-200 transition cursor-pointer disabled:opacity-40"
+            title={`Regenerate an easier (${easierTier}) Socratic lesson`}
+          >
+            Easier ↺
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(busyAction)}
+            onClick={() => void handleRegenerate(harderTier)}
+            className="rounded-md border border-amber-500/35 bg-amber-950/30 hover:bg-amber-900/40 px-2 py-0.5 font-medium text-amber-200 transition cursor-pointer disabled:opacity-40"
+            title={`Regenerate a harder (${harderTier}) Socratic lesson`}
+          >
+            Harder ↺
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(busyAction)}
+            onClick={() => void handleRegenerate(selectedDiff)}
+            className="rounded-md border border-ink-line bg-[#141a29] hover:bg-[#1e273d] px-1.5 py-0.5 font-medium text-slate-300 hover:text-white transition cursor-pointer disabled:opacity-40"
+            title={`Regenerate ${selectedDiff} lesson`}
+            aria-label={`Regenerate ${selectedDiff} lesson`}
+          >
+            ↻
+          </button>
+        </div>
+      )}
+
+      {displayModel && (
+        <span className="text-[0.6875rem] font-mono text-slate-400">{displayModel}</span>
+      )}
+    </div>
+  )
+
+  const s = currentLesson.socratic
 
   if (!s) {
     return (
       <div className="rounded-xl border border-indigo-500/30 bg-[#101522] p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2 border-b border-ink-line/70 pb-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
-            Socratic Lesson
-          </span>
-          {lesson.model_used && (
-            <span className="text-[0.6875rem] font-mono text-slate-400">{lesson.model_used}</span>
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-line/70 pb-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
+              Socratic Lesson
+            </span>
+            <span className="rounded bg-slate-800/80 border border-ink-line px-1.5 py-0.5 text-[0.625rem] font-mono uppercase text-slate-300">
+              {selectedDiff}
+            </span>
+          </div>
+          {renderTierToolbar()}
         </div>
+        {busyAction && <Spinner label={busyAction} />}
+        {currentLesson.is_temporary && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs text-sky-200">
+            <span>Temporary regenerated lesson — resets to the default preseeded lesson when you leave this card.</span>
+            {cardId && (
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={() => void handleResetDefault()}
+                className="underline font-semibold text-sky-100 hover:text-white cursor-pointer shrink-0"
+              >
+                Restore Default
+              </button>
+            )}
+          </div>
+        )}
+        {actionError && (
+          <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
+            {actionError}
+          </p>
+        )}
         <RichText
-          text={lesson.body}
+          text={displayBody}
           className="text-sm leading-relaxed text-slate-200"
           codeLanguage={codeLanguage}
           deckId={deckId}
         />
-        {lesson.key_points && lesson.key_points.length > 0 && (
+        {displayKeyPoints.length > 0 && (
           <div className="pt-2 border-t border-ink-line/60 space-y-1.5">
             <p className="text-[0.6875rem] font-bold uppercase tracking-wider text-sky-300">
               Key Principles &amp; Takeaways
             </p>
             <ul className="space-y-1.5 text-xs text-slate-200">
-              {lesson.key_points.map((p, i) => (
+              {displayKeyPoints.map((p, i) => (
                 <li key={i} className="flex items-start gap-2">
                   <span className="text-emerald-400 mt-0.5 shrink-0">✓</span>
                   <div className="min-w-0 flex-1">
@@ -1242,11 +1450,15 @@ export function PrimerDrawer({
   lesson,
   loading,
   onReady,
+  activeModel,
+  onLessonUpdated,
 }: {
   item: QueueItem
   lesson: Lesson | null
   loading: boolean
   onReady: () => void
+  activeModel?: string | null
+  onLessonUpdated?: (updated: Lesson) => void
 }) {
   const hasReferences = Boolean(item.references && item.references.length > 0)
   const hasLesson = Boolean(lesson && lesson.available && (lesson.socratic || lesson.body))
@@ -1275,6 +1487,9 @@ export function PrimerDrawer({
           {hasLesson ? (
             <SocraticLessonPanel
               lesson={lesson!}
+              cardId={item.kind === 'card' ? item.id : undefined}
+              activeModel={activeModel}
+              onLessonUpdated={onLessonUpdated}
               codeLanguage={detectedLang}
               deckId={item.kind === 'card' ? item.deck_or_source_id : null}
               compact={true}

@@ -19,6 +19,7 @@ const Review = lazy(() => import('./pages/Review'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Stats = lazy(() => import('./pages/Stats'))
 const Tree = lazy(() => import('./pages/Tree'))
+const Tutor = lazy(() => import('./pages/Tutor'))
 const Tutorial = lazy(() => import('./pages/Tutorial'))
 
 import { LexiconProvider, useLexicon } from './components/LexiconContext'
@@ -352,7 +353,10 @@ function MoreNavMenu({
 function AppLayout() {
   const { user, signOut } = useAuth()
   const location = useLocation()
-  const isWide = location.pathname.startsWith('/code') || location.pathname.startsWith('/review')
+  const isWide =
+    location.pathname.startsWith('/code') ||
+    location.pathname.startsWith('/review') ||
+    location.pathname.startsWith('/tutor')
   const { isFullscreen, isZenMode } = useFullscreen()
   const { config, setCustomizerOpen, setCommandPaletteOpen } = useWorkspace()
   const [headerHovered, setHeaderHovered] = useState(false)
@@ -614,6 +618,10 @@ function AppLayout() {
             <Route path="/read" element={<Read />} />
             <Route path="/read/:extractId" element={<Read />} />
             <Route path="/decks" element={<Decks />} />
+            <Route path="/tutor" element={<Tutor />} />
+            <Route path="/tutor/deck/:deckId" element={<Tutor />} />
+            <Route path="/tutor/card/:cardId" element={<Tutor />} />
+            <Route path="/tutor/:sessionId" element={<Tutor />} />
             <Route path="/stats" element={<Stats />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/review" replace />} />
