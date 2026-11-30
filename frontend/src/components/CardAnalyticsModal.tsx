@@ -697,8 +697,34 @@ export function CardAnalyticsModal({
                               </div>
                             )}
 
-                            {/* AI Critique & Weaknesses */}
-                            {log.llm_reasoning && (
+                            {/* Code cards: Solution and Tests verdicts, side by side */}
+                            {log.solution_score != null || log.tests_score != null ? (
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                {(
+                                  [
+                                    ['Solution', log.solution_score, log.solution_grade, log.solution_reasoning, 'text-sky-300'],
+                                    ['Tests', log.tests_score, log.tests_grade, log.tests_reasoning, 'text-indigo-300'],
+                                  ] as const
+                                ).map(([label, score, axisGrade, reasoning, tone]) => (
+                                  <div key={label} className="rounded border border-ink-line/80 bg-[#0b0f19] p-2 space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className={`text-[0.625rem] font-bold uppercase tracking-wider ${tone}`}>
+                                        {label}
+                                      </span>
+                                      {score != null ? (
+                                        <span className="text-xs font-mono text-slate-200">
+                                          {Math.round(score)}%
+                                          {axisGrade && <span className="ml-1 capitalize text-slate-400">{axisGrade}</span>}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[0.625rem] italic text-slate-500">Not applicable</span>
+                                      )}
+                                    </div>
+                                    {reasoning && <p className="text-xs leading-relaxed text-slate-400">{reasoning}</p>}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : log.llm_reasoning && (
                               <p className="text-xs text-slate-400 leading-relaxed">
                                 <strong className="text-slate-300">AI Feedback: </strong>
                                 {log.llm_reasoning}

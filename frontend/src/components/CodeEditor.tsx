@@ -2229,7 +2229,7 @@ export function CodeEditor({
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse'
                       : 'bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/50 shadow-sm'
                   }`}
-                  title="Choose what to grade: Solution, Tests, or Both (Alt+G)"
+                  title="Grade Solution and Tests, each scored separately (Alt+G)"
                 >
                   <span>{grading || submitting ? 'Grading…' : 'Grade'}</span>
                   <span className="text-[0.625rem] text-emerald-300/70 font-mono hidden md:inline">(Alt+G)</span>

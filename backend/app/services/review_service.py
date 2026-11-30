@@ -17,10 +17,47 @@ from app.core.security import new_answer_hash
 from app.models import Card, Deck, GradingCache, ReviewLog, User
 from app.services import leech_service
 from app.services.fsrs_service import GRADE_TO_RATING, FSRSService
-from app.services.grading_service import GRADES
+from app.services.grading_service import GRADES, apply_bias, grade_for_score
+from app.services.rendering import select_grading_profile
 
 # §4.3: how fast the per-user calibration follows the user's own overrides.
 BIAS_LEARNING_RATE = 0.1
+
+# Bumped whenever the shape of a code card's graded result changes, so older
+# cache entries (graded under different rules) are never served again.
+CODE_GRADING_CACHE_VERSION = "code-v2"
+
+
+def is_code_card(card: Card, test_code: str | None = None) -> bool:
+    """A card whose answer is graded as code: a Solution pass and a Tests pass."""
+    note = card.note
+    fv = note.field_values or {}
+    profile = select_grading_profile(note.note_type.grading_profile, note.note_type.template_kind)
+    test_cases = fv.get("test_cases") or []
+    return bool(
+        profile == "math_code"
+        or fv.get("starter_code")
+        or fv.get("starter_tests")
+        or fv.get("reference_tests")
+        or (isinstance(test_cases, list) and len(test_cases) > 0)
+        or (test_code or "").strip()
+    )
+
+
+def grading_cache_key(typed_answer: str, test_code: str | None, *, code_card: bool) -> str:
+    """Key of the grading cache row for one submission.
+
+    Plain answers keep the legacy hash. A code submission is keyed on both
+    buffers, so editing only the tests re-grades instead of hitting a stale row.
+    The submit and confirm endpoints must agree on this, or the review log
+    loses the grade it is meant to record.
+    """
+    if not code_card:
+        return new_answer_hash(typed_answer)
+    tests = (test_code or "").strip()
+    return new_answer_hash(
+        f"{CODE_GRADING_CACHE_VERSION}\n---ANS---\n{typed_answer}\n---TESTS---\n{tests}"
+    )
 
 
 @dataclass
@@ -55,6 +92,8 @@ async def record_review(
     overridden: bool = False,
     confidence: int | None = None,
     is_blitz: bool = False,
+    test_code: str | None = None,
+    code_card: bool = False,
 ) -> ReviewOutcome:
     """Schedules `card` for `grade` as of `reviewed_at` and writes the log row.
 
@@ -105,15 +144,28 @@ async def record_review(
     identified_weaknesses: list[str] = []
     improvements: list[str] = []
     persistent_weaknesses: list[str] = []
-    if typed_answer:
-        cached = await db.get(GradingCache, (card.id, new_answer_hash(typed_answer)))
+    # Code cards: the Solution and Tests verdicts, each with its own comment.
+    axes: dict[str, float | str | None] = {}
+    if typed_answer or (code_card and (test_code or "").strip()):
+        key = grading_cache_key(typed_answer or "", test_code, code_card=code_card)
+        cached = await db.get(GradingCache, (card.id, key))
         if cached:
-            llm_grade = cached.response.get("grade")
-            llm_reasoning = cached.response.get("reasoning")
-            llm_confidence = cached.response.get("confidence")
-            identified_weaknesses = cached.response.get("weaknesses") or []
-            improvements = cached.response.get("improvements") or []
-            persistent_weaknesses = cached.response.get("persistent_weaknesses") or []
+            response = cached.response
+            llm_grade = response.get("grade")
+            llm_reasoning = response.get("reasoning")
+            llm_confidence = response.get("confidence")
+            identified_weaknesses = response.get("weaknesses") or []
+            improvements = response.get("improvements") or []
+            persistent_weaknesses = response.get("persistent_weaknesses") or []
+            for axis in ("solution", "tests"):
+                raw = response.get(f"{axis}_score")
+                if raw is None:
+                    continue
+                # The same calibration the user saw on the grading screen.
+                score = apply_bias(int(raw), user.grading_bias)
+                axes[f"{axis}_score"] = score
+                axes[f"{axis}_grade"] = grade_for_score(score)
+                axes[f"{axis}_reasoning"] = response.get(f"{axis}_reasoning")
 
     # Update Card longitudinal weakness state:
     # 1. Any weakness listed in 'improvements' is resolved.
@@ -162,6 +214,7 @@ async def record_review(
             weaknesses=identified_weaknesses,
             improvements=improvements,
             persistent_weaknesses=persistent_weaknesses,
+            **axes,
         )
     )
 

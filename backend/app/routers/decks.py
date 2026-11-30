@@ -1244,6 +1244,12 @@ async def get_card_analytics(
             is_blitz=entry.is_blitz,
             weaknesses=entry.weaknesses or [],
             improvements=entry.improvements or [],
+            solution_score=entry.solution_score,
+            solution_grade=entry.solution_grade,
+            solution_reasoning=entry.solution_reasoning,
+            tests_score=entry.tests_score,
+            tests_grade=entry.tests_grade,
+            tests_reasoning=entry.tests_reasoning,
         )
         for entry in logs
     ]

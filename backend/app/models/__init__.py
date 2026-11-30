@@ -529,6 +529,13 @@ class ReviewLog(Base):
     is_pretest_prediction: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     prediction_error_detected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     mutation_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Code cards are graded on two independent axes, each with its own comment.
+    solution_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    solution_grade: Mapped[str | None] = mapped_column(Text, nullable=True)
+    solution_reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tests_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    tests_grade: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tests_reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         CheckConstraint(

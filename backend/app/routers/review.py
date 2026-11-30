@@ -24,7 +24,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import new_answer_hash
 from app.db import get_db
 from app.models import Card, Deck, GradingCache, ReviewLog, User
 from app.routers.deps import (
@@ -265,14 +264,23 @@ def _format_execution_summary(exec_res: dict) -> str:
     return "\n".join(lines)
 
 
-def _grading_cache_hash(body: SubmitAnswerRequest) -> str:
-    """Keep legacy hash for plain answers so existing cache lookups stay compatible,
-    while keying code submissions with unit tests or explicit grade_target distinctly."""
-    raw_tests = (body.test_code or "").strip()
-    target = getattr(body, "grade_target", "both") or "both"
-    if not raw_tests and target == "both":
-        return new_answer_hash(body.typed_answer)
-    return new_answer_hash(f"{target}\n---ANS---\n{body.typed_answer}\n---TESTS---\n{raw_tests}")
+def _unsubmitted_axis_result(what: str) -> dict:
+    """The verdict for an axis the user left empty: graded, not skipped, so the
+    Solution and Tests always both carry a score and a comment."""
+    return {
+        "score": 0,
+        "grade": "again",
+        "confidence": 1.0,
+        "matched_points": [],
+        "missed_points": [f"No {what} submitted"],
+        "weaknesses": [],
+        "improvements": [],
+        "persistent_weaknesses": [],
+        "overlooked_phrases": [],
+        "reasoning": f"No {what} was submitted, so this part scores 0.",
+        "model_used": None,
+        "escalated": False,
+    }
 
 
 def _format_student_tests_execution_summary(exec_res: dict) -> str | None:
@@ -452,10 +460,13 @@ async def submit_answer(
 
     service = GradingService.for_user(user, body.model)
     target_model = service.model
+    is_code_card = review_service.is_code_card(card, body.test_code)
 
     # §4.3 cache: identical resubmits on the *same* model reuse the cache;
     # switching models always re-grades with the newly selected model.
-    answer_hash = _grading_cache_hash(body)
+    answer_hash = review_service.grading_cache_key(
+        body.typed_answer, body.test_code, code_card=is_code_card
+    )
     cached = await db.get(GradingCache, (card.id, answer_hash))
     overlap = heuristic_overlap(back, body.typed_answer)
 
@@ -507,53 +518,36 @@ async def submit_answer(
             student_tests_summary = _format_student_tests_execution_summary(candidate_exec)
 
     profile = select_grading_profile(note.note_type.grading_profile, note.note_type.template_kind)
-    is_code_card = bool(
-        profile == "math_code"
-        or fv.get("starter_code")
-        or fv.get("starter_tests")
-        or fv.get("reference_tests")
-        or (isinstance(test_cases, list) and len(test_cases) > 0)
-        or (body.test_code or "").strip()
-        or getattr(body, "grade_target", "both") != "both"
-    )
-    is_pure_test_task = "See the Tests Solution tab" in back or "See the Ref Tests tab" in back
     raw_answer = body.typed_answer.strip()
     raw_tests = (body.test_code or "").strip()
     starter_tests_clean = str(fv.get("starter_tests") or "").strip()
     is_tests_unchanged_starter = bool(raw_tests and starter_tests_clean and raw_tests == starter_tests_clean)
-    grade_target = getattr(body, "grade_target", "both") or "both"
 
-    should_grade_solution = (
-        True
-        if not is_code_card
-        else (grade_target in ("both", "solution") and not is_pure_test_task and (bool(raw_answer) or not raw_tests))
+    # A code card is always graded on both axes, each with its own score and
+    # comment. An axis exists unless the card has no part of that kind: a pure
+    # test-authoring card ships its implementation (no Solution to write), and
+    # a card without a test suite has no Tests to write. An empty axis that
+    # does exist is graded 0, not skipped.
+    has_test_suite = bool(fv.get("starter_tests") or fv.get("reference_tests"))
+    is_pure_test_task = (
+        "See the Tests Solution tab" in back
+        or "See the Ref Tests tab" in back
+        # Import strips a comment-only Back to nothing, so a code card whose
+        # only reference is its test suite is a test-authoring task.
+        or (is_code_card and has_test_suite and not str(fv.get("Back") or "").strip())
     )
-    should_grade_tests = bool(
-        raw_tests
-        and grade_target in ("both", "tests")
-        and (not is_tests_unchanged_starter or grade_target == "tests" or is_pure_test_task)
-    )
-    if is_code_card and not should_grade_solution and not should_grade_tests:
-        if grade_target == "tests":
-            should_grade_tests = True
-        else:
-            should_grade_solution = True
-
-    tests_skipped_reason: str | None = None
-    if (
-        is_code_card
-        and not should_grade_tests
-        and grade_target == "both"
-        and bool(fv.get("reference_tests") or fv.get("starter_tests"))
-    ):
-        tests_skipped_reason = "unchanged_starter" if is_tests_unchanged_starter else "not_submitted"
+    solution_applies = not is_code_card or not is_pure_test_task
+    tests_apply = is_code_card and bool(raw_tests or is_pure_test_task or has_test_suite)
+    tests_skipped_reason: str | None = "not_applicable" if is_code_card and not tests_apply else None
 
     force_escalate = await _disputed_recently(db, card.id)
     try:
         sol_result: dict | None = None
         tests_result: dict | None = None
 
-        if should_grade_solution:
+        if solution_applies and is_code_card and not raw_answer:
+            sol_result = _unsubmitted_axis_result("solution code")
+        elif solution_applies:
             grade_kwargs: dict = {
                 "front": front,
                 "back": back,
@@ -574,7 +568,9 @@ async def submit_answer(
             if exec_res is not None:
                 _apply_execution_guardrails(sol_result, exec_res)
 
-        if should_grade_tests:
+        if tests_apply and not raw_tests:
+            tests_result = _unsubmitted_axis_result("unit tests")
+        elif tests_apply:
             ref_tests_str = str(fv.get("reference_tests") or "").strip() or None
             test_kwargs: dict = {
                 "front": front,
@@ -590,12 +586,20 @@ async def submit_answer(
                 "grade_scope": "tests",
                 "reference_tests": ref_tests_str,
             }
-            if student_tests_summary is not None:
-                test_kwargs["execution_summary"] = student_tests_summary
+            tests_notes: list[str] = []
+            if is_tests_unchanged_starter:
+                tests_notes.append(
+                    "The submitted tests are the card's unchanged starter stub; "
+                    "the student did not extend them."
+                )
+            if student_tests_summary:
+                tests_notes.append(student_tests_summary)
+            if tests_notes:
+                test_kwargs["execution_summary"] = "\n\n".join(tests_notes)
             tests_result = await service.grade_with_escalation(**test_kwargs)
 
-        if is_code_card and (sol_result is not None or tests_result is not None):
-            # When non-code callers didn't care or single call ran on legacy mock, still split cleanly
+        if is_code_card:
+            # Each axis keeps its own score and comment; the FSRS score is their mean.
             result = _merge_separate_code_and_test_results(sol_result, tests_result, tests_skipped_reason)
         else:
             result = sol_result or {}
@@ -1022,6 +1026,8 @@ async def _confirm_review(
         overridden=body.overridden,
         confidence=body.confidence,
         is_blitz=body.is_blitz,
+        test_code=body.test_code,
+        code_card=review_service.is_code_card(card, body.test_code),
     )
     leech_flagged = outcome.leech_flagged
     if leech_flagged and user.leech_remediation_opt_in and user.llm_grading_consent:

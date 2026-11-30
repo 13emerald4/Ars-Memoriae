@@ -377,7 +377,6 @@ export const api = {
       model?: string
       allow_smaller_model?: boolean
       language?: string
-      grade_target?: 'both' | 'solution' | 'tests'
       signal?: AbortSignal
     },
   ) =>
@@ -390,7 +389,6 @@ export const api = {
         language: options?.language,
         model: options?.model,
         allow_smaller_model: options?.allow_smaller_model,
-        grade_target: options?.grade_target,
       },
       {
         ...(options?.signal ? { signal: options.signal } : {}),
@@ -413,6 +411,9 @@ export const api = {
     // One id per attempt at a card. Resending the same attempt (double click,
     // retry after a lost reply) is answered from the first, not recorded again.
     client_review_id?: string,
+    // A code card's Tests buffer as graded, so the review log keeps the
+    // Solution and Tests verdicts.
+    test_code?: string,
   ) =>
     post<ConfirmReviewResponse>(`/api/review/${cardId}/confirm`, {
       final_grade,
@@ -422,6 +423,7 @@ export const api = {
       confidence,
       is_blitz: Boolean(is_blitz),
       client_review_id,
+      test_code,
     }),
 
   // ── decks / notes / cards ───────────────────────────────────────────────

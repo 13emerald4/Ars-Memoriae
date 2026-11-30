@@ -551,6 +551,13 @@ export interface CardReviewLogItem {
   is_blitz: boolean
   weaknesses: string[]
   improvements: string[]
+  // Code cards: Solution and Tests graded separately, each with a comment.
+  solution_score?: number | null
+  solution_grade?: string | null
+  solution_reasoning?: string | null
+  tests_score?: number | null
+  tests_grade?: string | null
+  tests_reasoning?: string | null
 }
 
 export interface CardNextIntervals {

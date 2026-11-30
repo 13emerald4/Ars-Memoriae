@@ -181,6 +181,12 @@ async def export_all(
                 "state_before": r.state_before,
                 "elapsed_days": r.elapsed_days,
                 "graduated_to_review": r.graduated_to_review,
+                "solution_score": r.solution_score,
+                "solution_grade": r.solution_grade,
+                "solution_reasoning": r.solution_reasoning,
+                "tests_score": r.tests_score,
+                "tests_grade": r.tests_grade,
+                "tests_reasoning": r.tests_reasoning,
             }
             for r in logs
         ],

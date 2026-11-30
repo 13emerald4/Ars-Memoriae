@@ -101,7 +101,6 @@ class SubmitAnswerRequest(BaseModel):
     latency_ms: int
     model: str | None = None
     allow_smaller_model: bool = False
-    grade_target: Literal["both", "solution", "tests"] = "both"
 
     @field_validator("model")
     @classmethod
@@ -287,6 +286,9 @@ class ConfirmReviewRequest(BaseModel):
     latency_ms: int | None = None
     confidence: int | None = Field(default=None, ge=1, le=4)
     is_blitz: bool = False
+    # A code card's Tests buffer, as graded. Locates the grading result (keyed
+    # on answer + tests) so the review log keeps both axes' verdicts.
+    test_code: str | None = None
     # One id per attempt at a card, chosen by the client. A confirm resent
     # with the same id (double click, retry after a dropped reply) gets the
     # first outcome back instead of recording a second review.

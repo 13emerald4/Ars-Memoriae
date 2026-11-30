@@ -62,8 +62,6 @@ import { LiveGradingStatusStrip, LlmErrorDiagnosticBanner } from './review/LlmAc
 import { LlmDiagnosticsModal } from '../components/LlmDiagnosticsModal'
 import { useLlmTraces } from '../utils/llmDiagnostics'
 import { GradeReasoning, OverlookedAnalysisCard } from './review/Feedback'
-import { GradeScopeModal } from './review/GradeScopeModal'
-import { analyzeCodeGradingContext, describeGradeTarget, type GradeTarget } from './review/gradeScope'
 import { SessionHeader } from './review/SessionHeader'
 import { useReviewDeckViewer } from './review/useReviewDeckViewer'
 import {
@@ -355,12 +353,6 @@ export default function Review() {
     return Boolean(item && item.kind === 'card' && checkIsCodeCard(item))
   }, [item])
 
-  const [lastGradeTarget, setLastGradeTarget] = useState<GradeTarget>('both')
-  const [gradePromptState, setGradePromptState] = useState<{
-    preferredTab?: 'solution' | 'tests'
-    targetModel?: string
-    inPopout?: boolean
-  } | null>(null)
 
   // Separate Window IDE Popout State & Window Management
   const [isIdePoppedOut, setIsIdePoppedOut] = useState(false)
@@ -927,8 +919,6 @@ export default function Review() {
     }
     setActiveEditorTab('solution')
     setResult(null)
-    setLastGradeTarget('both')
-    setGradePromptState(null)
     setVramDismissed(false)
     setRevealed(false)
     setSkipReviewRecording(false)
@@ -1050,8 +1040,6 @@ export default function Review() {
       setRevealed(false)
       setSkipReviewRecording(false)
       setResult(null)
-      setLastGradeTarget('both')
-      setGradePromptState(null)
       markStudiedFromViewer(selectedCard)
 
       if (persistActive) {
@@ -1311,8 +1299,6 @@ export default function Review() {
     setRevealed(false)
     setSkipReviewRecording(false)
     setResult(null)
-    setLastGradeTarget('both')
-    setGradePromptState(null)
     setDraftRestoredNotice(`Resumed draft saved at ${new Date(draft.savedAt).toLocaleTimeString()}`)
     setLastOutcome(`Resumed saved card: ${draft.title}`)
     if (persistActive) {
@@ -1500,64 +1486,34 @@ export default function Review() {
   const handleGradeWithModel = useCallback(
     async (modelName: string) => {
       setActiveModel(modelName)
-      if (isCurrentCodeCard && !revealed && (answer.trim() || testCode.trim())) {
-        setGradePromptState({ targetModel: modelName })
-        return
-      }
-      await grade(modelName, false, isCurrentCodeCard ? lastGradeTarget : 'both')
+      await grade(modelName)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [item, answer, testCode, activeModel, user, isCurrentCodeCard, revealed, lastGradeTarget],
+    [item, answer, testCode, activeModel, user, isCurrentCodeCard, codeLanguage],
   )
 
-  const codeGradingContext = useMemo(
-    () =>
-      analyzeCodeGradingContext({
-        isCodeCard: isCurrentCodeCard,
-        answer,
-        starterCode: item?.starter_code,
-        testCode,
-        starterTests: buildStarterTestCode(item),
-        referenceTests: buildCompletedTestCode(item),
-        cardBack: item?.back,
-        preferredTab: gradePromptState?.preferredTab,
-      }),
-    [isCurrentCodeCard, answer, testCode, item, gradePromptState?.preferredTab],
-  )
-
+  // A code card is always graded on both axes: the Solution and the Tests
+  // each get their own score and comment (see GradeReasoning).
   const requestCodeGrade = useCallback(
-    (opts?: { preferredTab?: 'solution' | 'tests'; targetModel?: string; inPopout?: boolean }) => {
+    (opts?: { targetModel?: string }) => {
       if (!item || item.kind !== 'card') return
       if (!llmEnabled) {
         reveal()
         return
       }
-      if (!isCurrentCodeCard) {
-        void grade(opts?.targetModel)
-        return
-      }
-      if (!(answer.trim() || testCode.trim())) {
+      if (isCurrentCodeCard && !(answer.trim() || testCode.trim())) {
         reveal()
         return
       }
-      setGradePromptState({
-        preferredTab: opts?.preferredTab,
-        targetModel: opts?.targetModel,
-        inPopout: opts?.inPopout,
-      })
+      void grade(opts?.targetModel)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [item, llmEnabled, isCurrentCodeCard, answer, testCode],
+    [item, llmEnabled, isCurrentCodeCard, answer, testCode, activeModel, user, codeLanguage],
   )
 
-  async function grade(
-    targetModel?: string,
-    allowSmaller: boolean = false,
-    gradeTarget: GradeTarget = 'both',
-  ) {
+  async function grade(targetModel?: string, allowSmaller: boolean = false) {
     if (!item || item.kind !== 'card') return
 
-    setLastGradeTarget(gradeTarget)
     // Abort previous in-flight grading if still running
     if (gradingAbortRef.current) {
       gradingAbortRef.current.abort()
@@ -1576,7 +1532,6 @@ export default function Review() {
         model: modelToUse,
         allow_smaller_model: allowSmaller,
         language: isCurrentCodeCard ? codeLanguage : undefined,
-        grade_target: isCurrentCodeCard ? gradeTarget : undefined,
         signal: abortController.signal,
       })
       if (abortController.signal.aborted) return
@@ -1729,6 +1684,7 @@ export default function Review() {
             confidence || undefined,
             blitzActive,
             reviewAttemptIdRef.current,
+            isCurrentCodeCard ? testCode || undefined : undefined,
           )
       if (persistActive) persistRecordedRef.current.add(currentItem.id)
       // Counted only once the review is actually recorded.
@@ -1966,8 +1922,6 @@ export default function Review() {
     setAnswer(item.starter_code || '')
     setRevealed(false)
     setResult(null)
-    setLastGradeTarget('both')
-    setGradePromptState(null)
     setSkipReviewRecording(false)
     shownAt.current = Date.now()
     setLastOutcome('Card reset for immediate retry (unrecorded attempt).')
@@ -1991,8 +1945,6 @@ export default function Review() {
     setRevealed(false)
     setSkipReviewRecording(false)
     setResult(null)
-    setLastGradeTarget('both')
-    setGradePromptState(null)
     setLastOutcome(`Retrying previous card: ${previousCard.title || 'Previous card'}`)
   }, [previousCard, initCardState])
 
@@ -2087,7 +2039,6 @@ export default function Review() {
 
     function onKey(e: KeyboardEvent) {
       if (!item || item.kind !== 'card') return
-      if (gradePromptState !== null) return
       // The break overlay hides the card entirely; without this, Ctrl+Enter
       // during a break would reveal or grade a card that isn't on screen.
       if (breakUntil) return
@@ -2182,15 +2133,7 @@ export default function Review() {
       }
       if (altKey('KeyG')) {
         e.preventDefault()
-        requestCodeGrade({
-          preferredTab: tiledTabs
-            ? tileRightTab === 'tests' && tileLeftTab !== 'solution'
-              ? 'tests'
-              : 'solution'
-            : activeEditorTab === 'tests'
-              ? 'tests'
-              : 'solution',
-        })
+        requestCodeGrade()
       }
       if (altKey('KeyP')) {
         e.preventDefault()
@@ -3388,7 +3331,7 @@ export default function Review() {
                         height={effectiveEditorHeight}
                         fillHeight={shouldFillTiledHeight}
                         onRun={() => void handleRunReviewCode()}
-                        onSubmit={() => requestCodeGrade({ inPopout })}
+                        onSubmit={() => requestCodeGrade()}
                         activeLineHint={activeLineHint}
                         lineHintLoading={lineHintLoading}
                         onRequestLineHint={handleRequestLineHint}
@@ -3397,10 +3340,10 @@ export default function Review() {
                           if (tileLeftTab === 'solution') setEditorCursorLine(l)
                         }}
                         onGradeSolution={() =>
-                          requestCodeGrade({ preferredTab: 'solution', inPopout })
+                          requestCodeGrade()
                         }
                         onGradeTests={() =>
-                          requestCodeGrade({ preferredTab: 'tests', inPopout })
+                          requestCodeGrade()
                         }
                         grading={grading}
                         learnMode={learnMode}
@@ -3460,7 +3403,7 @@ export default function Review() {
                         height={effectiveEditorHeight}
                         fillHeight={shouldFillTiledHeight}
                         onRun={() => void handleRunReviewCode()}
-                        onSubmit={() => requestCodeGrade({ inPopout })}
+                        onSubmit={() => requestCodeGrade()}
                         activeLineHint={activeLineHint}
                         lineHintLoading={lineHintLoading}
                         onRequestLineHint={handleRequestLineHint}
@@ -3469,10 +3412,10 @@ export default function Review() {
                           if (tileRightTab === 'solution') setEditorCursorLine(l)
                         }}
                         onGradeSolution={() =>
-                          requestCodeGrade({ preferredTab: 'solution', inPopout })
+                          requestCodeGrade()
                         }
                         onGradeTests={() =>
-                          requestCodeGrade({ preferredTab: 'tests', inPopout })
+                          requestCodeGrade()
                         }
                         grading={grading}
                         learnMode={learnMode}
@@ -3642,7 +3585,7 @@ export default function Review() {
                       fillHeight={inPopout}
                       height={effectiveEditorHeight}
                       onRun={() => void handleRunReviewCode()}
-                      onSubmit={() => requestCodeGrade({ inPopout })}
+                      onSubmit={() => requestCodeGrade()}
                       activeModel={activeModel}
                       onActiveModelChange={(m) => void handleSwitchModel(m)}
                       activeLineHint={activeEditorTab === 'solution' ? activeLineHint : null}
@@ -3652,9 +3595,9 @@ export default function Review() {
                       onCursorChange={(l) => setEditorCursorLine(l)}
                       onGradeSolution={
                         activeEditorTab === 'solution'
-                          ? () => requestCodeGrade({ preferredTab: 'solution', inPopout })
+                          ? () => requestCodeGrade()
                           : activeEditorTab === 'tests'
-                          ? () => requestCodeGrade({ preferredTab: 'tests', inPopout })
+                          ? () => requestCodeGrade()
                           : undefined
                       }
                       grading={
@@ -3783,7 +3726,7 @@ export default function Review() {
                     runResult={codeRunResult}
                     running={codeRunning}
                     onRun={handleRunReviewCode}
-                    onSubmit={() => requestCodeGrade({ inPopout })}
+                    onSubmit={() => requestCodeGrade()}
                     submitting={grading}
                     dockPosition="right"
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
@@ -3850,7 +3793,7 @@ export default function Review() {
                     runResult={codeRunResult}
                     running={codeRunning}
                     onRun={handleRunReviewCode}
-                    onSubmit={() => requestCodeGrade({ inPopout })}
+                    onSubmit={() => requestCodeGrade()}
                     submitting={grading}
                     dockPosition="bottom"
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
@@ -3865,7 +3808,7 @@ export default function Review() {
                     runResult={codeRunResult}
                     running={codeRunning}
                     onRun={handleRunReviewCode}
-                    onSubmit={() => requestCodeGrade({ inPopout })}
+                    onSubmit={() => requestCodeGrade()}
                     submitting={grading}
                     dockPosition="bottom"
                     heightPx={workbenchLayout.consoleHeight}
@@ -4121,18 +4064,6 @@ export default function Review() {
             </>
           )}
         </div>
-        <GradeScopeModal
-          open={Boolean(gradePromptState && gradePromptState.inPopout)}
-          context={codeGradingContext}
-          activeModel={gradePromptState?.targetModel || activeModel}
-          unrecorded={skipReviewRecording}
-          onSelect={(target) => {
-            const pendingModel = gradePromptState?.targetModel
-            setGradePromptState(null)
-            void grade(pendingModel, false, target)
-          }}
-          onClose={() => setGradePromptState(null)}
-        />
       </div>
     )
   }
@@ -4918,7 +4849,7 @@ export default function Review() {
                       activeModel={activeModel}
                       startedAt={gradingStartedAt}
                       gradeScopeLabel={
-                        isCurrentCodeCard ? describeGradeTarget(lastGradeTarget).statusLabel : null
+                        isCurrentCodeCard ? 'Grading Solution + Tests (2 separate passes)' : null
                       }
                       onCancel={cancelGrading}
                       onInspect={() => openDiagnostics()}
@@ -5057,13 +4988,8 @@ export default function Review() {
                       activeModel={activeModel}
                       grading={grading}
                       hasAnswer={Boolean(answer.trim() || testCode.trim())}
-                      gradeTarget={lastGradeTarget}
-                      canGradeSolution={codeGradingContext.canGradeSolution}
-                      canGradeTests={codeGradingContext.canGradeTests}
                       onSelectModel={(m) => void handleSwitchModel(m)}
                       onGradeWithModel={(m) => void handleGradeWithModel(m)}
-                      onGradeScope={(t) => void grade(undefined, false, t)}
-                      onOpenGradePicker={() => requestCodeGrade()}
                     />
                   )}
 
@@ -6557,8 +6483,8 @@ export default function Review() {
                             onCursorChange={(l) => {
                               if (tileLeftTab === 'solution') setEditorCursorLine(l)
                             }}
-                            onGradeSolution={() => requestCodeGrade({ preferredTab: 'solution' })}
-                            onGradeTests={() => requestCodeGrade({ preferredTab: 'tests' })}
+                            onGradeSolution={() => requestCodeGrade()}
+                            onGradeTests={() => requestCodeGrade()}
                             grading={grading}
                             learnMode={learnMode}
                             overlookedPhrases={overlookedTerms}
@@ -6603,8 +6529,8 @@ export default function Review() {
                             onCursorChange={(l) => {
                               if (tileRightTab === 'solution') setEditorCursorLine(l)
                             }}
-                            onGradeSolution={() => requestCodeGrade({ preferredTab: 'solution' })}
-                            onGradeTests={() => requestCodeGrade({ preferredTab: 'tests' })}
+                            onGradeSolution={() => requestCodeGrade()}
+                            onGradeTests={() => requestCodeGrade()}
                             grading={grading}
                             learnMode={learnMode}
                             overlookedPhrases={overlookedTerms}
@@ -6765,9 +6691,9 @@ export default function Review() {
                             onCursorChange={(l) => setEditorCursorLine(l)}
                             onGradeSolution={
                               activeEditorTab === 'solution'
-                                ? () => requestCodeGrade({ preferredTab: 'solution' })
+                                ? () => requestCodeGrade()
                                 : activeEditorTab === 'tests'
-                                ? () => requestCodeGrade({ preferredTab: 'tests' })
+                                ? () => requestCodeGrade()
                                 : undefined
                             }
                             grading={
@@ -6931,7 +6857,7 @@ export default function Review() {
                     activeModel={activeModel}
                     startedAt={gradingStartedAt}
                     gradeScopeLabel={
-                      isCurrentCodeCard ? describeGradeTarget(lastGradeTarget).statusLabel : null
+                      isCurrentCodeCard ? 'Grading Solution + Tests (2 separate passes)' : null
                     }
                     onCancel={cancelGrading}
                     onInspect={() => openDiagnostics()}
@@ -7052,13 +6978,8 @@ export default function Review() {
                     activeModel={activeModel}
                     grading={grading}
                     hasAnswer={Boolean(answer.trim() || (isCodeCard && testCode.trim()))}
-                    gradeTarget={lastGradeTarget}
-                    canGradeSolution={codeGradingContext.canGradeSolution}
-                    canGradeTests={codeGradingContext.canGradeTests}
                     onSelectModel={(m) => void handleSwitchModel(m)}
                     onGradeWithModel={(m) => void handleGradeWithModel(m)}
-                    onGradeScope={(t) => void grade(undefined, false, t)}
-                    onOpenGradePicker={() => requestCodeGrade()}
                   />
                 )}
 
@@ -7365,18 +7286,6 @@ export default function Review() {
         onSelectModel={(m) => void handleSwitchModel(m)}
       />
 
-      <GradeScopeModal
-        open={Boolean(gradePromptState && !gradePromptState.inPopout)}
-        context={codeGradingContext}
-        activeModel={gradePromptState?.targetModel || activeModel}
-        unrecorded={skipReviewRecording}
-        onSelect={(target) => {
-          const pendingModel = gradePromptState?.targetModel
-          setGradePromptState(null)
-          void grade(pendingModel, false, target)
-        }}
-        onClose={() => setGradePromptState(null)}
-      />
     </div>
   )
 }

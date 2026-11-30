@@ -35,7 +35,15 @@ def test_build_prompt_solution_and_tests_scopes_are_isolated():
     assert "Unit Test Suite ONLY" in tests_prompt
 
 
-async def _create_code_card(auth_client, *, back: str, starter_code: str = "", starter_tests: str = "", reference_tests: str = "", test_cases: list | None = None):
+async def _create_code_card(
+    auth_client,
+    *,
+    back: str,
+    starter_code: str = "",
+    starter_tests: str = "",
+    reference_tests: str = "",
+    test_cases: list | None = None,
+):
     await auth_client.patch("/api/me", json={"llm_grading_consent": True})
     res = await auth_client.post(
         "/api/import/json",
@@ -90,7 +98,9 @@ async def test_solution_and_tests_receive_independent_scores_and_grades(auth_cli
             "escalated": False,
         }
 
-    monkeypatch.setattr(review_router.GradingService, "grade_with_escalation", fake_grade, raising=True)
+    monkeypatch.setattr(
+        review_router.GradingService, "grade_with_escalation", fake_grade, raising=True
+    )
 
     card_id = await _create_code_card(
         auth_client,
@@ -123,24 +133,35 @@ async def test_solution_and_tests_receive_independent_scores_and_grades(auth_cli
     assert data["suggested_grade"] == "hard"
 
 
-@pytest.mark.asyncio
-async def test_unchanged_starter_tests_skips_test_grading_without_penalizing_solution(auth_client, monkeypatch):
-    calls: list[dict] = []
-
+def _scoped_fake(calls: list[dict], *, solution: tuple[int, str, str], tests: tuple[int, str, str]):
     async def fake_grade(self, **kwargs):
         calls.append(dict(kwargs))
+        score, grade, reasoning = tests if kwargs.get("grade_scope") == "tests" else solution
         return {
-            "score": 92,
-            "grade": "easy",
+            "score": score,
+            "grade": grade,
             "confidence": 0.95,
-            "matched_points": ["Correct implementation"],
+            "matched_points": [],
             "missed_points": [],
-            "reasoning": "Clean solution.",
+            "reasoning": reasoning,
             "model_used": "qwen2.5-coder:7b",
             "escalated": False,
         }
 
-    monkeypatch.setattr(review_router.GradingService, "grade_with_escalation", fake_grade, raising=True)
+    return fake_grade
+
+
+@pytest.mark.asyncio
+async def test_unchanged_starter_tests_are_still_graded(auth_client, monkeypatch):
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        review_router.GradingService,
+        "grade_with_escalation",
+        _scoped_fake(
+            calls, solution=(92, "easy", "Clean solution."), tests=(20, "again", "Only the stub.")
+        ),
+        raising=True,
+    )
 
     starter_tests = "test('stub', checkExpect(() => clamp(5, 0, 10), 5));"
     card_id = await _create_code_card(
@@ -161,19 +182,160 @@ async def test_unchanged_starter_tests_skips_test_grading_without_penalizing_sol
     assert resp.status_code == 200, resp.text
     data = resp.json()
 
-    assert len(calls) == 1
-    assert calls[0].get("grade_scope") == "solution"
+    assert [c.get("grade_scope") for c in calls] == ["solution", "tests"]
+    # The grader is told the tests were left as the starter stub.
+    assert "unchanged starter stub" in calls[1]["execution_summary"]
     assert data["solution_score"] == 92
-    assert data["solution_grade"] == "easy"
-    assert data["tests_score"] is None
-    assert data["tests_grade"] is None
-    assert data["tests_skipped_reason"] == "unchanged_starter"
-    assert data["score"] == 92
-    assert data["suggested_grade"] == "easy"
+    assert data["solution_reasoning"] == "Clean solution."
+    assert data["tests_score"] == 20
+    assert data["tests_grade"] == "again"
+    assert data["tests_reasoning"] == "Only the stub."
+    assert data["tests_skipped_reason"] is None
+    assert data["score"] == 56
 
 
 @pytest.mark.asyncio
-async def test_editing_tests_invalidates_cache_and_grade_target_isolates_axes(auth_client, monkeypatch):
+async def test_empty_tests_score_zero_with_their_own_comment(auth_client, monkeypatch):
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        review_router.GradingService,
+        "grade_with_escalation",
+        _scoped_fake(calls, solution=(90, "easy", "Correct."), tests=(99, "easy", "unused")),
+        raising=True,
+    )
+    card_id = await _create_code_card(
+        auth_client,
+        back="export function clamp(v: number, lo: number, hi: number): number { return v; }",
+        reference_tests="test('min', checkExpect(() => clamp(-1, 0, 10), 0));",
+    )
+
+    data = (
+        await auth_client.post(
+            f"/api/review/{card_id}/answer",
+            json={"typed_answer": "export function clamp() {}", "test_code": "", "latency_ms": 500},
+        )
+    ).json()
+
+    # Nothing to send the model for the empty suite.
+    assert [c.get("grade_scope") for c in calls] == ["solution"]
+    assert data["solution_score"] == 90
+    assert data["tests_score"] == 0
+    assert data["tests_grade"] == "again"
+    assert "No unit tests" in data["tests_reasoning"]
+    assert data["tests_skipped_reason"] is None
+    assert data["score"] == 45
+
+
+@pytest.mark.asyncio
+async def test_empty_solution_scores_zero_while_tests_are_graded(auth_client, monkeypatch):
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        review_router.GradingService,
+        "grade_with_escalation",
+        _scoped_fake(
+            calls, solution=(99, "easy", "unused"), tests=(80, "good", "Good boundaries.")
+        ),
+        raising=True,
+    )
+    card_id = await _create_code_card(
+        auth_client,
+        back="export function clamp(v: number, lo: number, hi: number): number { return v; }",
+        reference_tests="test('min', checkExpect(() => clamp(-1, 0, 10), 0));",
+    )
+
+    data = (
+        await auth_client.post(
+            f"/api/review/{card_id}/answer",
+            json={"typed_answer": "", "test_code": "test('lo', () => {});", "latency_ms": 500},
+        )
+    ).json()
+
+    assert [c.get("grade_scope") for c in calls] == ["tests"]
+    assert data["solution_score"] == 0
+    assert "No solution code" in data["solution_reasoning"]
+    assert data["tests_score"] == 80
+    assert data["score"] == 40
+
+
+@pytest.mark.asyncio
+async def test_card_without_a_test_suite_has_no_tests_axis(auth_client, monkeypatch):
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        review_router.GradingService,
+        "grade_with_escalation",
+        _scoped_fake(calls, solution=(88, "good", "Fine."), tests=(0, "again", "unused")),
+        raising=True,
+    )
+    card_id = await _create_code_card(
+        auth_client,
+        back="export function clamp(v: number, lo: number, hi: number): number { return v; }",
+    )
+
+    data = (
+        await auth_client.post(
+            f"/api/review/{card_id}/answer",
+            json={"typed_answer": "export function clamp() {}", "latency_ms": 500},
+        )
+    ).json()
+
+    assert [c.get("grade_scope") for c in calls] == ["solution"]
+    assert data["solution_score"] == 88
+    assert data["tests_score"] is None
+    assert data["tests_skipped_reason"] == "not_applicable"
+    assert data["score"] == 88
+
+
+@pytest.mark.asyncio
+async def test_review_log_keeps_both_axes(auth_client, monkeypatch):
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        review_router.GradingService,
+        "grade_with_escalation",
+        _scoped_fake(
+            calls, solution=(90, "easy", "Solid logic."), tests=(40, "hard", "Misses bounds.")
+        ),
+        raising=True,
+    )
+    card_id = await _create_code_card(
+        auth_client,
+        back="export function clamp(v: number, lo: number, hi: number): number { return v; }",
+        reference_tests="test('min', checkExpect(() => clamp(-1, 0, 10), 0));",
+    )
+    answer = "export function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }"
+    tests = "test('happy', () => {});"
+
+    graded = await auth_client.post(
+        f"/api/review/{card_id}/answer",
+        json={"typed_answer": answer, "test_code": tests, "latency_ms": 700},
+    )
+    assert graded.json()["score"] == 65
+
+    confirm = await auth_client.post(
+        f"/api/review/{card_id}/confirm",
+        json={"final_grade": "hard", "typed_answer": answer, "test_code": tests, "latency_ms": 700},
+    )
+    assert confirm.status_code == 200, confirm.text
+
+    analytics = (await auth_client.get(f"/api/cards/{card_id}/analytics")).json()
+    entry = analytics["review_logs"][0]
+    assert entry["llm_grade"] == "hard"
+    assert entry["solution_score"] == 90
+    assert entry["solution_grade"] == "easy"
+    assert entry["solution_reasoning"] == "Solid logic."
+    assert entry["tests_score"] == 40
+    assert entry["tests_grade"] == "hard"
+    assert entry["tests_reasoning"] == "Misses bounds."
+
+    exported = next(
+        x
+        for x in (await auth_client.get("/api/export")).json()["review_logs"]
+        if x["card_id"] == card_id
+    )
+    assert exported["tests_reasoning"] == "Misses bounds."
+
+
+@pytest.mark.asyncio
+async def test_editing_tests_invalidates_cache_and_regrades_both_axes(auth_client, monkeypatch):
     calls: list[dict] = []
 
     async def fake_grade(self, **kwargs):
@@ -200,7 +362,9 @@ async def test_editing_tests_invalidates_cache_and_grade_target_isolates_axes(au
             "escalated": False,
         }
 
-    monkeypatch.setattr(review_router.GradingService, "grade_with_escalation", fake_grade, raising=True)
+    monkeypatch.setattr(
+        review_router.GradingService, "grade_with_escalation", fake_grade, raising=True
+    )
 
     card_id = await _create_code_card(
         auth_client,
@@ -210,22 +374,37 @@ async def test_editing_tests_invalidates_cache_and_grade_target_isolates_axes(au
 
     r1 = await auth_client.post(
         f"/api/review/{card_id}/answer",
-        json={"typed_answer": "sol", "test_code": "test('v1', () => {});", "latency_ms": 800, "grade_target": "tests"},
+        json={"typed_answer": "sol", "test_code": "test('v1', () => {});", "latency_ms": 800},
     )
     assert r1.status_code == 200
     assert r1.json()["tests_score"] == 40
-    assert r1.json()["solution_score"] is None
+    assert r1.json()["solution_score"] == 90
 
     # Updating test_code with same typed_answer must NOT hit stale cache
     r2 = await auth_client.post(
         f"/api/review/{card_id}/answer",
-        json={"typed_answer": "sol", "test_code": "test('boundary', () => {});", "latency_ms": 800, "grade_target": "tests"},
+        json={"typed_answer": "sol", "test_code": "test('boundary', () => {});", "latency_ms": 800},
     )
     assert r2.status_code == 200
     assert r2.json()["cached"] is False
     assert r2.json()["tests_score"] == 88
     assert r2.json()["tests_grade"] == "good"
-    assert [c.get("grade_scope") for c in calls] == ["tests", "tests"]
+    assert r2.json()["solution_score"] == 90
+    assert [c.get("grade_scope") for c in calls] == ["solution", "tests", "solution", "tests"]
+
+    # An old client still sending grade_target is accepted and ignored.
+    r3 = await auth_client.post(
+        f"/api/review/{card_id}/answer",
+        json={
+            "typed_answer": "sol",
+            "test_code": "test('boundary', () => {});",
+            "latency_ms": 800,
+            "grade_target": "tests",
+        },
+    )
+    assert r3.status_code == 200
+    assert r3.json()["cached"] is True
+    assert r3.json()["solution_score"] == 90
 
 
 @pytest.mark.asyncio
@@ -245,7 +424,9 @@ async def test_pure_test_authoring_card_grades_only_tests(auth_client, monkeypat
             "escalated": False,
         }
 
-    monkeypatch.setattr(review_router.GradingService, "grade_with_escalation", fake_grade, raising=True)
+    monkeypatch.setattr(
+        review_router.GradingService, "grade_with_escalation", fake_grade, raising=True
+    )
 
     card_id = await _create_code_card(
         auth_client,

@@ -320,6 +320,13 @@ class CardReviewLogItemOut(BaseModel):
     is_pretest_prediction: bool = False
     prediction_error_detected: bool = False
     mutation_type: str | None = None
+    # Code cards: Solution and Tests graded separately.
+    solution_score: float | None = None
+    solution_grade: str | None = None
+    solution_reasoning: str | None = None
+    tests_score: float | None = None
+    tests_grade: str | None = None
+    tests_reasoning: str | None = None
 
 
 class CardNextIntervalsOut(BaseModel):
