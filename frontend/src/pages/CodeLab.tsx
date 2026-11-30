@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type {
   CodeLeech,
@@ -13,11 +13,14 @@ import type {
 import { CodeEditor } from '../components/CodeEditor'
 import { CodeSocraticTutor } from '../components/CodeSocraticTutor'
 import { CodeTestConsole } from '../components/CodeTestConsole'
+import { PanelEdgeHandle } from '../components/PanelEdgeHandles'
+import { ResizableSplitter } from '../components/ResizableSplitter'
 import { RichText } from '../components/RichText'
 import { Empty, ErrorNote, Section, Spinner } from '../components/ui'
 import { useTheme } from '../components/ThemeContext'
 import { useWorkspace } from '../components/WorkspaceContext'
 import { useAuth } from '../hooks/useAuth'
+import { useSplitPaneLayout } from '../hooks/useSplitPaneLayout'
 
 const BLIND75_CATEGORIES = [
   { name: 'Arrays & Hashing', desc: 'Hash maps, frequency counters, and prefix products' },
@@ -66,6 +69,13 @@ export default function CodeLab() {
 
   const { setCognitiveContext } = useTheme()
   const { config: wsConfig, toggleCodeLabModule } = useWorkspace()
+  const splitLayout = useSplitPaneLayout('memorization.codeLabLayout', {
+    leftWidthPercent: 48,
+    editorHeight: 440,
+    consoleHeight: 230,
+  })
+  const splitContainerRef = useRef<HTMLDivElement>(null)
+  const leftPaneRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (
@@ -563,15 +573,42 @@ export default function CodeLab() {
       {/* ── 2. VIEW: LEETCODE SPLIT-PANE WORKBENCH (DEFAULT) ── */}
       {viewMode === 'workbench' && problemDetail && (
         <div
-          className={`grid gap-3 min-h-[680px] ${
-            layoutMode === 'split' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
-          }`}
+          ref={splitContainerRef}
+          className={
+            layoutMode === 'split'
+              ? 'flex flex-col md:flex-row items-stretch gap-3 md:gap-0 min-h-[540px]'
+              : 'flex flex-col min-h-[540px]'
+          }
         >
           {/* ── LEFT PANE: DESCRIPTION, EDITORIAL, SOLUTIONS, SUBMISSIONS, SOCRATIC ── */}
           {(layoutMode === 'split' || layoutMode === 'problem') && (
-            <div className="flex flex-col rounded-xl border border-[#282828] bg-[#1a1a1a] overflow-hidden shadow-2xl">
+            <div
+              ref={leftPaneRef}
+              style={
+                layoutMode === 'split'
+                  ? ({
+                      ['--left-basis' as string]: `${splitLayout.leftWidthPercent}%`,
+                      ...(splitLayout.leftHeight !== null
+                        ? { height: `${splitLayout.leftHeight}px` }
+                        : {}),
+                    } as React.CSSProperties)
+                  : splitLayout.leftHeight !== null
+                    ? { height: `${splitLayout.leftHeight}px` }
+                    : undefined
+              }
+              className={`relative min-w-0 ${
+                layoutMode === 'split'
+                  ? 'w-full md:basis-[var(--left-basis)] md:shrink-0 md:grow-0 md:min-w-[140px] self-start'
+                  : 'w-full'
+              }`}
+            >
+            <div
+              className={`flex flex-col rounded-xl border border-[#282828] bg-[#1a1a1a] overflow-hidden shadow-2xl ${
+                splitLayout.leftHeight !== null ? 'h-full' : ''
+              }`}
+            >
             {/* LeetCode Tab Bar */}
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap border-b border-[#282828] bg-[#262626] px-3 py-1.5 text-xs">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap border-b border-[#282828] bg-[#262626] px-3 py-1.5 text-xs shrink-0">
               {(
                 [
                   ['description', 'Description'],
@@ -596,7 +633,11 @@ export default function CodeLab() {
             </div>
 
             {/* Left Pane Scrollable Body */}
-            <div className="flex-1 p-5 overflow-y-auto max-h-[720px] text-xs text-[#d4d4d4] leading-relaxed space-y-4">
+            <div
+              className={`flex-1 min-h-0 p-5 overflow-y-auto text-xs text-[#d4d4d4] leading-relaxed space-y-4 ${
+                splitLayout.leftHeight !== null ? '' : 'max-h-[720px]'
+              }`}
+            >
               {/* TAB 1: DESCRIPTION */}
               {activeTab === 'description' && (
                 <div className="space-y-4">
@@ -833,14 +874,62 @@ export default function CodeLab() {
                 />
               )}
             </div>
+            </div>
+            <PanelEdgeHandle
+              edge="bottom"
+              ariaLabel="Resize problem description height"
+              liveReadout={splitLayout.leftHeight !== null ? `${splitLayout.leftHeight}px` : 'Auto'}
+              onResize={(_, dy) => {
+                const curH = leftPaneRef.current?.getBoundingClientRect().height || 560
+                splitLayout.handleLeftHeightResize(dy, curH)
+              }}
+              onDoubleClick={splitLayout.resetLeftHeight}
+            />
+            {layoutMode === 'split' && (
+              <PanelEdgeHandle
+                edge="bottom-right"
+                className="hidden md:flex"
+                ariaLabel="Resize problem description width and height"
+                liveReadout={`${Math.round(splitLayout.leftWidthPercent)}% × ${splitLayout.leftHeight ?? 'Auto'}`}
+                onResize={(dx, dy) => {
+                  const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                  const curH = leftPaneRef.current?.getBoundingClientRect().height || 560
+                  splitLayout.handleHorizontalResize(dx, width)
+                  splitLayout.handleLeftHeightResize(dy, curH)
+                }}
+                onDoubleClick={() => {
+                  splitLayout.resetHorizontal()
+                  splitLayout.resetLeftHeight()
+                }}
+              />
+            )}
           </div>
+          )}
+
+          {layoutMode === 'split' && (
+            <div className="hidden md:flex items-stretch mx-1">
+              <ResizableSplitter
+                direction="horizontal"
+                ariaLabel="Resize problem and editor panels"
+                valueNow={Math.round(splitLayout.leftWidthPercent)}
+                valueMin={8}
+                valueMax={92}
+                liveReadout={`${Math.round(splitLayout.leftWidthPercent)}%`}
+                onResize={(delta) => {
+                  const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                  splitLayout.handleHorizontalResize(delta, width)
+                }}
+                onDoubleClick={splitLayout.resetHorizontal}
+                collapseTooltip="Drag to resize panels (Double-click to reset)"
+              />
+            </div>
           )}
 
           {/* ── RIGHT PANE: CODE EDITOR & TEST CONSOLE (LEETCODE STACK) ── */}
           {(layoutMode === 'split' || layoutMode === 'code') && (
-            <div className="flex flex-col space-y-3">
+            <div className="flex flex-col min-w-0 md:min-w-[140px] flex-1">
               {/* Editor Container */}
-              <div className="flex-1 min-h-[420px]">
+              <div className="relative w-full">
                 <CodeEditor
                   code={code}
                   onChange={(val) => setCode(val)}
@@ -852,28 +941,60 @@ export default function CodeLab() {
                   hideFooter={!wsConfig.codeLabModules.editorFooterHints}
                   running={running}
                   submitting={submitting}
-                  height={wsConfig.codeLabModules.testConsole ? '420px' : '640px'}
+                  height={`${splitLayout.editorHeight}px`}
                   activeModel={user?.grading_model}
                   onActiveModelChange={(m) => {
                     void api.updateMe({ grading_model: m }).then(() => refresh())
                   }}
                 />
+                {!wsConfig.codeLabModules.testConsole && (
+                  <PanelEdgeHandle
+                    edge="bottom"
+                    ariaLabel="Resize code editor height"
+                    liveReadout={`${splitLayout.editorHeight}px`}
+                    onResize={(_, dy) => splitLayout.handleEditorHeightResize(dy)}
+                    onDoubleClick={splitLayout.resetEditorHeight}
+                  />
+                )}
               </div>
 
               {/* Test Console Container (modular) */}
               {wsConfig.codeLabModules.testConsole && (
-                <div>
-                  <CodeTestConsole
-                    testCases={problemDetail.test_cases || []}
-                    runResult={runResult}
-                    running={running}
-                    onRun={handleRun}
-                    onSubmit={handleSubmit}
-                    submitting={submitting}
-                    hideActions
-                    onToggleCollapse={() => toggleCodeLabModule('testConsole')}
-                  />
-                </div>
+                <>
+                  <div className="my-1">
+                    <ResizableSplitter
+                      direction="vertical"
+                      ariaLabel="Resize editor and test console height"
+                      valueNow={splitLayout.editorHeight}
+                      valueMin={140}
+                      valueMax={1600}
+                      liveReadout={`Editor ${splitLayout.editorHeight}px`}
+                      onResize={splitLayout.handleEditorHeightResize}
+                      onDoubleClick={splitLayout.resetEditorHeight}
+                      collapseTooltip="Drag to resize editor height (Double-click to reset)"
+                    />
+                  </div>
+                  <div className="relative w-full">
+                    <CodeTestConsole
+                      testCases={problemDetail.test_cases || []}
+                      runResult={runResult}
+                      running={running}
+                      onRun={handleRun}
+                      onSubmit={handleSubmit}
+                      submitting={submitting}
+                      hideActions
+                      heightPx={splitLayout.consoleHeight}
+                      onToggleCollapse={() => toggleCodeLabModule('testConsole')}
+                    />
+                    <PanelEdgeHandle
+                      edge="bottom"
+                      ariaLabel="Resize test console height"
+                      liveReadout={`Console ${splitLayout.consoleHeight}px`}
+                      onResize={(_, dy) => splitLayout.handleConsoleBottomResize(dy)}
+                      onDoubleClick={splitLayout.resetConsoleHeight}
+                    />
+                  </div>
+                </>
               )}
             </div>
           )}

@@ -48,32 +48,32 @@ export function rgbToHex(r: number, g: number, b: number): string {
  * (`// ...`, `/* ... *\/`, JSDoc `* ...`, Python `# ...`) so green target
  * highlighting only marks executable/declarative code the student must write.
  */
-function buildNonCodeLineMask(lines: string[]): boolean[] {
-  const mask = new Array<boolean>(lines.length).fill(false)
+function buildNonCodeLineMask(lines: string[]): Uint8Array {
+  const mask = new Uint8Array(lines.length)
   let inBlockComment = false
 
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim()
     if (!trimmed) {
-      mask[i] = true
+      mask[i] = 1
       continue
     }
 
     if (inBlockComment) {
-      mask[i] = true
+      mask[i] = 1
       const endIdx = trimmed.indexOf('*/')
       if (endIdx !== -1) {
         inBlockComment = false
         // If executable code follows `*/` on the same line, treat it as code
         if (trimmed.slice(endIdx + 2).trim().length > 0) {
-          mask[i] = false
+          mask[i] = 0
         }
       }
       continue
     }
 
     if (trimmed.startsWith('//') || trimmed.startsWith('#')) {
-      mask[i] = true
+      mask[i] = 1
       continue
     }
 
@@ -81,9 +81,9 @@ function buildNonCodeLineMask(lines: string[]): boolean[] {
       const endIdx = trimmed.indexOf('*/', 2)
       if (endIdx === -1) {
         inBlockComment = true
-        mask[i] = true
+        mask[i] = 1
       } else {
-        mask[i] = trimmed.slice(endIdx + 2).trim().length === 0
+        mask[i] = trimmed.slice(endIdx + 2).trim().length === 0 ? 1 : 0
       }
       continue
     }
@@ -169,14 +169,21 @@ export function computeExpectedLines(
     return expectedLineNumbers
   }
 
-  // DP LCS on middle divergent section
-  const dp = Array.from({ length: sMid.length + 1 }, () => new Int32Array(rMid.length + 1))
-  for (let i = 1; i <= sMid.length; i++) {
-    for (let j = 1; j <= rMid.length; j++) {
-      if (sMid[i - 1] === rMid[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1
+  // Contiguous flat Int32Array avoids jagged per-row heap allocations and pointer indirection.
+  const rows = sMid.length + 1
+  const cols = rMid.length + 1
+  const dp = new Int32Array(rows * cols)
+  for (let i = 1; i < rows; i++) {
+    const rowOffset = i * cols
+    const prevRowOffset = rowOffset - cols
+    const sLine = sMid[i - 1]
+    for (let j = 1; j < cols; j++) {
+      if (sLine === rMid[j - 1]) {
+        dp[rowOffset + j] = dp[prevRowOffset + j - 1] + 1
       } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1])
+        const up = dp[prevRowOffset + j]
+        const left = dp[rowOffset + j - 1]
+        dp[rowOffset + j] = up >= left ? up : left
       }
     }
   }
@@ -186,13 +193,14 @@ export function computeExpectedLines(
   let i = sMid.length
   let j = rMid.length
   while (i > 0 || j > 0) {
-    if (j > 0 && dp[i][j - 1] === dp[i][j]) {
+    const rowOffset = i * cols
+    if (j > 0 && dp[rowOffset + j - 1] === dp[rowOffset + j]) {
       markLine(prefix + j - 1)
       j--
     } else if (i > 0 && j > 0 && sMid[i - 1] === rMid[j - 1]) {
       i--
       j--
-    } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+    } else if (j > 0 && (i === 0 || dp[rowOffset + j - 1] >= dp[rowOffset - cols + j])) {
       markLine(prefix + j - 1)
       j--
     } else {

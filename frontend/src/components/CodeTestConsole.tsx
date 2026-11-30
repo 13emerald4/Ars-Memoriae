@@ -54,8 +54,8 @@ export function CodeTestConsole({
       className={
         flush
           ? 'flex flex-col rounded-none border-0 bg-[#16171b] text-[#eff1f6] overflow-hidden h-full min-h-0'
-          : `flex flex-col rounded-xl border border-[#282828] bg-[#1a1a1a] text-[#eff1f6] overflow-hidden shadow-2xl ${
-              dockPosition === 'right' ? 'h-full flex-1 min-h-[380px]' : ''
+          : `flex flex-col rounded-xl border border-[#282828] bg-[#1a1a1a] text-[#eff1f6] overflow-hidden shadow-2xl min-h-0 ${
+              dockPosition === 'right' ? 'h-full flex-1 min-h-[200px]' : ''
             }`
       }
     >

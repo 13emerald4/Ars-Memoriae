@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 import uuid
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -285,6 +285,123 @@ async def eligible_counts(
     return {"due_total": due_total, "overdue_total": overdue, "new_total": new_total}
 
 
+@dataclass(slots=True)
+class _DueRankRow:
+    id: uuid.UUID
+    effective_priority: float
+    state: str | None
+    stability: float | None
+    difficulty: float | None
+    step: int | None
+    due: datetime | None
+    last_review: datetime | None
+    is_schema_checkpoint: bool
+
+
+@dataclass(slots=True)
+class _NewRankRow:
+    id: uuid.UUID
+    effective_priority: float
+    is_schema_checkpoint: bool
+    position: int | None
+
+
+async def _fetch_due_rank_rows(
+    db: AsyncSession,
+    user: User,
+    now: datetime,
+    limit: int,
+    scope: BranchScope | None = None,
+    locked_deck_ids: set | None = None,
+) -> list[_DueRankRow]:
+    """Project only scheduling scalars for ranking (hot/cold split)."""
+    if limit <= 0:
+        return []
+    rows = await db.execute(
+        select(
+            Card.id,
+            _effective_priority_sql().label("eff_priority"),
+            Card.state,
+            Card.stability,
+            Card.difficulty,
+            Card.step,
+            Card.due,
+            Card.last_review,
+            Card.is_schema_checkpoint,
+        )
+        .join(Deck, Deck.id == Card.deck_id)
+        .where(
+            *_eligible_filter(user, scope, locked_deck_ids),
+            Card.state != "new",
+            Card.due.isnot(None),
+            Card.due <= now,
+        )
+        .order_by(_effective_priority_sql().desc(), Card.due.asc())
+        .limit(limit)
+    )
+    return [
+        _DueRankRow(
+            id=r.id,
+            effective_priority=float(r.eff_priority if r.eff_priority is not None else 50),
+            state=r.state,
+            stability=r.stability,
+            difficulty=r.difficulty,
+            step=r.step,
+            due=r.due,
+            last_review=r.last_review,
+            is_schema_checkpoint=bool(r.is_schema_checkpoint),
+        )
+        for r in rows.all()
+    ]
+
+
+async def _fetch_new_rank_rows(
+    db: AsyncSession,
+    user: User,
+    limit: int,
+    scope: BranchScope | None = None,
+    locked_deck_ids: set | None = None,
+) -> list[_NewRankRow]:
+    """Project only scalar priority and ordering fields for new cards."""
+    if limit <= 0:
+        return []
+    rows = await db.execute(
+        select(
+            Card.id,
+            _effective_priority_sql().label("eff_priority"),
+            Card.is_schema_checkpoint,
+            Card.position,
+        )
+        .join(Deck, Deck.id == Card.deck_id)
+        .where(*_eligible_filter(user, scope, locked_deck_ids), Card.state == "new")
+        .order_by(
+            _effective_priority_sql().desc(),
+            Card.position.asc().nulls_last(),
+            Card.id,
+        )
+        .limit(limit)
+    )
+    return [
+        _NewRankRow(
+            id=r.id,
+            effective_priority=float(r.eff_priority if r.eff_priority is not None else 50),
+            is_schema_checkpoint=bool(r.is_schema_checkpoint),
+            position=r.position,
+        )
+        for r in rows.all()
+    ]
+
+
+async def _hydrate_cards_by_id(
+    db: AsyncSession, card_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, Card]:
+    """Hydrate full Card ORM rows (and selectin Note/Deck relations) only for final winners."""
+    if not card_ids:
+        return {}
+    rows = await db.scalars(select(Card).where(Card.id.in_(card_ids)))
+    return {c.id: c for c in rows.all()}
+
+
 async def fetch_due_candidates(
     db: AsyncSession,
     user: User,
@@ -394,27 +511,49 @@ async def count_eligible_extracts(
     )
 
 
-def _overdue_boost(card: Card, fsrs: FSRSService, now: datetime) -> float:
+def _overdue_boost_fields(
+    state: str | None,
+    stability: float | None,
+    difficulty: float | None,
+    step: int | None,
+    due: datetime | None,
+    last_review: datetime | None,
+    fsrs: FSRSService,
+    now: datetime,
+) -> float:
     """More overdue -> higher effective priority (§9.2).
 
     Uses FSRS retrievability rather than raw days-overdue, so "overdue" is
     measured against what the card's own stability predicted.
     """
-    if card.state == "new" or card.stability is None or card.last_review is None:
+    if state == "new" or stability is None or last_review is None:
         return 0.0
     try:
         fc = FSRSService.to_fsrs_card(
-            state=card.state,
-            stability=card.stability,
-            difficulty=card.difficulty,
-            step=card.step,
-            due=card.due,
-            last_review=card.last_review,
+            state=state,
+            stability=stability,
+            difficulty=difficulty,
+            step=step,
+            due=due,
+            last_review=last_review,
         )
         r = fsrs.retrievability(fc, now)
     except Exception:
         return 0.0
     return max(0.0, min(1.0, 1.0 - r)) * OVERDUE_BOOST_MAX
+
+
+def _overdue_boost(card: Card, fsrs: FSRSService, now: datetime) -> float:
+    return _overdue_boost_fields(
+        card.state,
+        card.stability,
+        card.difficulty,
+        card.step,
+        card.due,
+        card.last_review,
+        fsrs,
+        now,
+    )
 
 
 def _card_item(card: Card, effective: float, seconds: float) -> ComposedItem:
@@ -739,9 +878,9 @@ async def deck_scope(db: AsyncSession, user: User, root_deck_id: uuid.UUID) -> B
         if d.parent_id:
             children[d.parent_id].append(d.id)
     deck_ids = {root_deck_id}
-    queue = [root_deck_id]
+    queue = deque([root_deck_id])
     while queue:
-        curr = queue.pop(0)
+        curr = queue.popleft()
         for child_id in children.get(curr, []):
             if child_id not in deck_ids:
                 deck_ids.add(child_id)
@@ -794,10 +933,10 @@ async def compose_session(
     )
     new_cap = max(0, user.daily_new_limit - new_done)
 
-    due_cards = await fetch_due_candidates(
+    due_rows = await _fetch_due_rank_rows(
         db, user, now, candidate_pool_size(review_cap), scope, locked_deck_ids
     )
-    new_cards = await fetch_new_candidates(db, user, new_cap, scope, locked_deck_ids)
+    new_rows = await _fetch_new_rank_rows(db, user, new_cap, scope, locked_deck_ids)
     extract_rows = await _eligible_extracts(
         db, user, now, scope=scope, locked_source_ids=locked_source_ids
     )
@@ -808,23 +947,31 @@ async def compose_session(
     ranked_due = sorted(
         (
             (
-                c,
-                c.effective_priority
-                + _overdue_boost(c, fsrs, now)
-                + (checkpoint_boost if getattr(c, "is_schema_checkpoint", False) else 0.0),
+                r,
+                r.effective_priority
+                + _overdue_boost_fields(
+                    r.state,
+                    r.stability,
+                    r.difficulty,
+                    r.step,
+                    r.due,
+                    r.last_review,
+                    fsrs,
+                    now,
+                )
+                + (checkpoint_boost if r.is_schema_checkpoint else 0.0),
             )
-            for c in due_cards
+            for r in due_rows
         ),
         key=lambda t: -t[1],
     )[:review_cap]
     ranked_new = sorted(
         (
             (
-                c,
-                float(c.effective_priority)
-                + (checkpoint_boost if getattr(c, "is_schema_checkpoint", False) else 0.0),
+                r,
+                r.effective_priority + (checkpoint_boost if r.is_schema_checkpoint else 0.0),
             )
-            for c in new_cards
+            for r in new_rows
         ),
         key=lambda t: (
             -t[1],
@@ -884,8 +1031,21 @@ async def compose_session(
         if not grew:
             break
 
-    review_stream = [_card_item(c, p, sec_review) for c, p in ranked_due[:n_review]]
-    new_stream = [_card_item(c, p, sec_review) for c, p in ranked_new[:n_new]]
+    winning_due = ranked_due[:n_review]
+    winning_new = ranked_new[:n_new]
+    hydrated = await _hydrate_cards_by_id(
+        db, [r.id for r, _ in winning_due] + [r.id for r, _ in winning_new]
+    )
+    review_stream = [
+        _card_item(hydrated[r.id], p, sec_review)
+        for r, p in winning_due
+        if r.id in hydrated
+    ]
+    new_stream = [
+        _card_item(hydrated[r.id], p, sec_review)
+        for r, p in winning_new
+        if r.id in hydrated
+    ]
     ir_stream = [
         ComposedItem(
             kind="extract",

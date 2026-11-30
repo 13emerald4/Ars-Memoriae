@@ -2219,13 +2219,17 @@ export function CodeEditor({
                 <button
                   type="button"
                   onClick={onGradeSolution}
-                  disabled={grading || submitting || !code.trim()}
+                  disabled={
+                    grading ||
+                    submitting ||
+                    !(code.trim() || (userCode || '').trim() || (userTestCode || '').trim())
+                  }
                   className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold transition cursor-pointer shrink-0 whitespace-nowrap ${
                     grading || submitting
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse'
                       : 'bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/50 shadow-sm'
                   }`}
-                  title="Grade your solution with local Qwen 2.5 Coder 7B (Alt+G)"
+                  title="Choose what to grade: Solution, Tests, or Both (Alt+G)"
                 >
                   <span>{grading || submitting ? 'Grading…' : 'Grade'}</span>
                   <span className="text-[0.625rem] text-emerald-300/70 font-mono hidden md:inline">(Alt+G)</span>

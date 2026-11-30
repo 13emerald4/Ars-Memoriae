@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
 import { storage } from '../utils/storage'
 
+export const WORKBENCH_BOUNDS = {
+  leftWidthPercent: { min: 8, max: 92 },
+  tiledLeftWidthPercent: { min: 8, max: 92 },
+  editorHeight: { min: 140, max: 1600 },
+  consoleHeight: { min: 80, max: 1000 },
+  consoleWidthPercent: { min: 10, max: 85 },
+  problemHeight: { min: 160, max: 2400 },
+  lexiconWidth: { min: 160, max: 760 },
+  lexiconHeight: { min: 180, max: 1600 },
+  popoutProblemWidth: { min: 180, max: 900 },
+  classicCardWidth: { min: 420, max: 2200 },
+} as const
+
 export interface WorkbenchLayoutState {
   leftWidthPercent: number
   tiledLeftWidthPercent: number
@@ -12,6 +25,11 @@ export interface WorkbenchLayoutState {
   consoleCollapsed: boolean
   consoleDockPosition: 'bottom' | 'right'
   consoleWidthPercent: number
+  problemHeight: number | null
+  lexiconWidth: number
+  lexiconHeight: number | null
+  popoutProblemWidth: number
+  classicCardWidth: number | null
 }
 
 const STORAGE_KEY = 'memorization.reviewWorkbenchLayout'
@@ -27,52 +45,266 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayoutState = {
   consoleCollapsed: false,
   consoleDockPosition: 'bottom',
   consoleWidthPercent: 38,
+  problemHeight: null,
+  lexiconWidth: 300,
+  lexiconHeight: null,
+  popoutProblemWidth: 390,
+  classicCardWidth: null,
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
 }
 
-function loadLayoutState(): WorkbenchLayoutState {
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v)
+}
+
+function clampNullable(
+  v: unknown,
+  bounds: { min: number; max: number },
+  fallback: number | null,
+): number | null {
+  if (v === null) return null
+  if (isFiniteNumber(v)) return Math.round(clamp(v, bounds.min, bounds.max))
+  return fallback
+}
+
+export function parseLayoutState(raw: string | null): WorkbenchLayoutState {
+  if (!raw) return DEFAULT_WORKBENCH_LAYOUT
   try {
-    const raw = storage.get(STORAGE_KEY)
-    if (!raw) return DEFAULT_WORKBENCH_LAYOUT
     const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_WORKBENCH_LAYOUT
+    const p = parsed as Record<string, unknown>
     return {
       leftWidthPercent: clamp(
-        typeof parsed.leftWidthPercent === 'number' ? parsed.leftWidthPercent : DEFAULT_WORKBENCH_LAYOUT.leftWidthPercent,
-        18,
-        80,
+        isFiniteNumber(p.leftWidthPercent) ? p.leftWidthPercent : DEFAULT_WORKBENCH_LAYOUT.leftWidthPercent,
+        WORKBENCH_BOUNDS.leftWidthPercent.min,
+        WORKBENCH_BOUNDS.leftWidthPercent.max,
       ),
       tiledLeftWidthPercent: clamp(
-        typeof parsed.tiledLeftWidthPercent === 'number' ? parsed.tiledLeftWidthPercent : DEFAULT_WORKBENCH_LAYOUT.tiledLeftWidthPercent,
-        20,
-        80,
+        isFiniteNumber(p.tiledLeftWidthPercent)
+          ? p.tiledLeftWidthPercent
+          : DEFAULT_WORKBENCH_LAYOUT.tiledLeftWidthPercent,
+        WORKBENCH_BOUNDS.tiledLeftWidthPercent.min,
+        WORKBENCH_BOUNDS.tiledLeftWidthPercent.max,
       ),
-      editorHeight: clamp(
-        typeof parsed.editorHeight === 'number' ? parsed.editorHeight : DEFAULT_WORKBENCH_LAYOUT.editorHeight,
-        240,
-        950,
+      editorHeight: Math.round(
+        clamp(
+          isFiniteNumber(p.editorHeight) ? p.editorHeight : DEFAULT_WORKBENCH_LAYOUT.editorHeight,
+          WORKBENCH_BOUNDS.editorHeight.min,
+          WORKBENCH_BOUNDS.editorHeight.max,
+        ),
       ),
-      consoleHeight: clamp(
-        typeof parsed.consoleHeight === 'number' ? parsed.consoleHeight : DEFAULT_WORKBENCH_LAYOUT.consoleHeight,
-        130,
-        460,
+      consoleHeight: Math.round(
+        clamp(
+          isFiniteNumber(p.consoleHeight) ? p.consoleHeight : DEFAULT_WORKBENCH_LAYOUT.consoleHeight,
+          WORKBENCH_BOUNDS.consoleHeight.min,
+          WORKBENCH_BOUNDS.consoleHeight.max,
+        ),
       ),
-      columnsSwapped: Boolean(parsed.columnsSwapped),
-      isStacked: Boolean(parsed.isStacked),
-      leftCollapsed: Boolean(parsed.leftCollapsed),
-      consoleCollapsed: Boolean(parsed.consoleCollapsed),
-      consoleDockPosition: parsed.consoleDockPosition === 'right' ? 'right' : 'bottom',
+      columnsSwapped: Boolean(p.columnsSwapped),
+      isStacked: Boolean(p.isStacked),
+      leftCollapsed: Boolean(p.leftCollapsed),
+      consoleCollapsed: Boolean(p.consoleCollapsed),
+      consoleDockPosition: p.consoleDockPosition === 'right' ? 'right' : 'bottom',
       consoleWidthPercent: clamp(
-        typeof parsed.consoleWidthPercent === 'number' ? parsed.consoleWidthPercent : DEFAULT_WORKBENCH_LAYOUT.consoleWidthPercent,
-        20,
-        70,
+        isFiniteNumber(p.consoleWidthPercent)
+          ? p.consoleWidthPercent
+          : DEFAULT_WORKBENCH_LAYOUT.consoleWidthPercent,
+        WORKBENCH_BOUNDS.consoleWidthPercent.min,
+        WORKBENCH_BOUNDS.consoleWidthPercent.max,
+      ),
+      problemHeight: clampNullable(
+        p.problemHeight,
+        WORKBENCH_BOUNDS.problemHeight,
+        DEFAULT_WORKBENCH_LAYOUT.problemHeight,
+      ),
+      lexiconWidth: Math.round(
+        clamp(
+          isFiniteNumber(p.lexiconWidth) ? p.lexiconWidth : DEFAULT_WORKBENCH_LAYOUT.lexiconWidth,
+          WORKBENCH_BOUNDS.lexiconWidth.min,
+          WORKBENCH_BOUNDS.lexiconWidth.max,
+        ),
+      ),
+      lexiconHeight: clampNullable(
+        p.lexiconHeight,
+        WORKBENCH_BOUNDS.lexiconHeight,
+        DEFAULT_WORKBENCH_LAYOUT.lexiconHeight,
+      ),
+      popoutProblemWidth: Math.round(
+        clamp(
+          isFiniteNumber(p.popoutProblemWidth)
+            ? p.popoutProblemWidth
+            : DEFAULT_WORKBENCH_LAYOUT.popoutProblemWidth,
+          WORKBENCH_BOUNDS.popoutProblemWidth.min,
+          WORKBENCH_BOUNDS.popoutProblemWidth.max,
+        ),
+      ),
+      classicCardWidth: clampNullable(
+        p.classicCardWidth,
+        WORKBENCH_BOUNDS.classicCardWidth,
+        DEFAULT_WORKBENCH_LAYOUT.classicCardWidth,
       ),
     }
   } catch {
     return DEFAULT_WORKBENCH_LAYOUT
   }
+}
+
+function loadLayoutState(): WorkbenchLayoutState {
+  return parseLayoutState(storage.get(STORAGE_KEY))
+}
+
+export function applyMainResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+  containerWidthPx: number,
+): WorkbenchLayoutState {
+  if (!containerWidthPx || containerWidthPx <= 0) return prev
+  const deltaPercent = (deltaPx / containerWidthPx) * 100
+  // If columns are swapped: left is workbench, right is problem
+  const change = prev.columnsSwapped ? -deltaPercent : deltaPercent
+  const nextPercent = clamp(
+    prev.leftWidthPercent + change,
+    WORKBENCH_BOUNDS.leftWidthPercent.min,
+    WORKBENCH_BOUNDS.leftWidthPercent.max,
+  )
+  return { ...prev, leftWidthPercent: Math.round(nextPercent * 10) / 10, leftCollapsed: false }
+}
+
+export function applyTiledResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+  containerWidthPx: number,
+): WorkbenchLayoutState {
+  if (!containerWidthPx || containerWidthPx <= 0) return prev
+  const deltaPercent = (deltaPx / containerWidthPx) * 100
+  const nextPercent = clamp(
+    prev.tiledLeftWidthPercent + deltaPercent,
+    WORKBENCH_BOUNDS.tiledLeftWidthPercent.min,
+    WORKBENCH_BOUNDS.tiledLeftWidthPercent.max,
+  )
+  return { ...prev, tiledLeftWidthPercent: Math.round(nextPercent * 10) / 10 }
+}
+
+export function applyEditorHeightResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+): WorkbenchLayoutState {
+  const nextHeight = clamp(
+    prev.editorHeight + deltaPx,
+    WORKBENCH_BOUNDS.editorHeight.min,
+    WORKBENCH_BOUNDS.editorHeight.max,
+  )
+  return { ...prev, editorHeight: Math.round(nextHeight) }
+}
+
+export function applyConsoleHeightResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+): WorkbenchLayoutState {
+  const nextHeight = clamp(
+    prev.consoleHeight - deltaPx,
+    WORKBENCH_BOUNDS.consoleHeight.min,
+    WORKBENCH_BOUNDS.consoleHeight.max,
+  )
+  return { ...prev, consoleHeight: Math.round(nextHeight), consoleCollapsed: false }
+}
+
+export function applyConsoleBottomResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+): WorkbenchLayoutState {
+  const nextHeight = clamp(
+    prev.consoleHeight + deltaPx,
+    WORKBENCH_BOUNDS.consoleHeight.min,
+    WORKBENCH_BOUNDS.consoleHeight.max,
+  )
+  return { ...prev, consoleHeight: Math.round(nextHeight), consoleCollapsed: false }
+}
+
+export function applyConsoleWidthResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+  containerWidthPx: number,
+): WorkbenchLayoutState {
+  if (!containerWidthPx || containerWidthPx <= 0) return prev
+  const deltaPercent = (deltaPx / containerWidthPx) * 100
+  const nextPercent = clamp(
+    prev.consoleWidthPercent - deltaPercent,
+    WORKBENCH_BOUNDS.consoleWidthPercent.min,
+    WORKBENCH_BOUNDS.consoleWidthPercent.max,
+  )
+  return { ...prev, consoleWidthPercent: Math.round(nextPercent * 10) / 10, consoleCollapsed: false }
+}
+
+export function applyProblemHeightResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+  fallbackCurrentPx: number,
+): WorkbenchLayoutState {
+  const base = prev.problemHeight ?? fallbackCurrentPx
+  const nextHeight = clamp(
+    base + deltaPx,
+    WORKBENCH_BOUNDS.problemHeight.min,
+    WORKBENCH_BOUNDS.problemHeight.max,
+  )
+  return { ...prev, problemHeight: Math.round(nextHeight) }
+}
+
+export function applyLexiconWidthResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+  dockSide: 'left' | 'right' = 'right',
+): WorkbenchLayoutState {
+  const change = dockSide === 'right' ? -deltaPx : deltaPx
+  const nextWidth = clamp(
+    prev.lexiconWidth + change,
+    WORKBENCH_BOUNDS.lexiconWidth.min,
+    WORKBENCH_BOUNDS.lexiconWidth.max,
+  )
+  return { ...prev, lexiconWidth: Math.round(nextWidth) }
+}
+
+export function applyLexiconHeightResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+  fallbackCurrentPx: number,
+): WorkbenchLayoutState {
+  const base = prev.lexiconHeight ?? fallbackCurrentPx
+  const nextHeight = clamp(
+    base + deltaPx,
+    WORKBENCH_BOUNDS.lexiconHeight.min,
+    WORKBENCH_BOUNDS.lexiconHeight.max,
+  )
+  return { ...prev, lexiconHeight: Math.round(nextHeight) }
+}
+
+export function applyPopoutProblemWidthResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+): WorkbenchLayoutState {
+  const nextWidth = clamp(
+    prev.popoutProblemWidth + deltaPx,
+    WORKBENCH_BOUNDS.popoutProblemWidth.min,
+    WORKBENCH_BOUNDS.popoutProblemWidth.max,
+  )
+  return { ...prev, popoutProblemWidth: Math.round(nextWidth) }
+}
+
+export function applyClassicCardWidthResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+  fallbackCurrentPx: number,
+): WorkbenchLayoutState {
+  const base = prev.classicCardWidth ?? fallbackCurrentPx
+  const nextWidth = clamp(
+    base + deltaPx,
+    WORKBENCH_BOUNDS.classicCardWidth.min,
+    WORKBENCH_BOUNDS.classicCardWidth.max,
+  )
+  return { ...prev, classicCardWidth: Math.round(nextWidth) }
 }
 
 export function useWorkbenchLayout() {
@@ -87,49 +319,50 @@ export function useWorkbenchLayout() {
   }, [layout])
 
   const handleMainResize = useCallback((deltaPx: number, containerWidthPx: number) => {
-    if (!containerWidthPx || containerWidthPx <= 0) return
-    const deltaPercent = (deltaPx / containerWidthPx) * 100
-
-    setLayout((prev) => {
-      // If columns are swapped: left is workbench, right is problem
-      const change = prev.columnsSwapped ? -deltaPercent : deltaPercent
-      const nextPercent = clamp(prev.leftWidthPercent + change, 18, 80)
-      return { ...prev, leftWidthPercent: Math.round(nextPercent * 10) / 10, leftCollapsed: false }
-    })
+    setLayout((prev) => applyMainResize(prev, deltaPx, containerWidthPx))
   }, [])
 
   const handleTiledResize = useCallback((deltaPx: number, containerWidthPx: number) => {
-    if (!containerWidthPx || containerWidthPx <= 0) return
-    const deltaPercent = (deltaPx / containerWidthPx) * 100
-
-    setLayout((prev) => {
-      const nextPercent = clamp(prev.tiledLeftWidthPercent + deltaPercent, 20, 80)
-      return { ...prev, tiledLeftWidthPercent: Math.round(nextPercent * 10) / 10 }
-    })
+    setLayout((prev) => applyTiledResize(prev, deltaPx, containerWidthPx))
   }, [])
 
   const handleEditorHeightResize = useCallback((deltaPx: number) => {
-    setLayout((prev) => {
-      const nextHeight = clamp(prev.editorHeight + deltaPx, 240, 950)
-      return { ...prev, editorHeight: Math.round(nextHeight), consoleCollapsed: false }
-    })
+    setLayout((prev) => applyEditorHeightResize(prev, deltaPx))
   }, [])
 
   const handleConsoleHeightResize = useCallback((deltaPx: number) => {
-    setLayout((prev) => {
-      const nextHeight = clamp(prev.consoleHeight - deltaPx, 130, 460)
-      return { ...prev, consoleHeight: Math.round(nextHeight), consoleCollapsed: false }
-    })
+    setLayout((prev) => applyConsoleHeightResize(prev, deltaPx))
+  }, [])
+
+  const handleConsoleBottomResize = useCallback((deltaPx: number) => {
+    setLayout((prev) => applyConsoleBottomResize(prev, deltaPx))
   }, [])
 
   const handleConsoleWidthResize = useCallback((deltaPx: number, containerWidthPx: number) => {
-    if (!containerWidthPx || containerWidthPx <= 0) return
-    const deltaPercent = (deltaPx / containerWidthPx) * 100
+    setLayout((prev) => applyConsoleWidthResize(prev, deltaPx, containerWidthPx))
+  }, [])
 
-    setLayout((prev) => {
-      const nextPercent = clamp(prev.consoleWidthPercent - deltaPercent, 20, 70)
-      return { ...prev, consoleWidthPercent: Math.round(nextPercent * 10) / 10, consoleCollapsed: false }
-    })
+  const handleProblemHeightResize = useCallback((deltaPx: number, fallbackCurrentPx: number) => {
+    setLayout((prev) => applyProblemHeightResize(prev, deltaPx, fallbackCurrentPx))
+  }, [])
+
+  const handleLexiconWidthResize = useCallback(
+    (deltaPx: number, dockSide: 'left' | 'right' = 'right') => {
+      setLayout((prev) => applyLexiconWidthResize(prev, deltaPx, dockSide))
+    },
+    [],
+  )
+
+  const handleLexiconHeightResize = useCallback((deltaPx: number, fallbackCurrentPx: number) => {
+    setLayout((prev) => applyLexiconHeightResize(prev, deltaPx, fallbackCurrentPx))
+  }, [])
+
+  const handlePopoutProblemWidthResize = useCallback((deltaPx: number) => {
+    setLayout((prev) => applyPopoutProblemWidthResize(prev, deltaPx))
+  }, [])
+
+  const handleClassicCardWidthResize = useCallback((deltaPx: number, fallbackCurrentPx: number) => {
+    setLayout((prev) => applyClassicCardWidthResize(prev, deltaPx, fallbackCurrentPx))
   }, [])
 
   const toggleColumnsSwapped = useCallback(() => {
@@ -170,7 +403,7 @@ export function useWorkbenchLayout() {
   }, [])
 
   const resetEditorHeight = useCallback(() => {
-    setLayout((prev) => ({ ...prev, editorHeight: DEFAULT_WORKBENCH_LAYOUT.editorHeight, consoleCollapsed: false }))
+    setLayout((prev) => ({ ...prev, editorHeight: DEFAULT_WORKBENCH_LAYOUT.editorHeight }))
   }, [])
 
   const resetConsoleHeight = useCallback(() => {
@@ -181,13 +414,39 @@ export function useWorkbenchLayout() {
     setLayout((prev) => ({ ...prev, consoleWidthPercent: DEFAULT_WORKBENCH_LAYOUT.consoleWidthPercent, consoleCollapsed: false }))
   }, [])
 
+  const resetProblemHeight = useCallback(() => {
+    setLayout((prev) => ({ ...prev, problemHeight: DEFAULT_WORKBENCH_LAYOUT.problemHeight }))
+  }, [])
+
+  const resetLexiconWidth = useCallback(() => {
+    setLayout((prev) => ({ ...prev, lexiconWidth: DEFAULT_WORKBENCH_LAYOUT.lexiconWidth }))
+  }, [])
+
+  const resetLexiconHeight = useCallback(() => {
+    setLayout((prev) => ({ ...prev, lexiconHeight: DEFAULT_WORKBENCH_LAYOUT.lexiconHeight }))
+  }, [])
+
+  const resetPopoutProblemWidth = useCallback(() => {
+    setLayout((prev) => ({ ...prev, popoutProblemWidth: DEFAULT_WORKBENCH_LAYOUT.popoutProblemWidth }))
+  }, [])
+
+  const resetClassicCardWidth = useCallback(() => {
+    setLayout((prev) => ({ ...prev, classicCardWidth: DEFAULT_WORKBENCH_LAYOUT.classicCardWidth }))
+  }, [])
+
   return {
     ...layout,
     handleMainResize,
     handleTiledResize,
     handleEditorHeightResize,
     handleConsoleHeightResize,
+    handleConsoleBottomResize,
     handleConsoleWidthResize,
+    handleProblemHeightResize,
+    handleLexiconWidthResize,
+    handleLexiconHeightResize,
+    handlePopoutProblemWidthResize,
+    handleClassicCardWidthResize,
     toggleColumnsSwapped,
     toggleStacked,
     toggleLeftCollapsed,
@@ -199,6 +458,11 @@ export function useWorkbenchLayout() {
     resetEditorHeight,
     resetConsoleHeight,
     resetConsoleWidth,
+    resetProblemHeight,
+    resetLexiconWidth,
+    resetLexiconHeight,
+    resetPopoutProblemWidth,
+    resetClassicCardWidth,
   }
 }
 

@@ -44,6 +44,8 @@ export interface MarginLexiconPanelProps {
   onCollapseChange?: (collapsed: boolean) => void
   codeLanguage?: string
   embedded?: boolean
+  heightPx?: number | null
+  forceExpandSignal?: number
 }
 
 export function MarginLexiconPanel({
@@ -60,6 +62,8 @@ export function MarginLexiconPanel({
   onCollapseChange,
   codeLanguage = 'typescript',
   embedded = false,
+  heightPx = null,
+  forceExpandSignal = 0,
 }: MarginLexiconPanelProps) {
   const { registerMarginListener, registerPopulateListener, populateCardGlosses, syncCardGlosses } =
     useLexicon()
@@ -102,6 +106,15 @@ export function MarginLexiconPanel({
   useEffect(() => {
     onCollapseChange?.(collapsed)
   }, [collapsed, onCollapseChange])
+
+  useEffect(() => {
+    if (forceExpandSignal > 0) {
+      setCollapsed(false)
+      try {
+        storage.set('memorization.marginLexiconCollapsed', 'false')
+      } catch {}
+    }
+  }, [forceExpandSignal])
 
   // Synchronize when active card changes or initialGlosses populate
   const prevCardIdRef = useRef<string | null | undefined>(cardId)
@@ -446,12 +459,17 @@ export function MarginLexiconPanel({
     )
   }
 
+  const hasFixedHeight = embedded || typeof heightPx === 'number'
+
   return (
     <div
+      style={!embedded && typeof heightPx === 'number' ? { height: `${heightPx}px` } : undefined}
       className={
         embedded
           ? '@container w-full h-full flex flex-col min-h-0 rounded-none border-0 bg-[#111318] text-slate-100 font-sans overflow-hidden'
-          : '@container w-full rounded-2xl border border-sky-500/25 bg-[#0b101b]/95 shadow-xl backdrop-blur-md text-slate-100 font-sans overflow-hidden transition-all duration-200'
+          : `@container w-full rounded-2xl border border-sky-500/25 bg-[#0b101b]/95 shadow-xl backdrop-blur-md text-slate-100 font-sans overflow-hidden transition-colors duration-200 ${
+              typeof heightPx === 'number' ? 'flex flex-col min-h-0' : ''
+            }`
       }
     >
       {/* Header Bar */}
@@ -498,7 +516,7 @@ export function MarginLexiconPanel({
       </div>
 
       {!collapsed && (
-        <div className={embedded ? 'p-3 flex flex-col flex-1 min-h-0 gap-2.5' : 'p-3 space-y-3'}>
+        <div className={hasFixedHeight ? 'p-3 flex flex-col flex-1 min-h-0 gap-2.5' : 'p-3 space-y-3'}>
           {/* Quick Search Bar */}
           <form
             onSubmit={(e) => {
@@ -589,7 +607,7 @@ export function MarginLexiconPanel({
           {activeTab === 'card_glosses' && (
             <div
               className={
-                embedded
+                hasFixedHeight
                   ? 'space-y-2.5 flex-1 min-h-0 overflow-y-auto scroll-stable pr-1'
                   : 'space-y-2.5 max-h-[600px] overflow-y-auto scroll-stable pr-1'
               }
@@ -704,7 +722,7 @@ export function MarginLexiconPanel({
           {activeTab === 'lookup' && (
             <div
               className={
-                embedded
+                hasFixedHeight
                   ? 'space-y-3 flex-1 min-h-0 overflow-y-auto scroll-stable pr-1'
                   : 'space-y-3 max-h-[520px] overflow-y-auto scroll-stable pr-1'
               }
@@ -872,7 +890,7 @@ export function MarginLexiconPanel({
           {activeTab === 'recent' && (
             <div
               className={
-                embedded
+                hasFixedHeight
                   ? 'space-y-2 flex-1 min-h-0 overflow-y-auto scroll-stable pr-1'
                   : 'space-y-2 max-h-[520px] overflow-y-auto scroll-stable pr-1'
               }

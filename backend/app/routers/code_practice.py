@@ -55,9 +55,7 @@ from app.services.code_ai_service import (
     rank_extracts_for_query,
 )
 from app.services.code_runner_service import run_code as execute_code
-from app.services.fundamentals_catalog import FUNDAMENTALS_CATALOG
 from app.services.note_service import sync_cards
-from app.services.problems_catalog import PROBLEMS_CATALOG
 from app.services.question_format_service import (
     format_question_with_code_blocks,
     split_solution_and_reference_tests,
@@ -210,6 +208,10 @@ async def _seed_catalog(db: AsyncSession) -> None:
             ).first()
             if has_history is None:
                 await db.delete(extra)
+
+    # Lazy-import heavyweight static catalogs so cold startups & non-studio routes skip paging them in.
+    from app.services.fundamentals_catalog import FUNDAMENTALS_CATALOG
+    from app.services.problems_catalog import PROBLEMS_CATALOG
 
     all_catalog_items = list(FUNDAMENTALS_CATALOG) + list(PROBLEMS_CATALOG)
     for item in all_catalog_items:

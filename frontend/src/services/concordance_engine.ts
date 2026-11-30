@@ -81,8 +81,11 @@ interface CompiledEntry {
   specificity: number
 }
 
+const MAX_RESOLUTION_CACHE_SIZE = 2000
+
 let COMPILED: CompiledEntry[] = []
 const RESOLUTION_CACHE = new Map<string, ConcordanceEntry | null>()
+const ENTRY_BY_ID = new Map<string, ConcordanceEntry>()
 
 const WORD_CHAR = /[A-Za-z0-9_]/
 
@@ -211,6 +214,11 @@ export async function loadConcordanceLexicon(): Promise<ConcordanceEntry[]> {
       GUTTAG_CONCORDANCE_LEXICON.length = 0
       GUTTAG_CONCORDANCE_LEXICON.push(...hydrated)
 
+      ENTRY_BY_ID.clear()
+      for (const entry of GUTTAG_CONCORDANCE_LEXICON) {
+        ENTRY_BY_ID.set(entry.id, entry)
+      }
+
       COMPILED = GUTTAG_CONCORDANCE_LEXICON.map((entry) => {
         const alts = extractAlternatives(entry.patterns)
         const specificity = alts.reduce(
@@ -265,13 +273,17 @@ export function resolveConcordanceEntry(matchedText: string): ConcordanceEntry |
     }
   }
 
+  if (RESOLUTION_CACHE.size >= MAX_RESOLUTION_CACHE_SIZE) {
+    const oldest = RESOLUTION_CACHE.keys().next().value
+    if (oldest !== undefined) RESOLUTION_CACHE.delete(oldest)
+  }
   RESOLUTION_CACHE.set(key, found)
   return found
 }
 
 /** Look up an entry by its concordance id (e.g. "G-217"). */
 export function getConcordanceEntryById(id: string): ConcordanceEntry | null {
-  return GUTTAG_CONCORDANCE_LEXICON.find((e) => e.id === id) ?? null
+  return ENTRY_BY_ID.get(id) ?? null
 }
 
 /**

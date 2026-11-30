@@ -2,6 +2,7 @@ import { API_BASE } from '../../api/client'
 import type { SubmitAnswerResponse } from '../../api/types'
 import { DiscreteModelSelector } from './ModelControls'
 import { GRADE_STYLE } from './helpers'
+import type { GradeTarget } from './gradeScope'
 
 /** §4.1 step 5: show the score *and* the reasoning, so the model is auditable.
  *
@@ -17,29 +18,55 @@ export function GradeReasoning({
   activeModel,
   grading = false,
   hasAnswer = false,
+  gradeTarget = 'both',
+  canGradeSolution = true,
+  canGradeTests = false,
   onSelectModel,
   onGradeWithModel,
+  onGradeScope,
+  onOpenGradePicker,
 }: {
   result: SubmitAnswerResponse
   installedModels?: string[]
   activeModel?: string
   grading?: boolean
   hasAnswer?: boolean
+  gradeTarget?: GradeTarget
+  canGradeSolution?: boolean
+  canGradeTests?: boolean
   onSelectModel?: (m: string) => void
   onGradeWithModel?: (m: string) => void
+  onGradeScope?: (target: GradeTarget) => void
+  onOpenGradePicker?: () => void
 }) {
   const pct = Math.round(result.confidence * 100)
+  const solutionGraded = result.solution_score !== undefined && result.solution_score !== null
+  const testsGraded = result.tests_score !== undefined && result.tests_score !== null
+  const bothGraded = solutionGraded && testsGraded
   const hasSeparateAxes =
-    result.solution_score !== undefined && result.solution_score !== null ||
-    result.tests_score !== undefined && result.tests_score !== null ||
-    Boolean(result.tests_skipped_reason)
+    solutionGraded || testsGraded || Boolean(result.tests_skipped_reason)
 
   const testsSkippedLabel =
     result.tests_skipped_reason === 'unchanged_starter'
-      ? 'Not graded (unchanged starter tests)'
+      ? 'Skipped (starter tests unchanged — no penalty)'
       : result.tests_skipped_reason === 'not_submitted'
-      ? 'Not graded (no tests submitted)'
+      ? 'Skipped (no tests written — no penalty)'
+      : solutionGraded && gradeTarget === 'solution'
+      ? 'Skipped (Solution only selected)'
       : 'Not graded'
+
+  const solutionSkippedLabel =
+    testsGraded && gradeTarget === 'tests'
+      ? 'Skipped (Tests only selected)'
+      : 'Not applicable / not graded'
+
+  const scorePrefix = bothGraded
+    ? 'Combined '
+    : solutionGraded && !testsGraded
+    ? 'Solution '
+    : testsGraded && !solutionGraded
+    ? 'Tests '
+    : ''
 
   return (
     <div className="rounded-lg border border-ink-line bg-ink p-4">
@@ -47,12 +74,24 @@ export function GradeReasoning({
         <div className="flex flex-wrap items-center gap-2">
           {result.score !== null && (
             <span className={`chip text-base font-semibold ${GRADE_STYLE[result.suggested_grade]}`}>
-              {hasSeparateAxes ? `Combined ${Math.round(result.score)}%` : `${Math.round(result.score)}%`}
+              {scorePrefix}
+              {Math.round(result.score)}%
             </span>
           )}
           <span className={`chip capitalize ${GRADE_STYLE[result.suggested_grade]}`}>
             {hasSeparateAxes ? `FSRS: ${result.suggested_grade}` : result.suggested_grade}
           </span>
+          {hasSeparateAxes && (
+            <span className="chip border-slate-700 bg-slate-900/70 text-slate-300">
+              {bothGraded
+                ? `50/50 avg (${Math.round(result.solution_score!)}% + ${Math.round(result.tests_score!)}%)`
+                : solutionGraded
+                ? 'Scope: Solution only'
+                : testsGraded
+                ? 'Scope: Tests only'
+                : 'Scope: Partial'}
+            </span>
+          )}
           <span className="chip">model confidence {pct}%</span>
           {result.model_used && <span className="chip">{result.model_used}</span>}
           {result.cached && <span className="chip">cached</span>}
@@ -61,38 +100,53 @@ export function GradeReasoning({
           )}
         </div>
 
-        {onSelectModel && onGradeWithModel && (
-          <div className="flex items-center gap-1.5">
-            <span className="text-[0.6875rem] text-slate-400">Retry with:</span>
-            <DiscreteModelSelector
-              activeModel={activeModel || result.model_used || 'qwen2.5-coder:3b'}
-              installedModels={installedModels}
-              grading={grading}
-              hasAnswer={hasAnswer}
-              isRevealed={true}
-              align="end"
-              onSelectModel={onSelectModel}
-              onGradeWithModel={onGradeWithModel}
-            />
+        {(onSelectModel && onGradeWithModel) || (hasSeparateAxes && onOpenGradePicker) ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {hasSeparateAxes && onOpenGradePicker && (
+              <button
+                type="button"
+                disabled={grading}
+                onClick={onOpenGradePicker}
+                className="rounded border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[0.6875rem] font-medium text-sky-200 hover:bg-sky-500/20 transition cursor-pointer disabled:opacity-40"
+                title="Choose whether to re-grade Solution only, Tests only, or Both"
+              >
+                Grade Scope…
+              </button>
+            )}
+            {onSelectModel && onGradeWithModel && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[0.6875rem] text-slate-400">Retry with:</span>
+                <DiscreteModelSelector
+                  activeModel={activeModel || result.model_used || 'qwen2.5-coder:3b'}
+                  installedModels={installedModels}
+                  grading={grading}
+                  hasAnswer={hasAnswer}
+                  isRevealed={true}
+                  align="end"
+                  onSelectModel={onSelectModel}
+                  onGradeWithModel={onGradeWithModel}
+                />
+              </div>
+            )}
           </div>
-        )}
+        ) : null}
       </div>
 
       {hasSeparateAxes && (
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div className="rounded-lg border border-sky-500/25 bg-[#0f1623] p-3 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
+          <div className="rounded-lg border border-sky-500/25 bg-[#0f1623] p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-sky-300">
-                Your Answer (Code)
+                Your Answer (Solution Code)
               </span>
-              {result.solution_score !== undefined && result.solution_score !== null ? (
+              {solutionGraded ? (
                 <div className="flex items-center gap-1.5">
                   <span
                     className={`chip text-xs font-bold ${
                       GRADE_STYLE[result.solution_grade || result.suggested_grade]
                     }`}
                   >
-                    {Math.round(result.solution_score)}%
+                    {Math.round(result.solution_score!)}%
                   </span>
                   {result.solution_grade && (
                     <span className={`chip text-[0.6875rem] capitalize ${GRADE_STYLE[result.solution_grade]}`}>
@@ -101,27 +155,69 @@ export function GradeReasoning({
                   )}
                 </div>
               ) : (
-                <span className="text-[0.6875rem] text-slate-400 italic">Not applicable / not graded</span>
+                <span className="text-[0.6875rem] text-slate-400 italic">{solutionSkippedLabel}</span>
               )}
             </div>
             {result.solution_reasoning && (
               <p className="text-xs text-slate-300 leading-relaxed">{result.solution_reasoning}</p>
             )}
+            {Boolean(result.solution_matched_points?.length) && (
+              <ul className="space-y-0.5 text-[0.6875rem] text-emerald-200/90">
+                {result.solution_matched_points!.slice(0, 4).map((p, i) => (
+                  <li key={i} className="flex items-start gap-1">
+                    <span className="text-emerald-400 font-bold">+</span>
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {Boolean(result.solution_missed_points?.length) && (
+              <ul className="space-y-0.5 text-[0.6875rem] text-amber-200/90">
+                {result.solution_missed_points!.slice(0, 4).map((p, i) => (
+                  <li key={i} className="flex items-start gap-1">
+                    <span className="text-amber-400 font-bold">−</span>
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!solutionGraded && canGradeSolution && onGradeScope && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  disabled={grading}
+                  onClick={() => onGradeScope('solution')}
+                  className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-sky-200 hover:bg-sky-500/25 transition cursor-pointer disabled:opacity-40"
+                >
+                  Grade Solution
+                </button>
+                {testsGraded && (
+                  <button
+                    type="button"
+                    disabled={grading}
+                    onClick={() => onGradeScope('both')}
+                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-emerald-200 hover:bg-emerald-500/25 transition cursor-pointer disabled:opacity-40"
+                  >
+                    Grade Both (50/50)
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="rounded-lg border border-indigo-500/25 bg-[#121526] p-3 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
+          <div className="rounded-lg border border-indigo-500/25 bg-[#121526] p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-indigo-300">
                 Tests (Unit Suite)
               </span>
-              {result.tests_score !== undefined && result.tests_score !== null ? (
+              {testsGraded ? (
                 <div className="flex items-center gap-1.5">
                   <span
                     className={`chip text-xs font-bold ${
                       GRADE_STYLE[result.tests_grade || result.suggested_grade]
                     }`}
                   >
-                    {Math.round(result.tests_score)}%
+                    {Math.round(result.tests_score!)}%
                   </span>
                   {result.tests_grade && (
                     <span className={`chip text-[0.6875rem] capitalize ${GRADE_STYLE[result.tests_grade]}`}>
@@ -135,6 +231,48 @@ export function GradeReasoning({
             </div>
             {result.tests_reasoning && (
               <p className="text-xs text-slate-300 leading-relaxed">{result.tests_reasoning}</p>
+            )}
+            {Boolean(result.tests_matched_points?.length) && (
+              <ul className="space-y-0.5 text-[0.6875rem] text-emerald-200/90">
+                {result.tests_matched_points!.slice(0, 4).map((p, i) => (
+                  <li key={i} className="flex items-start gap-1">
+                    <span className="text-emerald-400 font-bold">+</span>
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {Boolean(result.tests_missed_points?.length) && (
+              <ul className="space-y-0.5 text-[0.6875rem] text-amber-200/90">
+                {result.tests_missed_points!.slice(0, 4).map((p, i) => (
+                  <li key={i} className="flex items-start gap-1">
+                    <span className="text-amber-400 font-bold">−</span>
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!testsGraded && canGradeTests && onGradeScope && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  disabled={grading}
+                  onClick={() => onGradeScope('tests')}
+                  className="rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-indigo-200 hover:bg-indigo-500/25 transition cursor-pointer disabled:opacity-40"
+                >
+                  Grade Tests
+                </button>
+                {solutionGraded && (
+                  <button
+                    type="button"
+                    disabled={grading}
+                    onClick={() => onGradeScope('both')}
+                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-emerald-200 hover:bg-emerald-500/25 transition cursor-pointer disabled:opacity-40"
+                  >
+                    Grade Both (50/50)
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

@@ -56,7 +56,7 @@ _STOPWORDS = {
 }
 
 
-@dataclass
+@dataclass(slots=True)
 class Candidate:
     note_a: uuid.UUID
     note_b: uuid.UUID
@@ -65,6 +65,16 @@ class Candidate:
     kind: str
     front_a: str
     front_b: str
+
+
+@dataclass(slots=True)
+class _NoteSig:
+    front_ok: bool
+    front_tokens: frozenset[str]
+    front_trigrams: frozenset[str]
+    back_ok: bool
+    back_tokens: frozenset[str]
+    back_trigrams: frozenset[str]
 
 
 # ── similarity primitives ───────────────────────────────────────────────────
@@ -102,6 +112,42 @@ MAX_TOKEN_WEIGHT = 0.65
 TOKEN_WEIGHT_SATURATES_AT = 3
 
 
+def _similarity_from_parts(
+    ok_a: bool,
+    tok_a: frozenset[str] | set[str],
+    tri_a: frozenset[str] | set[str],
+    ok_b: bool,
+    tok_b: frozenset[str] | set[str],
+    tri_b: frozenset[str] | set[str],
+) -> float:
+    if not ok_a or not ok_b or not tok_a or not tok_b:
+        return 0.0
+    n = min(len(tok_a), len(tok_b))
+    w_token = MAX_TOKEN_WEIGHT * min(1.0, n / TOKEN_WEIGHT_SATURATES_AT)
+    return w_token * jaccard(tok_a, tok_b) + (1 - w_token) * cosine(tri_a, tri_b)
+
+
+def _build_sig(front: str, back: str) -> _NoteSig:
+    norm_f = normalize(front)
+    front_ok = len(norm_f) >= MIN_TEXT_CHARS
+    front_tokens = frozenset(tokens(front)) if front_ok else frozenset()
+    front_trigrams = frozenset(trigrams(front)) if (front_ok and front_tokens) else frozenset()
+
+    norm_b = normalize(back)
+    back_ok = len(norm_b) >= MIN_TEXT_CHARS
+    back_tokens = frozenset(tokens(back)) if back_ok else frozenset()
+    back_trigrams = frozenset(trigrams(back)) if (back_ok and back_tokens) else frozenset()
+
+    return _NoteSig(
+        front_ok=front_ok,
+        front_tokens=front_tokens,
+        front_trigrams=front_trigrams,
+        back_ok=back_ok,
+        back_tokens=back_tokens,
+        back_trigrams=back_trigrams,
+    )
+
+
 def similarity(a: str, b: str) -> float:
     """Blend token overlap with character-trigram overlap.
 
@@ -121,9 +167,7 @@ def similarity(a: str, b: str) -> float:
         # "what is the of a" against "when is the of an" as near-identical,
         # but there is no content to base a confusability claim on.
         return 0.0
-    n = min(len(tokens_a), len(tokens_b))
-    w_token = MAX_TOKEN_WEIGHT * min(1.0, n / TOKEN_WEIGHT_SATURATES_AT)
-    return w_token * jaccard(tokens_a, tokens_b) + (1 - w_token) * cosine(trigrams(a), trigrams(b))
+    return _similarity_from_parts(True, tokens_a, trigrams(a), True, tokens_b, trigrams(b))
 
 
 def classify(front_sim: float, back_sim: float) -> str | None:
@@ -147,14 +191,18 @@ def find_candidates(items: list[tuple[uuid.UUID, str, str]]) -> list[Candidate]:
     Blocking keeps this near-linear on real collections: a pair is only scored
     if it shares a token that isn't collection-wide boilerplate.
     """
-    by_id = {note_id: (front, back) for note_id, front, back in items}
     total = len(items)
     if total < 2:
         return []
 
+    by_id: dict[uuid.UUID, tuple[str, str]] = {}
+    sigs: dict[uuid.UUID, _NoteSig] = {}
     index: dict[str, list[uuid.UUID]] = defaultdict(list)
     for note_id, front, back in items:
-        for token in tokens(front) | tokens(back):
+        by_id[note_id] = (front, back)
+        sig = _build_sig(front, back)
+        sigs[note_id] = sig
+        for token in sig.front_tokens | sig.back_tokens:
             index[token].append(note_id)
 
     cap = max(2, min(MAX_BLOCK_ABSOLUTE, int(total * MAX_BLOCK_SHARE)))
@@ -164,17 +212,33 @@ def find_candidates(items: list[tuple[uuid.UUID, str, str]]) -> list[Candidate]:
             continue
         for i, a in enumerate(note_ids):
             for b in note_ids[i + 1 :]:
-                pairs.add((a, b) if str(a) < str(b) else (b, a))
+                pairs.add((a, b) if a < b else (b, a))
 
     out: list[Candidate] = []
     for a, b in pairs:
-        front_a, back_a = by_id[a]
-        front_b, back_b = by_id[b]
-        front_sim = similarity(front_a, front_b)
-        back_sim = similarity(back_a, back_b)
+        sig_a = sigs[a]
+        sig_b = sigs[b]
+        front_sim = _similarity_from_parts(
+            sig_a.front_ok,
+            sig_a.front_tokens,
+            sig_a.front_trigrams,
+            sig_b.front_ok,
+            sig_b.front_tokens,
+            sig_b.front_trigrams,
+        )
+        back_sim = _similarity_from_parts(
+            sig_a.back_ok,
+            sig_a.back_tokens,
+            sig_a.back_trigrams,
+            sig_b.back_ok,
+            sig_b.back_tokens,
+            sig_b.back_trigrams,
+        )
         kind = classify(front_sim, back_sim)
         if kind is None:
             continue
+        front_a = by_id[a][0]
+        front_b = by_id[b][0]
         out.append(
             Candidate(
                 note_a=a,

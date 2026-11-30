@@ -116,6 +116,36 @@ html[data-oled='true'] {
   .scroll-stable {
     scrollbar-gutter: stable;
   }
+
+  /* Draggable panel edge & corner hit targets (expanded for coarse pointers) */
+  .resize-edge-hit-x {
+    inline-size: 12px;
+    block-size: 100%;
+  }
+  .resize-edge-hit-y {
+    block-size: 12px;
+    inline-size: 100%;
+  }
+  .resize-corner-hit {
+    inline-size: 18px;
+    block-size: 18px;
+  }
+  @media (pointer: coarse) {
+    .resize-edge-hit-x {
+      inline-size: 24px;
+    }
+    .resize-edge-hit-y {
+      block-size: 24px;
+    }
+    .resize-corner-hit {
+      inline-size: 24px;
+      block-size: 24px;
+    }
+  }
+  [role='separator'].resize-separator:focus-visible {
+    outline: 2px solid #38bdf8;
+    outline-offset: 1px;
+  }
 }
 
 /* ==========================================================================
@@ -174,7 +204,13 @@ html[data-oled='true'] {
     }
   }
 
+  dialog.native-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
   dialog.native-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
     background: color-mix(in oklch, var(--theme-bg-canvas, #090b10) 76%, transparent);
     backdrop-filter: blur(5px);
     opacity: 0;

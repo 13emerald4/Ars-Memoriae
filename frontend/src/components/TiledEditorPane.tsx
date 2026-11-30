@@ -340,13 +340,13 @@ export function TiledEditorPane({
             <button
               type="button"
               onClick={onGradeSolution}
-              disabled={grading || !answer.trim()}
+              disabled={grading || !(answer.trim() || testCode.trim())}
               className={`flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold transition cursor-pointer shrink-0 whitespace-nowrap ${
                 grading
                   ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse'
                   : 'bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/50 shadow-sm'
               }`}
-              title="Grade your solution with local Qwen 2.5 Coder 7B (Alt+G)"
+              title="Choose what to grade: Solution, Tests, or Both (Alt+G)"
             >
               <span>{grading ? 'Grading…' : 'Grade'}</span>
               <span className="text-[0.625rem] text-emerald-300/70 font-mono hidden xl:inline">(Alt+G)</span>
@@ -361,6 +361,23 @@ export function TiledEditorPane({
               title="Reset solution to original starter template"
             >
               Reset
+            </button>
+          )}
+
+          {currentTab === 'tests' && (onGradeTests || onGradeSolution) && (
+            <button
+              type="button"
+              onClick={onGradeTests || onGradeSolution}
+              disabled={grading || !(testCode.trim() || answer.trim())}
+              className={`flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold transition cursor-pointer shrink-0 whitespace-nowrap ${
+                grading
+                  ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 animate-pulse'
+                  : 'bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/50 shadow-sm'
+              }`}
+              title="Choose what to grade: Solution, Tests, or Both (Alt+G)"
+            >
+              <span>{grading ? 'Grading…' : 'Grade'}</span>
+              <span className="text-[0.625rem] text-indigo-300/70 font-mono hidden xl:inline">(Alt+G)</span>
             </button>
           )}
 

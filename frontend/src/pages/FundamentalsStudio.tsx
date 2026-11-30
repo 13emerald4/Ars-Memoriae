@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type {
   CodeProblemOut,
@@ -10,6 +10,9 @@ import type {
 import { CodeEditor } from '../components/CodeEditor'
 import { CodeSocraticTutor } from '../components/CodeSocraticTutor'
 import { CodeTestConsole } from '../components/CodeTestConsole'
+import { PanelEdgeHandle } from '../components/PanelEdgeHandles'
+import { ResizableSplitter } from '../components/ResizableSplitter'
+import { useSplitPaneLayout } from '../hooks/useSplitPaneLayout'
 import {
   ConcordanceReader,
   CONCORDANCE_ENABLED_STORAGE_KEY,
@@ -72,6 +75,14 @@ export default function FundamentalsStudio() {
 
   // Fullscreen reading mode
   const [isFullscreenReading, setIsFullscreenReading] = useState<boolean>(false)
+
+  const splitLayout = useSplitPaneLayout('memorization.fundamentalsLayout', {
+    leftWidthPercent: 50,
+    editorHeight: 340,
+    consoleHeight: 220,
+  })
+  const splitContainerRef = useRef<HTMLDivElement>(null)
+  const leftPaneRef = useRef<HTMLDivElement>(null)
 
   // Guttag lesson depth: Concise / Normal / Robust (persisted across sessions)
   const [readingMode, setReadingMode] = useState<ReadingMode>(loadReadingMode)
@@ -477,11 +488,30 @@ export default function FundamentalsStudio() {
 
       {/* Main Split-Pane Workbench */}
       {drillDetail && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+        <div
+          ref={splitContainerRef}
+          className="flex flex-col lg:flex-row items-stretch gap-4 lg:gap-0"
+        >
           {/* Left Column: 3-Step Guided Workflow */}
-          <div className="flex flex-col rounded-xl border border-ink-line bg-[#0d1117] overflow-hidden shadow-2xl">
+          <div
+            ref={leftPaneRef}
+            style={
+              {
+                ['--left-basis' as string]: `${splitLayout.leftWidthPercent}%`,
+                ...(splitLayout.leftHeight !== null
+                  ? { height: `${splitLayout.leftHeight}px` }
+                  : {}),
+              } as React.CSSProperties
+            }
+            className="relative w-full min-w-0 lg:basis-[var(--left-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[140px] self-start"
+          >
+          <div
+            className={`flex flex-col rounded-xl border border-ink-line bg-[#0d1117] overflow-hidden shadow-2xl ${
+              splitLayout.leftHeight !== null ? 'h-full' : ''
+            }`}
+          >
             {/* Step Navigation Tabs */}
-            <div className="flex items-center justify-between border-b border-ink-line/80 bg-[#161b22] px-3 py-2 text-xs">
+            <div className="flex items-center justify-between border-b border-ink-line/80 bg-[#161b22] px-3 py-2 text-xs shrink-0">
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => setActiveTab('textbook')}
@@ -570,7 +600,11 @@ export default function FundamentalsStudio() {
             )}
 
             {/* Tab Body Content Area */}
-            <div className="p-5 text-xs text-slate-300 leading-relaxed overflow-y-auto max-h-[580px] space-y-4">
+            <div
+              className={`p-5 text-xs text-slate-300 leading-relaxed overflow-y-auto space-y-4 flex-1 min-h-0 ${
+                splitLayout.leftHeight !== null ? '' : 'max-h-[580px]'
+              }`}
+            >
               {/* TAB 1: Guttag Textbook Lesson */}
               {activeTab === 'textbook' && (
                 <div className="space-y-4">
@@ -851,15 +885,59 @@ export default function FundamentalsStudio() {
                 />
               )}
             </div>
+            <PanelEdgeHandle
+              edge="bottom"
+              ariaLabel="Resize lesson panel height"
+              liveReadout={splitLayout.leftHeight !== null ? `${splitLayout.leftHeight}px` : 'Auto'}
+              onResize={(_, dy) => {
+                const curH = leftPaneRef.current?.getBoundingClientRect().height || 560
+                splitLayout.handleLeftHeightResize(dy, curH)
+              }}
+              onDoubleClick={splitLayout.resetLeftHeight}
+            />
+            <PanelEdgeHandle
+              edge="bottom-right"
+              className="hidden lg:flex"
+              ariaLabel="Resize lesson panel width and height"
+              liveReadout={`${Math.round(splitLayout.leftWidthPercent)}% × ${splitLayout.leftHeight ?? 'Auto'}`}
+              onResize={(dx, dy) => {
+                const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                const curH = leftPaneRef.current?.getBoundingClientRect().height || 560
+                splitLayout.handleHorizontalResize(dx, width)
+                splitLayout.handleLeftHeightResize(dy, curH)
+              }}
+              onDoubleClick={() => {
+                splitLayout.resetHorizontal()
+                splitLayout.resetLeftHeight()
+              }}
+            />
+          </div>
+          </div>
+
+          <div className="hidden lg:flex items-stretch mx-1">
+            <ResizableSplitter
+              direction="horizontal"
+              ariaLabel="Resize lesson and editor panels"
+              valueNow={Math.round(splitLayout.leftWidthPercent)}
+              valueMin={8}
+              valueMax={92}
+              liveReadout={`${Math.round(splitLayout.leftWidthPercent)}%`}
+              onResize={(delta) => {
+                const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                splitLayout.handleHorizontalResize(delta, width)
+              }}
+              onDoubleClick={splitLayout.resetHorizontal}
+              collapseTooltip="Drag to resize panels (Double-click to reset)"
+            />
           </div>
 
           {/* Right Column: Code Editor & Test Console */}
-          <div className="space-y-4">
+          <div className="flex flex-col min-w-0 lg:min-w-[140px] flex-1">
             <CodeEditor
               code={code}
               onChange={setCode}
               language="python"
-              height="280px"
+              height={`${splitLayout.editorHeight}px`}
               onRun={handleRun}
               onSubmit={handleSubmit}
               onReset={() => {
@@ -869,14 +947,38 @@ export default function FundamentalsStudio() {
               }}
             />
 
-            <CodeTestConsole
-              testCases={drillDetail.test_cases}
-              runResult={runResult}
-              running={running}
-              onRun={handleRun}
-              onSubmit={handleSubmit}
-              submitting={submitting}
-            />
+            <div className="my-1.5">
+              <ResizableSplitter
+                direction="vertical"
+                ariaLabel="Resize editor and test console height"
+                valueNow={splitLayout.editorHeight}
+                valueMin={140}
+                valueMax={1600}
+                liveReadout={`Editor ${splitLayout.editorHeight}px`}
+                onResize={splitLayout.handleEditorHeightResize}
+                onDoubleClick={splitLayout.resetEditorHeight}
+                collapseTooltip="Drag to resize editor height (Double-click to reset)"
+              />
+            </div>
+
+            <div className="relative w-full">
+              <CodeTestConsole
+                testCases={drillDetail.test_cases}
+                runResult={runResult}
+                running={running}
+                onRun={handleRun}
+                onSubmit={handleSubmit}
+                submitting={submitting}
+                heightPx={splitLayout.consoleHeight}
+              />
+              <PanelEdgeHandle
+                edge="bottom"
+                ariaLabel="Resize test console height"
+                liveReadout={`Console ${splitLayout.consoleHeight}px`}
+                onResize={(_, dy) => splitLayout.handleConsoleBottomResize(dy)}
+                onDoubleClick={splitLayout.resetConsoleHeight}
+              />
+            </div>
           </div>
         </div>
       )}

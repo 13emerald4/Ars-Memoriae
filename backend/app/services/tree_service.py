@@ -30,7 +30,7 @@ have to verify separately on SQLite and Postgres.
 from __future__ import annotations
 
 import uuid
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -92,9 +92,9 @@ def subtree(nodes: list[KnowledgeNode], root_id: uuid.UUID) -> list[KnowledgeNod
         return []
     out: list[KnowledgeNode] = []
     seen: set[uuid.UUID] = set()
-    queue = [root]
+    queue = deque([root])
     while queue:
-        node = queue.pop(0)
+        node = queue.popleft()
         if node.id in seen:
             continue
         seen.add(node.id)

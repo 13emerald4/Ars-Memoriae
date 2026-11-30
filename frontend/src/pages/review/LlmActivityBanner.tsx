@@ -12,6 +12,7 @@ import {
 export interface LiveGradingStatusStripProps {
   activeModel: string
   startedAt: number | null
+  gradeScopeLabel?: string | null
   onCancel: () => void
   onInspect: () => void
 }
@@ -19,6 +20,7 @@ export interface LiveGradingStatusStripProps {
 export function LiveGradingStatusStrip({
   activeModel,
   startedAt,
+  gradeScopeLabel,
   onCancel,
   onInspect,
 }: LiveGradingStatusStripProps) {
@@ -63,6 +65,11 @@ export function LiveGradingStatusStrip({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{stage.label}</span>
+              {gradeScopeLabel && (
+                <span className="rounded border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.2 text-[0.625rem] font-semibold text-sky-200">
+                  {gradeScopeLabel}
+                </span>
+              )}
               <span className="rounded border border-current/25 bg-black/25 px-1.5 py-0.2 font-mono text-[0.6875rem] tabular-nums">
                 {(elapsedMs / 1000).toFixed(1)}s
               </span>

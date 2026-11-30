@@ -46,6 +46,7 @@ import { HighlightColorPicker } from '../components/HighlightColorPicker'
 import { copyLearningSummaryToClipboard } from '../utils/learningSummaryExport'
 import TiledEditorPane, { type TilePaneTab } from '../components/TiledEditorPane'
 import { ResizableSplitter } from '../components/ResizableSplitter'
+import { PanelEdgeHandle } from '../components/PanelEdgeHandles'
 import { useWorkbenchLayout } from '../hooks/useWorkbenchLayout'
 import { useBlitzSprint } from '../hooks/useBlitzSprint'
 import DeckCardsViewer from '../components/DeckCardsViewer'
@@ -61,6 +62,8 @@ import { LiveGradingStatusStrip, LlmErrorDiagnosticBanner } from './review/LlmAc
 import { LlmDiagnosticsModal } from '../components/LlmDiagnosticsModal'
 import { useLlmTraces } from '../utils/llmDiagnostics'
 import { GradeReasoning, OverlookedAnalysisCard } from './review/Feedback'
+import { GradeScopeModal } from './review/GradeScopeModal'
+import { analyzeCodeGradingContext, describeGradeTarget, type GradeTarget } from './review/gradeScope'
 import { SessionHeader } from './review/SessionHeader'
 import { useReviewDeckViewer } from './review/useReviewDeckViewer'
 import {
@@ -341,10 +344,23 @@ export default function Review() {
   const workbenchContainerRef = useRef<HTMLDivElement>(null)
   const tiledContainerRef = useRef<HTMLDivElement>(null)
   const workbenchRowRef = useRef<HTMLDivElement>(null)
+  const problemPanelRef = useRef<HTMLDivElement>(null)
+  const lexiconPanelRef = useRef<HTMLElement>(null)
+  const classicCardRef = useRef<HTMLDivElement>(null)
+  const lessonGateLexiconRef = useRef<HTMLElement>(null)
+  const lessonGateCardRef = useRef<HTMLDivElement>(null)
+  const [lexiconExpandSignal, setLexiconExpandSignal] = useState(0)
 
   const isCurrentCodeCard = useMemo(() => {
     return Boolean(item && item.kind === 'card' && checkIsCodeCard(item))
   }, [item])
+
+  const [lastGradeTarget, setLastGradeTarget] = useState<GradeTarget>('both')
+  const [gradePromptState, setGradePromptState] = useState<{
+    preferredTab?: 'solution' | 'tests'
+    targetModel?: string
+    inPopout?: boolean
+  } | null>(null)
 
   // Separate Window IDE Popout State & Window Management
   const [isIdePoppedOut, setIsIdePoppedOut] = useState(false)
@@ -911,6 +927,8 @@ export default function Review() {
     }
     setActiveEditorTab('solution')
     setResult(null)
+    setLastGradeTarget('both')
+    setGradePromptState(null)
     setVramDismissed(false)
     setRevealed(false)
     setSkipReviewRecording(false)
@@ -1032,6 +1050,8 @@ export default function Review() {
       setRevealed(false)
       setSkipReviewRecording(false)
       setResult(null)
+      setLastGradeTarget('both')
+      setGradePromptState(null)
       markStudiedFromViewer(selectedCard)
 
       if (persistActive) {
@@ -1291,6 +1311,8 @@ export default function Review() {
     setRevealed(false)
     setSkipReviewRecording(false)
     setResult(null)
+    setLastGradeTarget('both')
+    setGradePromptState(null)
     setDraftRestoredNotice(`Resumed draft saved at ${new Date(draft.savedAt).toLocaleTimeString()}`)
     setLastOutcome(`Resumed saved card: ${draft.title}`)
     if (persistActive) {
@@ -1478,19 +1500,64 @@ export default function Review() {
   const handleGradeWithModel = useCallback(
     async (modelName: string) => {
       setActiveModel(modelName)
-      await grade(modelName)
+      if (isCurrentCodeCard && !revealed && (answer.trim() || testCode.trim())) {
+        setGradePromptState({ targetModel: modelName })
+        return
+      }
+      await grade(modelName, false, isCurrentCodeCard ? lastGradeTarget : 'both')
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [item, answer, testCode, activeModel, user],
+    [item, answer, testCode, activeModel, user, isCurrentCodeCard, revealed, lastGradeTarget],
+  )
+
+  const codeGradingContext = useMemo(
+    () =>
+      analyzeCodeGradingContext({
+        isCodeCard: isCurrentCodeCard,
+        answer,
+        starterCode: item?.starter_code,
+        testCode,
+        starterTests: buildStarterTestCode(item),
+        referenceTests: buildCompletedTestCode(item),
+        cardBack: item?.back,
+        preferredTab: gradePromptState?.preferredTab,
+      }),
+    [isCurrentCodeCard, answer, testCode, item, gradePromptState?.preferredTab],
+  )
+
+  const requestCodeGrade = useCallback(
+    (opts?: { preferredTab?: 'solution' | 'tests'; targetModel?: string; inPopout?: boolean }) => {
+      if (!item || item.kind !== 'card') return
+      if (!llmEnabled) {
+        reveal()
+        return
+      }
+      if (!isCurrentCodeCard) {
+        void grade(opts?.targetModel)
+        return
+      }
+      if (!(answer.trim() || testCode.trim())) {
+        reveal()
+        return
+      }
+      setGradePromptState({
+        preferredTab: opts?.preferredTab,
+        targetModel: opts?.targetModel,
+        inPopout: opts?.inPopout,
+      })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [item, llmEnabled, isCurrentCodeCard, answer, testCode],
   )
 
   async function grade(
     targetModel?: string,
     allowSmaller: boolean = false,
-    gradeTarget: 'both' | 'solution' | 'tests' = 'both',
+    gradeTarget: GradeTarget = 'both',
   ) {
     if (!item || item.kind !== 'card') return
 
+    setLastGradeTarget(gradeTarget)
     // Abort previous in-flight grading if still running
     if (gradingAbortRef.current) {
       gradingAbortRef.current.abort()
@@ -1872,23 +1939,24 @@ export default function Review() {
   ])
 
   const handleSkipGrading = useCallback(() => {
+    const hasSubmittable = Boolean(answer.trim() || (isCurrentCodeCard && testCode.trim()))
     if (!skipReviewRecording) {
       setSkipReviewRecording(true)
-      if (answer.trim()) {
-        void grade()
+      if (hasSubmittable) {
+        requestCodeGrade()
       } else {
         inputRef.current?.focus()
       }
     } else {
       if (revealed) {
         void advanceWithoutReview()
-      } else if (answer.trim()) {
-        void grade()
+      } else if (hasSubmittable) {
+        requestCodeGrade()
       } else {
         void advanceWithoutReview()
       }
     }
-  }, [skipReviewRecording, answer, revealed, grade, advanceWithoutReview])
+  }, [skipReviewRecording, answer, testCode, isCurrentCodeCard, revealed, requestCodeGrade, advanceWithoutReview])
 
   const handleRetryWithoutRecording = useCallback(() => {
     if (!item || item.kind !== 'card') return
@@ -1898,6 +1966,8 @@ export default function Review() {
     setAnswer(item.starter_code || '')
     setRevealed(false)
     setResult(null)
+    setLastGradeTarget('both')
+    setGradePromptState(null)
     setSkipReviewRecording(false)
     shownAt.current = Date.now()
     setLastOutcome('Card reset for immediate retry (unrecorded attempt).')
@@ -1921,6 +1991,8 @@ export default function Review() {
     setRevealed(false)
     setSkipReviewRecording(false)
     setResult(null)
+    setLastGradeTarget('both')
+    setGradePromptState(null)
     setLastOutcome(`Retrying previous card: ${previousCard.title || 'Previous card'}`)
   }, [previousCard, initCardState])
 
@@ -2015,6 +2087,7 @@ export default function Review() {
 
     function onKey(e: KeyboardEvent) {
       if (!item || item.kind !== 'card') return
+      if (gradePromptState !== null) return
       // The break overlay hides the card entirely; without this, Ctrl+Enter
       // during a break would reveal or grade a card that isn't on screen.
       if (breakUntil) return
@@ -2109,7 +2182,15 @@ export default function Review() {
       }
       if (altKey('KeyG')) {
         e.preventDefault()
-        void (answer.trim() || (isCurrentCodeCard && testCode.trim()) ? grade() : reveal())
+        requestCodeGrade({
+          preferredTab: tiledTabs
+            ? tileRightTab === 'tests' && tileLeftTab !== 'solution'
+              ? 'tests'
+              : 'solution'
+            : activeEditorTab === 'tests'
+              ? 'tests'
+              : 'solution',
+        })
       }
       if (altKey('KeyP')) {
         e.preventDefault()
@@ -2121,7 +2202,7 @@ export default function Review() {
       }
       if (!revealed && (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) && !isEditorTyping) {
         e.preventDefault()
-        void (llmEnabled && (answer.trim() || (isCurrentCodeCard && testCode.trim())) ? grade() : reveal())
+        requestCodeGrade()
       }
       // Blitz fast-action: In Blitz Mode without active typing, Spacebar reveals
       if (!revealed && blitzActive && e.key === ' ' && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -2591,8 +2672,16 @@ export default function Review() {
             onOpenDeckViewer={openDeckViewer}
             fromViewer={openedFromDeckViewer}
           />
-          <div className="flex flex-col xl:flex-row items-start justify-center gap-6 max-w-[1750px] mx-auto px-2 sm:px-4">
-            <div className="flex-1 w-full max-w-4xl min-w-0 xl:min-w-[500px]">
+          <div className="flex flex-col xl:flex-row items-start justify-center gap-4 max-w-[1950px] mx-auto px-2 sm:px-4">
+            <div
+              ref={lessonGateCardRef}
+              style={
+                workbenchLayout.classicCardWidth !== null
+                  ? { maxWidth: `${workbenchLayout.classicCardWidth}px` }
+                  : undefined
+              }
+              className="relative flex-1 w-full max-w-4xl min-w-0"
+            >
               <LessonGate
                 item={item}
                 lesson={lesson}
@@ -2605,8 +2694,55 @@ export default function Review() {
                 onActiveModelChange={(m) => void handleSwitchModel(m)}
                 onLessonUpdated={setLesson}
               />
+              <PanelEdgeHandle
+                edge="left"
+                className="hidden lg:flex"
+                ariaLabel="Resize lesson card left edge"
+                liveReadout={
+                  workbenchLayout.classicCardWidth !== null
+                    ? `${workbenchLayout.classicCardWidth}px`
+                    : 'Auto'
+                }
+                onResize={(dx) => {
+                  const curW = lessonGateCardRef.current?.getBoundingClientRect().width || 800
+                  workbenchLayout.handleClassicCardWidthResize(-dx, curW)
+                }}
+                onDoubleClick={workbenchLayout.resetClassicCardWidth}
+              />
+              <PanelEdgeHandle
+                edge="right"
+                className="hidden lg:flex"
+                ariaLabel="Resize lesson card right edge"
+                liveReadout={
+                  workbenchLayout.classicCardWidth !== null
+                    ? `${workbenchLayout.classicCardWidth}px`
+                    : 'Auto'
+                }
+                onResize={(dx) => {
+                  const curW = lessonGateCardRef.current?.getBoundingClientRect().width || 800
+                  workbenchLayout.handleClassicCardWidthResize(dx, curW)
+                }}
+                onDoubleClick={workbenchLayout.resetClassicCardWidth}
+              />
             </div>
-            <aside className="w-full xl:w-80 2xl:w-96 shrink-0 xl:sticky xl:top-16">
+            <div className="hidden xl:flex items-stretch self-stretch">
+              <ResizableSplitter
+                direction="horizontal"
+                ariaLabel="Resize lexicon panel width"
+                valueNow={workbenchLayout.lexiconWidth}
+                valueMin={160}
+                valueMax={760}
+                liveReadout={`${workbenchLayout.lexiconWidth}px`}
+                onResize={(delta) => workbenchLayout.handleLexiconWidthResize(delta, 'right')}
+                onDoubleClick={workbenchLayout.resetLexiconWidth}
+                collapseTooltip="Drag to resize Lexicon width (Double-click to reset)"
+              />
+            </div>
+            <aside
+              ref={lessonGateLexiconRef}
+              style={{ ['--lexicon-w' as string]: `${workbenchLayout.lexiconWidth}px` } as React.CSSProperties}
+              className="relative w-full xl:basis-[var(--lexicon-w)] xl:shrink-0 xl:grow-0 xl:sticky xl:top-16"
+            >
               <MarginLexiconPanel
                 cardId={item.id}
                 deckId={item.kind === 'card' ? item.deck_or_source_id : null}
@@ -2617,6 +2753,36 @@ export default function Review() {
                 initialGlosses={item.lexicon_glosses}
                 onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
                 codeLanguage={codeLanguage}
+                heightPx={workbenchLayout.lexiconHeight}
+              />
+              <PanelEdgeHandle
+                edge="bottom"
+                ariaLabel="Resize lexicon panel height"
+                liveReadout={
+                  workbenchLayout.lexiconHeight !== null
+                    ? `${workbenchLayout.lexiconHeight}px`
+                    : 'Auto'
+                }
+                onResize={(_, dy) => {
+                  const curH = lessonGateLexiconRef.current?.getBoundingClientRect().height || 480
+                  workbenchLayout.handleLexiconHeightResize(dy, curH)
+                }}
+                onDoubleClick={workbenchLayout.resetLexiconHeight}
+              />
+              <PanelEdgeHandle
+                edge="bottom-left"
+                className="hidden xl:flex"
+                ariaLabel="Resize lexicon panel width and height"
+                liveReadout={`${workbenchLayout.lexiconWidth}px × ${workbenchLayout.lexiconHeight ?? 'Auto'}`}
+                onResize={(dx, dy) => {
+                  const curH = lessonGateLexiconRef.current?.getBoundingClientRect().height || 480
+                  workbenchLayout.handleLexiconWidthResize(dx, 'right')
+                  workbenchLayout.handleLexiconHeightResize(dy, curH)
+                }}
+                onDoubleClick={() => {
+                  workbenchLayout.resetLexiconWidth()
+                  workbenchLayout.resetLexiconHeight()
+                }}
               />
             </aside>
           </div>
@@ -2699,11 +2865,11 @@ export default function Review() {
                   className={
                     isRightDock
                       ? inPopout
-                        ? 'flex-1 min-w-[280px] min-w-0 h-full min-h-0 flex flex-col overflow-hidden'
-                        : 'flex-1 min-w-[280px] min-w-0'
+                        ? 'flex-1 min-w-0 lg:min-w-[120px] h-full min-h-0 flex flex-col overflow-hidden'
+                        : 'relative flex-1 min-w-0 lg:min-w-[120px]'
                       : inPopout
                       ? 'flex-1 min-h-[180px] w-full flex flex-col min-w-0 overflow-hidden'
-                      : 'w-full'
+                      : 'relative w-full min-w-0'
                   }
                 >
                   <div
@@ -3182,7 +3348,7 @@ export default function Review() {
                     style={
                       inPopout || currentViewportWidth < 1024
                         ? undefined
-                        : { height: `${Math.max(460, workbenchLayout.editorHeight + 76)}px` }
+                        : { height: `${Math.max(216, workbenchLayout.editorHeight + 76)}px` }
                     }
                     className={`flex flex-col lg:flex-row items-stretch bg-[#161616] relative overflow-hidden w-full divide-y lg:divide-y-0 divide-ink-line ${
                       inPopout ? 'flex-1 min-h-0' : ''
@@ -3192,9 +3358,11 @@ export default function Review() {
                       style={
                         currentViewportWidth < 1024
                           ? undefined
-                          : { width: `${workbenchLayout.tiledLeftWidthPercent}%` }
+                          : ({
+                              ['--tiled-left-basis' as string]: `${workbenchLayout.tiledLeftWidthPercent}%`,
+                            } as React.CSSProperties)
                       }
-                      className="w-full lg:w-auto min-w-0 lg:min-w-[200px] shrink-0 flex flex-col min-h-0"
+                      className="w-full min-w-0 lg:basis-[var(--tiled-left-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[96px] flex flex-col min-h-0"
                     >
                       <TiledEditorPane
                         paneId="left"
@@ -3220,9 +3388,7 @@ export default function Review() {
                         height={effectiveEditorHeight}
                         fillHeight={shouldFillTiledHeight}
                         onRun={() => void handleRunReviewCode()}
-                        onSubmit={() =>
-                          void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
-                        }
+                        onSubmit={() => requestCodeGrade({ inPopout })}
                         activeLineHint={activeLineHint}
                         lineHintLoading={lineHintLoading}
                         onRequestLineHint={handleRequestLineHint}
@@ -3231,10 +3397,10 @@ export default function Review() {
                           if (tileLeftTab === 'solution') setEditorCursorLine(l)
                         }}
                         onGradeSolution={() =>
-                          void (answer.trim() || testCode.trim() ? grade(undefined, false, 'both') : reveal())
+                          requestCodeGrade({ preferredTab: 'solution', inPopout })
                         }
                         onGradeTests={() =>
-                          void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                          requestCodeGrade({ preferredTab: 'tests', inPopout })
                         }
                         grading={grading}
                         learnMode={learnMode}
@@ -3255,6 +3421,11 @@ export default function Review() {
                       <ResizableSplitter
                         direction="horizontal"
                         variant="flush"
+                        ariaLabel="Resize tiled code panes"
+                        valueNow={Math.round(workbenchLayout.tiledLeftWidthPercent)}
+                        valueMin={8}
+                        valueMax={92}
+                        liveReadout={`${Math.round(workbenchLayout.tiledLeftWidthPercent)}% / ${Math.round(100 - workbenchLayout.tiledLeftWidthPercent)}%`}
                         onResize={(delta) => {
                           const width = tiledContainerRef.current?.getBoundingClientRect().width || (inPopout ? popoutDimensions.width : 800)
                           workbenchLayout.handleTiledResize(delta, width)
@@ -3264,7 +3435,7 @@ export default function Review() {
                       />
                     </div>
 
-                    <div className="w-full lg:w-auto min-w-0 lg:min-w-[200px] flex-1 flex flex-col min-h-0">
+                    <div className="w-full min-w-0 lg:min-w-[96px] lg:flex-1 flex flex-col min-h-0">
                       <TiledEditorPane
                         paneId="right"
                         currentTab={tileRightTab}
@@ -3289,9 +3460,7 @@ export default function Review() {
                         height={effectiveEditorHeight}
                         fillHeight={shouldFillTiledHeight}
                         onRun={() => void handleRunReviewCode()}
-                        onSubmit={() =>
-                          void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
-                        }
+                        onSubmit={() => requestCodeGrade({ inPopout })}
                         activeLineHint={activeLineHint}
                         lineHintLoading={lineHintLoading}
                         onRequestLineHint={handleRequestLineHint}
@@ -3300,10 +3469,10 @@ export default function Review() {
                           if (tileRightTab === 'solution') setEditorCursorLine(l)
                         }}
                         onGradeSolution={() =>
-                          void (answer.trim() || testCode.trim() ? grade(undefined, false, 'both') : reveal())
+                          requestCodeGrade({ preferredTab: 'solution', inPopout })
                         }
                         onGradeTests={() =>
-                          void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                          requestCodeGrade({ preferredTab: 'tests', inPopout })
                         }
                         grading={grading}
                         learnMode={learnMode}
@@ -3473,9 +3642,7 @@ export default function Review() {
                       fillHeight={inPopout}
                       height={effectiveEditorHeight}
                       onRun={() => void handleRunReviewCode()}
-                      onSubmit={() =>
-                        void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
-                      }
+                      onSubmit={() => requestCodeGrade({ inPopout })}
                       activeModel={activeModel}
                       onActiveModelChange={(m) => void handleSwitchModel(m)}
                       activeLineHint={activeEditorTab === 'solution' ? activeLineHint : null}
@@ -3485,13 +3652,9 @@ export default function Review() {
                       onCursorChange={(l) => setEditorCursorLine(l)}
                       onGradeSolution={
                         activeEditorTab === 'solution'
-                          ? () =>
-                              void (answer.trim() || testCode.trim()
-                                ? grade(undefined, false, 'both')
-                                : reveal())
+                          ? () => requestCodeGrade({ preferredTab: 'solution', inPopout })
                           : activeEditorTab === 'tests'
-                          ? () =>
-                              void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                          ? () => requestCodeGrade({ preferredTab: 'tests', inPopout })
                           : undefined
                       }
                       grading={
@@ -3510,6 +3673,15 @@ export default function Review() {
                   )
                 )}
               </div>
+              {!inPopout && (workbenchLayout.consoleCollapsed || isRightDock) && (
+                <PanelEdgeHandle
+                  edge="bottom"
+                  ariaLabel="Resize code editor height"
+                  liveReadout={`${workbenchLayout.editorHeight}px`}
+                  onResize={(_, dy) => workbenchLayout.handleEditorHeightResize(dy)}
+                  onDoubleClick={workbenchLayout.resetEditorHeight}
+                />
+              )}
             </div>
 
             {/* Splitter between Editor and Console */}
@@ -3519,6 +3691,11 @@ export default function Review() {
                   <ResizableSplitter
                     direction="horizontal"
                     variant={inPopout ? 'flush' : 'pill'}
+                    ariaLabel="Resize editor and console width"
+                    valueNow={Math.round(workbenchLayout.consoleWidthPercent)}
+                    valueMin={10}
+                    valueMax={85}
+                    liveReadout={`Console ${Math.round(workbenchLayout.consoleWidthPercent)}%`}
                     onResize={(delta) => {
                       const width = workbenchRowRef.current?.getBoundingClientRect().width || (inPopout ? popoutDimensions.width : 900)
                       workbenchLayout.handleConsoleWidthResize(delta, width)
@@ -3533,6 +3710,15 @@ export default function Review() {
                 <ResizableSplitter
                   direction="vertical"
                   variant={inPopout ? 'flush' : 'pill'}
+                  ariaLabel="Resize editor and console height"
+                  valueNow={inPopout ? workbenchLayout.consoleHeight : workbenchLayout.editorHeight}
+                  valueMin={inPopout ? 80 : 140}
+                  valueMax={inPopout ? 1000 : 1600}
+                  liveReadout={
+                    inPopout
+                      ? `Console ${workbenchLayout.consoleHeight}px`
+                      : `Editor ${workbenchLayout.editorHeight}px`
+                  }
                   onResize={
                     inPopout
                       ? workbenchLayout.handleConsoleHeightResize
@@ -3548,7 +3734,7 @@ export default function Review() {
                   collapseTooltip={
                     inPopout
                       ? 'Drag to resize Console height / Double-click to reset / Click to collapse'
-                      : 'Drag to resize editor & console height / Double-click to reset / Click to collapse'
+                      : 'Drag to resize editor height / Double-click to reset / Click to collapse'
                   }
                 />
               )
@@ -3581,11 +3767,15 @@ export default function Review() {
                 </div>
               ) : (
                 <div
-                  style={{ width: `${workbenchLayout.consoleWidthPercent}%` }}
+                  style={
+                    {
+                      ['--console-basis' as string]: `${workbenchLayout.consoleWidthPercent}%`,
+                    } as React.CSSProperties
+                  }
                   className={
                     inPopout
-                      ? 'w-full lg:w-auto min-w-[260px] shrink-0 h-full min-h-0 flex flex-col border-l border-[#2a2d34]'
-                      : 'w-full lg:w-auto min-w-[280px] shrink-0'
+                      ? 'w-full min-w-0 lg:basis-[var(--console-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px] h-full min-h-0 flex flex-col border-l border-[#2a2d34]'
+                      : 'w-full min-w-0 lg:basis-[var(--console-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px]'
                   }
                 >
                   <CodeTestConsole
@@ -3593,7 +3783,7 @@ export default function Review() {
                     runResult={codeRunResult}
                     running={codeRunning}
                     onRun={handleRunReviewCode}
-                    onSubmit={() => void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())}
+                    onSubmit={() => requestCodeGrade({ inPopout })}
                     submitting={grading}
                     dockPosition="right"
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
@@ -3660,7 +3850,7 @@ export default function Review() {
                     runResult={codeRunResult}
                     running={codeRunning}
                     onRun={handleRunReviewCode}
-                    onSubmit={() => void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())}
+                    onSubmit={() => requestCodeGrade({ inPopout })}
                     submitting={grading}
                     dockPosition="bottom"
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
@@ -3669,16 +3859,26 @@ export default function Review() {
                   />
                 </div>
               ) : (
-                <CodeTestConsole
-                  testCases={item.test_cases || []}
-                  runResult={codeRunResult}
-                  running={codeRunning}
-                  onRun={handleRunReviewCode}
-                  onSubmit={() => void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())}
-                  submitting={grading}
-                  dockPosition="bottom"
-                  onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
-                />
+                <div className="relative w-full">
+                  <CodeTestConsole
+                    testCases={item.test_cases || []}
+                    runResult={codeRunResult}
+                    running={codeRunning}
+                    onRun={handleRunReviewCode}
+                    onSubmit={() => requestCodeGrade({ inPopout })}
+                    submitting={grading}
+                    dockPosition="bottom"
+                    heightPx={workbenchLayout.consoleHeight}
+                    onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
+                  />
+                  <PanelEdgeHandle
+                    edge="bottom"
+                    ariaLabel="Resize testcases console height"
+                    liveReadout={`Console ${workbenchLayout.consoleHeight}px`}
+                    onResize={(_, dy) => workbenchLayout.handleConsoleBottomResize(dy)}
+                    onDoubleClick={workbenchLayout.resetConsoleHeight}
+                  />
+                </div>
               )
             )}
           </div>
@@ -3790,7 +3990,11 @@ export default function Review() {
         <div className="flex flex-1 flex-row min-h-0 overflow-hidden relative">
           {/* Slide-over Problem Statement Drawer in Separate Window */}
           {popoutShowProblem && item && (
-            <div className="w-[380px] xl:w-[420px] max-w-[42vw] shrink-0 border-r border-[#2a2d34] bg-[#16181d] p-4 overflow-y-auto space-y-4 text-xs">
+            <>
+              <div
+                style={{ flex: `0 0 ${workbenchLayout.popoutProblemWidth}px` }}
+                className="min-w-0 max-w-[65vw] shrink-0 border-r border-[#2a2d34] bg-[#16181d] p-4 overflow-y-auto space-y-4 text-xs"
+              >
               <div className="flex items-center justify-between pb-2 border-b border-ink-line">
                 <h3 className="font-bold text-sm text-slate-100">Problem Description</h3>
                 <button
@@ -3835,7 +4039,20 @@ export default function Review() {
                   )}
                 </div>
               )}
-            </div>
+              </div>
+              <ResizableSplitter
+                direction="horizontal"
+                variant="flush"
+                ariaLabel="Resize popout problem drawer width"
+                valueNow={workbenchLayout.popoutProblemWidth}
+                valueMin={180}
+                valueMax={900}
+                liveReadout={`${workbenchLayout.popoutProblemWidth}px`}
+                onResize={(delta) => workbenchLayout.handlePopoutProblemWidthResize(delta)}
+                onDoubleClick={workbenchLayout.resetPopoutProblemWidth}
+                collapseTooltip="Drag to resize Problem drawer width (Double-click to reset)"
+              />
+            </>
           )}
 
           {/* The Workbench Body (Editor + Console) */}
@@ -3860,13 +4077,33 @@ export default function Review() {
 
           {/* Right Margin Lexicon Sidebar in Separate Window */}
           {item && (
-            <aside
-              className={
-                popoutShowLexicon
-                  ? 'w-[300px] xl:w-[320px] max-w-[36vw] shrink-0 border-l border-[#2a2d34] bg-[#111318] h-full min-h-0 flex flex-col overflow-hidden'
-                  : 'hidden'
-              }
-            >
+            <>
+              {popoutShowLexicon && (
+                <ResizableSplitter
+                  direction="horizontal"
+                  variant="flush"
+                  ariaLabel="Resize popout lexicon sidebar width"
+                  valueNow={workbenchLayout.lexiconWidth}
+                  valueMin={160}
+                  valueMax={760}
+                  liveReadout={`${workbenchLayout.lexiconWidth}px`}
+                  onResize={(delta) => workbenchLayout.handleLexiconWidthResize(delta, 'right')}
+                  onDoubleClick={workbenchLayout.resetLexiconWidth}
+                  collapseTooltip="Drag to resize Lexicon sidebar width (Double-click to reset)"
+                />
+              )}
+              <aside
+                style={
+                  popoutShowLexicon
+                    ? { flex: `0 0 ${workbenchLayout.lexiconWidth}px` }
+                    : undefined
+                }
+                className={
+                  popoutShowLexicon
+                    ? 'min-w-0 max-w-[55vw] shrink-0 border-l border-[#2a2d34] bg-[#111318] h-full min-h-0 flex flex-col overflow-hidden'
+                    : 'hidden'
+                }
+              >
               <MarginLexiconPanel
                 embedded={true}
                 cardId={item.id}
@@ -3880,9 +4117,22 @@ export default function Review() {
                 onLookupTriggered={() => setPopoutShowLexicon(true)}
                 onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
               />
-            </aside>
+              </aside>
+            </>
           )}
         </div>
+        <GradeScopeModal
+          open={Boolean(gradePromptState && gradePromptState.inPopout)}
+          context={codeGradingContext}
+          activeModel={gradePromptState?.targetModel || activeModel}
+          unrecorded={skipReviewRecording}
+          onSelect={(target) => {
+            const pendingModel = gradePromptState?.targetModel
+            setGradePromptState(null)
+            void grade(pendingModel, false, target)
+          }}
+          onClose={() => setGradePromptState(null)}
+        />
       </div>
     )
   }
@@ -4300,12 +4550,12 @@ export default function Review() {
              Center: Editor & interactive sandbox testcase console
              Right Margin: Persistent Card Concordance & Lexicon definitions
              ════════════════════════════════════════════════════════════════════ */
-          <div className="flex flex-col xl:flex-row items-start gap-4 w-full">
+          <div className="flex flex-col xl:flex-row items-start gap-4 xl:gap-0 w-full">
             <div
               ref={workbenchContainerRef}
-              className={`flex-1 w-full min-w-0 transition-all ${
+              className={`flex-1 w-full min-w-0 transition-colors ${
                 workbenchLayout.isStacked
-                  ? 'flex flex-col gap-4'
+                  ? 'flex flex-col gap-0'
                   : 'flex flex-col lg:flex-row items-stretch gap-0 relative'
               }`}
             >
@@ -4313,7 +4563,7 @@ export default function Review() {
             {workbenchLayout.leftCollapsed ? (
               <button
                 type="button"
-                className={`hidden lg:flex flex-col items-center py-4 px-2 bg-[#161a22] border border-ink-line rounded-xl cursor-pointer hover:bg-[#1c2230] hover:border-sky-500/50 transition-all select-none shrink-0 self-stretch my-0.5 mx-1 shadow-md group focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                className={`hidden lg:flex flex-col items-center py-4 px-2 bg-[#161a22] border border-ink-line rounded-xl cursor-pointer hover:bg-[#1c2230] hover:border-sky-500/50 transition-colors select-none shrink-0 self-stretch my-0.5 mx-1 shadow-md group focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                   workbenchLayout.columnsSwapped ? 'order-3' : 'order-1'
                 }`}
                 style={{ width: '42px' }}
@@ -4351,22 +4601,40 @@ export default function Review() {
               </button>
             ) : (
               <div
+                ref={problemPanelRef}
                 style={
                   workbenchLayout.isStacked
-                    ? undefined
-                    : {
-                        width:
-                          isIdePoppedOut && popoutBoxCollapsed
-                            ? 'calc(100% - 54px)'
-                            : `${workbenchLayout.leftWidthPercent}%`,
-                      }
+                    ? workbenchLayout.problemHeight !== null
+                      ? { height: `${workbenchLayout.problemHeight}px` }
+                      : undefined
+                    : isIdePoppedOut && popoutBoxCollapsed
+                      ? workbenchLayout.problemHeight !== null
+                        ? { height: `${workbenchLayout.problemHeight}px` }
+                        : undefined
+                      : ({
+                          ['--left-basis' as string]: `${workbenchLayout.leftWidthPercent}%`,
+                          ...(workbenchLayout.problemHeight !== null
+                            ? { height: `${workbenchLayout.problemHeight}px` }
+                            : {}),
+                        } as React.CSSProperties)
                 }
-                className={`@container card space-y-4 min-w-[260px] ${
-                  isIdePoppedOut && popoutBoxCollapsed && !workbenchLayout.isStacked ? 'flex-1' : 'flex-shrink-0'
-                } ${
-                  workbenchLayout.columnsSwapped ? 'order-3' : 'order-1'
-                } ${workbenchLayout.isStacked ? 'w-full' : 'overflow-y-auto scroll-stable max-h-[calc(100vh-140px)]'}`}
+                className={`relative min-w-0 ${
+                  workbenchLayout.isStacked
+                    ? 'w-full'
+                    : isIdePoppedOut && popoutBoxCollapsed
+                      ? 'flex-1 self-start'
+                      : 'w-full lg:basis-[var(--left-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px] self-start'
+                } ${workbenchLayout.columnsSwapped ? 'order-3' : 'order-1'}`}
               >
+                <div
+                  className={`@container card space-y-4 w-full overflow-y-auto scroll-stable ${
+                    workbenchLayout.problemHeight !== null
+                      ? 'h-full'
+                      : workbenchLayout.isStacked
+                        ? ''
+                        : 'max-h-[calc(100vh-140px)]'
+                  }`}
+                >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="chip">{item.deck_name}</span>
@@ -4590,7 +4858,7 @@ export default function Review() {
                           activeModel={activeModel}
                           installedModels={installedModels}
                           grading={grading}
-                          hasAnswer={Boolean(answer.trim())}
+                          hasAnswer={Boolean(answer.trim() || testCode.trim())}
                           align="start"
                           onSelectModel={(m) => void handleSwitchModel(m)}
                           onGradeWithModel={(m) => void handleGradeWithModel(m)}
@@ -4606,10 +4874,15 @@ export default function Review() {
                       {llmEnabled ? (
                         <button
                           className={`btn ${skipReviewRecording ? 'btn-secondary border-amber-500/50 text-amber-200' : 'btn-primary'}`}
-                          onClick={() => void grade()}
-                          disabled={grading || !answer.trim()}
+                          onClick={() => requestCodeGrade()}
+                          disabled={grading || !(answer.trim() || testCode.trim())}
+                          title="Choose whether to grade Solution Code, Unit Tests, or Both"
                         >
-                          {grading ? 'Evaluating…' : skipReviewRecording ? 'Grade for Rubric (Unrecorded)' : 'Submit for LLM Rubric'}
+                          {grading
+                            ? 'Evaluating…'
+                            : skipReviewRecording
+                              ? 'Grade Code / Tests (Unrecorded)…'
+                              : 'Grade Code / Tests…'}
                         </button>
                       ) : null}
                       <button
@@ -4644,6 +4917,9 @@ export default function Review() {
                     <LiveGradingStatusStrip
                       activeModel={activeModel}
                       startedAt={gradingStartedAt}
+                      gradeScopeLabel={
+                        isCurrentCodeCard ? describeGradeTarget(lastGradeTarget).statusLabel : null
+                      }
                       onCancel={cancelGrading}
                       onInspect={() => openDiagnostics()}
                     />
@@ -4780,9 +5056,14 @@ export default function Review() {
                       installedModels={installedModels}
                       activeModel={activeModel}
                       grading={grading}
-                      hasAnswer={Boolean(answer.trim())}
+                      hasAnswer={Boolean(answer.trim() || testCode.trim())}
+                      gradeTarget={lastGradeTarget}
+                      canGradeSolution={codeGradingContext.canGradeSolution}
+                      canGradeTests={codeGradingContext.canGradeTests}
                       onSelectModel={(m) => void handleSwitchModel(m)}
                       onGradeWithModel={(m) => void handleGradeWithModel(m)}
+                      onGradeScope={(t) => void grade(undefined, false, t)}
+                      onOpenGradePicker={() => requestCodeGrade()}
                     />
                   )}
 
@@ -4935,24 +5216,87 @@ export default function Review() {
                   )}
                 </div>
               )}
-            </div>
+                </div>
+                {!workbenchLayout.isStacked && (
+                  <PanelEdgeHandle
+                    edge="bottom"
+                    ariaLabel="Resize problem panel height"
+                    liveReadout={
+                      workbenchLayout.problemHeight !== null
+                        ? `${workbenchLayout.problemHeight}px`
+                        : 'Auto'
+                    }
+                    onResize={(_, dy) => {
+                      const curH = problemPanelRef.current?.getBoundingClientRect().height || 500
+                      workbenchLayout.handleProblemHeightResize(dy, curH)
+                    }}
+                    onDoubleClick={workbenchLayout.resetProblemHeight}
+                  />
+                )}
+                {!workbenchLayout.isStacked && !(isIdePoppedOut && popoutBoxCollapsed) && (
+                  <PanelEdgeHandle
+                    edge={workbenchLayout.columnsSwapped ? 'bottom-left' : 'bottom-right'}
+                    className="hidden lg:flex"
+                    ariaLabel="Resize problem panel width and height"
+                    liveReadout={`${Math.round(workbenchLayout.leftWidthPercent)}% × ${workbenchLayout.problemHeight ?? 'Auto'}`}
+                    onResize={(dx, dy) => {
+                      const width = workbenchContainerRef.current?.getBoundingClientRect().width || 1200
+                      const curH = problemPanelRef.current?.getBoundingClientRect().height || 500
+                      workbenchLayout.handleMainResize(dx, width)
+                      workbenchLayout.handleProblemHeightResize(dy, curH)
+                    }}
+                    onDoubleClick={() => {
+                      workbenchLayout.resetMainSplit()
+                      workbenchLayout.resetProblemHeight()
+                    }}
+                  />
+                )}
+              </div>
             )}
 
             {/* Splitter between Problem Column & Workbench Column */}
-            {!workbenchLayout.leftCollapsed && !(isIdePoppedOut && popoutBoxCollapsed) && !workbenchLayout.isStacked && (
-              <div className="order-2 flex items-stretch">
-                <ResizableSplitter
-                  direction="horizontal"
-                  onResize={(delta) => {
-                    const width = workbenchContainerRef.current?.getBoundingClientRect().width || 1200
-                    workbenchLayout.handleMainResize(delta, width)
-                  }}
-                  onDoubleClick={workbenchLayout.resetMainSplit}
-                  onToggleCollapse={workbenchLayout.toggleLeftCollapsed}
-                  isCollapsed={workbenchLayout.leftCollapsed}
-                  collapseTooltip="Drag to resize Problem panel / Double-click to reset / Click chevron to collapse"
-                />
-              </div>
+            {!workbenchLayout.leftCollapsed && !(isIdePoppedOut && popoutBoxCollapsed) && (
+              workbenchLayout.isStacked ? (
+                <div className="order-2 my-1.5">
+                  <ResizableSplitter
+                    direction="vertical"
+                    ariaLabel="Resize stacked problem and code panels"
+                    valueNow={workbenchLayout.problemHeight ?? undefined}
+                    valueMin={160}
+                    valueMax={2400}
+                    liveReadout={
+                      workbenchLayout.problemHeight !== null
+                        ? `${workbenchLayout.problemHeight}px`
+                        : 'Auto'
+                    }
+                    onResize={(delta) => {
+                      const curH = problemPanelRef.current?.getBoundingClientRect().height || 420
+                      workbenchLayout.handleProblemHeightResize(delta, curH)
+                    }}
+                    onDoubleClick={workbenchLayout.resetProblemHeight}
+                    collapseTooltip="Drag to resize Problem panel height (Double-click to reset)"
+                  />
+                </div>
+              ) : (
+                <div className="order-2 hidden lg:flex items-stretch">
+                  <ResizableSplitter
+                    direction="horizontal"
+                    ariaLabel="Resize problem and code panels"
+                    valueNow={Math.round(workbenchLayout.leftWidthPercent)}
+                    valueMin={8}
+                    valueMax={92}
+                    liveReadout={`${Math.round(workbenchLayout.leftWidthPercent)}%`}
+                    onResize={(delta) => {
+                      const width = workbenchContainerRef.current?.getBoundingClientRect().width || 1200
+                      workbenchLayout.handleMainResize(delta, width)
+                    }}
+                    onDoubleClick={workbenchLayout.resetMainSplit}
+                    onToggleCollapse={workbenchLayout.toggleLeftCollapsed}
+                    isCollapsed={workbenchLayout.leftCollapsed}
+                    collapseTooltip="Drag to resize Problem panel / Double-click to reset / Click chevron to collapse"
+                  />
+                </div>
+              )
             )}
 
             {/* Right Column: Code Editor & Test Console */}
@@ -5049,16 +5393,7 @@ export default function Review() {
               )
             ) : (
             <div
-              style={
-                workbenchLayout.isStacked
-                  ? undefined
-                  : {
-                      width: workbenchLayout.leftCollapsed
-                        ? 'calc(100% - 48px)'
-                        : `${100 - workbenchLayout.leftWidthPercent}%`,
-                    }
-              }
-              className={`min-w-[320px] flex-1 min-w-0 ${
+              className={`min-w-0 lg:min-w-[140px] lg:flex-1 ${
                 workbenchLayout.columnsSwapped ? 'order-1' : 'order-3'
               } ${workbenchLayout.isStacked ? 'w-full' : ''}`}
             >
@@ -5119,25 +5454,106 @@ export default function Review() {
 
             {/* Right Margin: Concordance, Lexicon & Persistent Card Memory */}
             {!isIdePoppedOut && (
-              <aside
-                className={`shrink-0 transition-all duration-200 xl:sticky xl:top-16 ${
-                  workbenchMarginCollapsed ? 'w-full xl:w-12' : 'w-full xl:w-72 2xl:w-80'
-                }`}
-              >
-                <MarginLexiconPanel
-                  cardId={item.id}
-                  deckId={item.kind === 'card' ? item.deck_or_source_id : null}
-                  deckName={item.deck_name}
-                  thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
-                  cardFront={item.front}
-                  cardBack={item.back}
-                  initialGlosses={item.lexicon_glosses}
-                  collapsedRailOnDesktop={true}
-                  onCollapseChange={setWorkbenchMarginCollapsed}
-                  codeLanguage={codeLanguage}
-                  onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
-                />
-              </aside>
+              workbenchMarginCollapsed ? (
+                <aside className="relative shrink-0 xl:sticky xl:top-16 w-full xl:w-12 xl:ml-3">
+                  <MarginLexiconPanel
+                    cardId={item.id}
+                    deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                    deckName={item.deck_name}
+                    thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
+                    cardFront={item.front}
+                    cardBack={item.back}
+                    initialGlosses={item.lexicon_glosses}
+                    collapsedRailOnDesktop={true}
+                    onCollapseChange={setWorkbenchMarginCollapsed}
+                    codeLanguage={codeLanguage}
+                    forceExpandSignal={lexiconExpandSignal}
+                    onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
+                  />
+                  <PanelEdgeHandle
+                    edge="left"
+                    className="hidden xl:flex"
+                    ariaLabel="Drag left to expand and resize lexicon panel"
+                    liveReadout={`${workbenchLayout.lexiconWidth}px`}
+                    onResize={(dx) => {
+                      if (dx < 0) {
+                        setLexiconExpandSignal((s) => s + 1)
+                        workbenchLayout.handleLexiconWidthResize(dx, 'right')
+                      }
+                    }}
+                    onDoubleClick={() => {
+                      setLexiconExpandSignal((s) => s + 1)
+                      workbenchLayout.resetLexiconWidth()
+                    }}
+                  />
+                </aside>
+              ) : (
+                <>
+                  <div className="hidden xl:flex items-stretch self-stretch mx-1">
+                    <ResizableSplitter
+                      direction="horizontal"
+                      ariaLabel="Resize lexicon margin width"
+                      valueNow={workbenchLayout.lexiconWidth}
+                      valueMin={160}
+                      valueMax={760}
+                      liveReadout={`${workbenchLayout.lexiconWidth}px`}
+                      onResize={(delta) => workbenchLayout.handleLexiconWidthResize(delta, 'right')}
+                      onDoubleClick={workbenchLayout.resetLexiconWidth}
+                      collapseTooltip="Drag to resize Lexicon width (Double-click to reset)"
+                    />
+                  </div>
+                  <aside
+                    ref={lexiconPanelRef}
+                    style={{ ['--lexicon-w' as string]: `${workbenchLayout.lexiconWidth}px` } as React.CSSProperties}
+                    className="relative shrink-0 transition-colors duration-200 xl:sticky xl:top-16 w-full xl:basis-[var(--lexicon-w)] xl:shrink-0 xl:grow-0"
+                  >
+                    <MarginLexiconPanel
+                      cardId={item.id}
+                      deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                      deckName={item.deck_name}
+                      thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
+                      cardFront={item.front}
+                      cardBack={item.back}
+                      initialGlosses={item.lexicon_glosses}
+                      collapsedRailOnDesktop={true}
+                      onCollapseChange={setWorkbenchMarginCollapsed}
+                      codeLanguage={codeLanguage}
+                      heightPx={workbenchLayout.lexiconHeight}
+                      forceExpandSignal={lexiconExpandSignal}
+                      onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
+                    />
+                    <PanelEdgeHandle
+                      edge="bottom"
+                      ariaLabel="Resize lexicon panel height"
+                      liveReadout={
+                        workbenchLayout.lexiconHeight !== null
+                          ? `${workbenchLayout.lexiconHeight}px`
+                          : 'Auto'
+                      }
+                      onResize={(_, dy) => {
+                        const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
+                        workbenchLayout.handleLexiconHeightResize(dy, curH)
+                      }}
+                      onDoubleClick={workbenchLayout.resetLexiconHeight}
+                    />
+                    <PanelEdgeHandle
+                      edge="bottom-left"
+                      className="hidden xl:flex"
+                      ariaLabel="Resize lexicon panel width and height"
+                      liveReadout={`${workbenchLayout.lexiconWidth}px × ${workbenchLayout.lexiconHeight ?? 'Auto'}`}
+                      onResize={(dx, dy) => {
+                        const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
+                        workbenchLayout.handleLexiconWidthResize(dx, 'right')
+                        workbenchLayout.handleLexiconHeightResize(dy, curH)
+                      }}
+                      onDoubleClick={() => {
+                        workbenchLayout.resetLexiconWidth()
+                        workbenchLayout.resetLexiconHeight()
+                      }}
+                    />
+                  </aside>
+                </>
+              )
             )}
           </div>
         ) : (
@@ -5147,14 +5563,62 @@ export default function Review() {
           <div
             className={`flex flex-col ${
               wsConfig.lexiconDockSide === 'left' ? 'xl:flex-row-reverse' : 'xl:flex-row'
-            } items-start justify-center gap-6 max-w-[1750px] mx-auto px-1 sm:px-2`}
+            } items-start justify-center gap-6 xl:gap-0 max-w-[1950px] mx-auto px-1 sm:px-2`}
           >
             <div
-              className={`flex-1 w-full min-w-0 ${getCanvasMaxWidthClass(
-                wsConfig.canvasWidth,
-                wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden',
-              )}`}
+              ref={classicCardRef}
+              style={
+                workbenchLayout.classicCardWidth !== null
+                  ? { maxWidth: `${workbenchLayout.classicCardWidth}px` }
+                  : undefined
+              }
+              className={`relative flex-1 w-full min-w-0 ${
+                workbenchLayout.classicCardWidth !== null
+                  ? ''
+                  : getCanvasMaxWidthClass(
+                      wsConfig.canvasWidth,
+                      wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden',
+                    )
+              }`}
             >
+              <PanelEdgeHandle
+                edge="left"
+                className="hidden lg:flex"
+                ariaLabel="Resize card width from left edge"
+                liveReadout={
+                  workbenchLayout.classicCardWidth !== null
+                    ? `${workbenchLayout.classicCardWidth}px`
+                    : 'Auto'
+                }
+                onResize={(dx) => {
+                  const curW = classicCardRef.current?.getBoundingClientRect().width || 820
+                  const mult =
+                    wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden'
+                      ? 1
+                      : 2
+                  workbenchLayout.handleClassicCardWidthResize(-dx * mult, curW)
+                }}
+                onDoubleClick={workbenchLayout.resetClassicCardWidth}
+              />
+              <PanelEdgeHandle
+                edge="right"
+                className="hidden lg:flex"
+                ariaLabel="Resize card width from right edge"
+                liveReadout={
+                  workbenchLayout.classicCardWidth !== null
+                    ? `${workbenchLayout.classicCardWidth}px`
+                    : 'Auto'
+                }
+                onResize={(dx) => {
+                  const curW = classicCardRef.current?.getBoundingClientRect().width || 820
+                  const mult =
+                    wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden'
+                      ? 1
+                      : 2
+                  workbenchLayout.handleClassicCardWidthResize(dx * mult, curW)
+                }}
+                onDoubleClick={workbenchLayout.resetClassicCardWidth}
+              />
               <div className={`card ${isCodeCard && tiledTabs ? 'max-w-6xl' : 'w-full'} mx-auto`}>
                 {/* Clean unboxed typographic metadata + compact action strip */}
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-ink-line pb-3 text-xs">
@@ -6085,9 +6549,7 @@ export default function Review() {
                             onCopyRefTests={handleCopyReferenceTests}
                             height="340px"
                             onRun={() => void handleRunReviewCode()}
-                            onSubmit={() =>
-                              void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
-                            }
+                            onSubmit={() => requestCodeGrade()}
                             activeLineHint={activeLineHint}
                             lineHintLoading={lineHintLoading}
                             onRequestLineHint={handleRequestLineHint}
@@ -6095,12 +6557,8 @@ export default function Review() {
                             onCursorChange={(l) => {
                               if (tileLeftTab === 'solution') setEditorCursorLine(l)
                             }}
-                            onGradeSolution={() =>
-                              void (answer.trim() || testCode.trim() ? grade(undefined, false, 'both') : reveal())
-                            }
-                            onGradeTests={() =>
-                              void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
-                            }
+                            onGradeSolution={() => requestCodeGrade({ preferredTab: 'solution' })}
+                            onGradeTests={() => requestCodeGrade({ preferredTab: 'tests' })}
                             grading={grading}
                             learnMode={learnMode}
                             overlookedPhrases={overlookedTerms}
@@ -6137,9 +6595,7 @@ export default function Review() {
                             onCopyRefTests={handleCopyReferenceTests}
                             height="340px"
                             onRun={() => void handleRunReviewCode()}
-                            onSubmit={() =>
-                              void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
-                            }
+                            onSubmit={() => requestCodeGrade()}
                             activeLineHint={activeLineHint}
                             lineHintLoading={lineHintLoading}
                             onRequestLineHint={handleRequestLineHint}
@@ -6147,12 +6603,8 @@ export default function Review() {
                             onCursorChange={(l) => {
                               if (tileRightTab === 'solution') setEditorCursorLine(l)
                             }}
-                            onGradeSolution={() =>
-                              void (answer.trim() || testCode.trim() ? grade(undefined, false, 'both') : reveal())
-                            }
-                            onGradeTests={() =>
-                              void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
-                            }
+                            onGradeSolution={() => requestCodeGrade({ preferredTab: 'solution' })}
+                            onGradeTests={() => requestCodeGrade({ preferredTab: 'tests' })}
                             grading={grading}
                             learnMode={learnMode}
                             overlookedPhrases={overlookedTerms}
@@ -6303,9 +6755,7 @@ export default function Review() {
                             language={codeLanguage}
                             height="320px"
                             onRun={() => void handleRunReviewCode()}
-                            onSubmit={() =>
-                              void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())
-                            }
+                            onSubmit={() => requestCodeGrade()}
                             activeModel={activeModel}
                             onActiveModelChange={(m) => void handleSwitchModel(m)}
                             activeLineHint={activeEditorTab === 'solution' ? activeLineHint : null}
@@ -6315,13 +6765,9 @@ export default function Review() {
                             onCursorChange={(l) => setEditorCursorLine(l)}
                             onGradeSolution={
                               activeEditorTab === 'solution'
-                                ? () =>
-                                    void (answer.trim() || testCode.trim()
-                                      ? grade(undefined, false, 'both')
-                                      : reveal())
+                                ? () => requestCodeGrade({ preferredTab: 'solution' })
                                 : activeEditorTab === 'tests'
-                                ? () =>
-                                    void (testCode.trim() ? grade(undefined, false, 'tests') : reveal())
+                                ? () => requestCodeGrade({ preferredTab: 'tests' })
                                 : undefined
                             }
                             grading={
@@ -6348,7 +6794,7 @@ export default function Review() {
                       runResult={codeRunResult}
                       running={codeRunning}
                       onRun={handleRunReviewCode}
-                      onSubmit={() => void (llmEnabled && (answer.trim() || testCode.trim()) ? grade() : reveal())}
+                      onSubmit={() => requestCodeGrade()}
                       submitting={grading}
                     />
                   </div>
@@ -6390,7 +6836,7 @@ export default function Review() {
                       activeModel={activeModel}
                       installedModels={installedModels}
                       grading={grading}
-                      hasAnswer={Boolean(answer.trim())}
+                      hasAnswer={Boolean(answer.trim() || (isCodeCard && testCode.trim()))}
                       align="start"
                       onSelectModel={(m) => void handleSwitchModel(m)}
                       onGradeWithModel={(m) => void handleGradeWithModel(m)}
@@ -6406,11 +6852,25 @@ export default function Review() {
                   {llmEnabled ? (
                     <button
                       className={`btn ${skipReviewRecording ? 'btn-secondary border-amber-500/50 text-amber-200' : 'btn-primary'}`}
-                      onClick={() => void grade()}
-                      disabled={grading || !answer.trim()}
-                      title={skipReviewRecording ? 'Grade answer without recording a review' : 'Submit answer and prepare to record review'}
+                      onClick={() => (isCodeCard ? requestCodeGrade() : void grade())}
+                      disabled={grading || !(answer.trim() || (isCodeCard && testCode.trim()))}
+                      title={
+                        isCodeCard
+                          ? 'Choose whether to grade Solution Code, Unit Tests, or Both'
+                          : skipReviewRecording
+                            ? 'Grade answer without recording a review'
+                            : 'Submit answer and prepare to record review'
+                      }
                     >
-                      {grading ? 'Grading…' : skipReviewRecording ? 'Grade answer (Unrecorded)' : 'Submit answer'}
+                      {grading
+                        ? 'Grading…'
+                        : isCodeCard
+                          ? skipReviewRecording
+                            ? 'Grade Code / Tests (Unrecorded)…'
+                            : 'Grade Code / Tests…'
+                          : skipReviewRecording
+                            ? 'Grade answer (Unrecorded)'
+                            : 'Submit answer'}
                     </button>
                   ) : null}
                   <button
@@ -6470,6 +6930,9 @@ export default function Review() {
                   <LiveGradingStatusStrip
                     activeModel={activeModel}
                     startedAt={gradingStartedAt}
+                    gradeScopeLabel={
+                      isCurrentCodeCard ? describeGradeTarget(lastGradeTarget).statusLabel : null
+                    }
                     onCancel={cancelGrading}
                     onInspect={() => openDiagnostics()}
                   />
@@ -6588,9 +7051,14 @@ export default function Review() {
                     installedModels={installedModels}
                     activeModel={activeModel}
                     grading={grading}
-                    hasAnswer={Boolean(answer.trim())}
+                    hasAnswer={Boolean(answer.trim() || (isCodeCard && testCode.trim()))}
+                    gradeTarget={lastGradeTarget}
+                    canGradeSolution={codeGradingContext.canGradeSolution}
+                    canGradeTests={codeGradingContext.canGradeTests}
                     onSelectModel={(m) => void handleSwitchModel(m)}
                     onGradeWithModel={(m) => void handleGradeWithModel(m)}
+                    onGradeScope={(t) => void grade(undefined, false, t)}
+                    onOpenGradePicker={() => requestCodeGrade()}
                   />
                 )}
 
@@ -6748,19 +7216,76 @@ export default function Review() {
 
             {/* Optional Dockable Margin: Concordance, Lexicon & Persistent Card Memory */}
             {wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden' && (
-              <aside className="w-full xl:w-80 2xl:w-96 shrink-0 xl:sticky xl:top-16">
-                <MarginLexiconPanel
-                  cardId={item.id}
-                  deckId={item.kind === 'card' ? item.deck_or_source_id : null}
-                  deckName={item.deck_name}
-                  thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
-                  cardFront={item.front}
-                  cardBack={item.back}
-                  initialGlosses={item.lexicon_glosses}
-                  onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
-                  codeLanguage={codeLanguage}
-                />
-              </aside>
+              <>
+                <div className="hidden xl:flex items-stretch self-stretch mx-1">
+                  <ResizableSplitter
+                    direction="horizontal"
+                    ariaLabel="Resize lexicon panel width"
+                    valueNow={workbenchLayout.lexiconWidth}
+                    valueMin={160}
+                    valueMax={760}
+                    liveReadout={`${workbenchLayout.lexiconWidth}px`}
+                    onResize={(delta) =>
+                      workbenchLayout.handleLexiconWidthResize(
+                        delta,
+                        wsConfig.lexiconDockSide === 'left' ? 'left' : 'right',
+                      )
+                    }
+                    onDoubleClick={workbenchLayout.resetLexiconWidth}
+                    collapseTooltip="Drag to resize Lexicon width (Double-click to reset)"
+                  />
+                </div>
+                <aside
+                  ref={lexiconPanelRef}
+                  style={{ ['--lexicon-w' as string]: `${workbenchLayout.lexiconWidth}px` } as React.CSSProperties}
+                  className="relative w-full xl:basis-[var(--lexicon-w)] xl:shrink-0 xl:grow-0 xl:sticky xl:top-16"
+                >
+                  <MarginLexiconPanel
+                    cardId={item.id}
+                    deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                    deckName={item.deck_name}
+                    thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
+                    cardFront={item.front}
+                    cardBack={item.back}
+                    initialGlosses={item.lexicon_glosses}
+                    onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
+                    codeLanguage={codeLanguage}
+                    heightPx={workbenchLayout.lexiconHeight}
+                  />
+                  <PanelEdgeHandle
+                    edge="bottom"
+                    ariaLabel="Resize lexicon panel height"
+                    liveReadout={
+                      workbenchLayout.lexiconHeight !== null
+                        ? `${workbenchLayout.lexiconHeight}px`
+                        : 'Auto'
+                    }
+                    onResize={(_, dy) => {
+                      const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
+                      workbenchLayout.handleLexiconHeightResize(dy, curH)
+                    }}
+                    onDoubleClick={workbenchLayout.resetLexiconHeight}
+                  />
+                  <PanelEdgeHandle
+                    edge={wsConfig.lexiconDockSide === 'left' ? 'bottom-right' : 'bottom-left'}
+                    className="hidden xl:flex"
+                    ariaLabel="Resize lexicon panel width and height"
+                    liveReadout={`${workbenchLayout.lexiconWidth}px × ${workbenchLayout.lexiconHeight ?? 'Auto'}`}
+                    onResize={(dx, dy) => {
+                      const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
+                      workbenchLayout.handleLexiconWidthResize(
+                        dx,
+                        wsConfig.lexiconDockSide === 'left' ? 'left' : 'right',
+                      )
+                      workbenchLayout.handleLexiconHeightResize(dy, curH)
+                    }}
+                    onDoubleClick={() => {
+                      workbenchLayout.resetLexiconWidth()
+                      workbenchLayout.resetLexiconHeight()
+                    }}
+                  />
+                </aside>
+              </>
             )}
           </div>
         )}
@@ -6838,6 +7363,19 @@ export default function Review() {
         activeModel={activeModel}
         initialFocusTraceId={diagnosticsTraceId}
         onSelectModel={(m) => void handleSwitchModel(m)}
+      />
+
+      <GradeScopeModal
+        open={Boolean(gradePromptState && !gradePromptState.inPopout)}
+        context={codeGradingContext}
+        activeModel={gradePromptState?.targetModel || activeModel}
+        unrecorded={skipReviewRecording}
+        onSelect={(target) => {
+          const pendingModel = gradePromptState?.targetModel
+          setGradePromptState(null)
+          void grade(pendingModel, false, target)
+        }}
+        onClose={() => setGradePromptState(null)}
       />
     </div>
   )
