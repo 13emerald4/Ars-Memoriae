@@ -202,12 +202,13 @@ export function PanelEdgeHandle({
                 : 'bg-transparent group-hover:bg-sky-400/70'
             }`}
           />
+          {/* Always-visible grip, so the edge can be found without hunting for it. */}
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute h-[3px] w-10 rounded-full transition-colors ${
+            className={`pointer-events-none absolute h-[5px] w-16 rounded-full border transition-colors ${
               isDragging
-                ? 'bg-sky-300'
-                : 'bg-slate-600/50 group-hover:bg-sky-400'
+                ? 'border-sky-200 bg-sky-300'
+                : 'border-slate-300/30 bg-slate-400/70 group-hover:border-sky-200/60 group-hover:bg-sky-400'
             }`}
           />
         </>
