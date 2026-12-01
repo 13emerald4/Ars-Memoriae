@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_WORKBENCH_LAYOUT,
   WORKBENCH_BOUNDS,
+  applyClassicCardHeightResize,
   applyClassicCardWidthResize,
   applyConsoleBottomResize,
   applyConsoleHeightResize,
   applyConsoleWidthResize,
   applyEditorHeightResize,
   applyLexiconHeightResize,
+  applyLexiconWidthDelta,
   applyLexiconWidthResize,
   applyMainResize,
   applyPopoutProblemWidthResize,
@@ -108,6 +110,22 @@ describe('useWorkbenchLayout pure reducers & parsing', () => {
     expect(applyClassicCardWidthResize(base, 5000, 820).classicCardWidth).toBe(
       WORKBENCH_BOUNDS.classicCardWidth.max,
     )
+
+    expect(applyClassicCardHeightResize(base, -5000, 640).classicCardHeight).toBe(
+      WORKBENCH_BOUNDS.classicCardHeight.min,
+    )
+    expect(applyClassicCardHeightResize(base, 5000, 640).classicCardHeight).toBe(
+      WORKBENCH_BOUNDS.classicCardHeight.max,
+    )
+  })
+
+  it('supports extended lexicon width up to 1400px and edge-agnostic delta resizing', () => {
+    expect(WORKBENCH_BOUNDS.lexiconWidth.max).toBe(1400)
+    const base = { ...DEFAULT_WORKBENCH_LAYOUT, lexiconWidth: 300 }
+    // Dragging rightward on the right edge passes positive deltaW to widen further right
+    expect(applyLexiconWidthDelta(base, 650).lexiconWidth).toBe(950)
+    expect(applyLexiconWidthDelta(base, 5000).lexiconWidth).toBe(1400)
+    expect(applyLexiconWidthDelta(base, -5000).lexiconWidth).toBe(WORKBENCH_BOUNDS.lexiconWidth.min)
   })
 
   it('inverts main split delta when columns are swapped', () => {
@@ -125,6 +143,7 @@ describe('useWorkbenchLayout pure reducers & parsing', () => {
     expect(applyProblemHeightResize(base, 25, 520).problemHeight).toBe(545)
     expect(applyLexiconHeightResize(base, -30, 480).lexiconHeight).toBe(450)
     expect(applyClassicCardWidthResize(base, 40, 820).classicCardWidth).toBe(860)
+    expect(applyClassicCardHeightResize(base, 45, 640).classicCardHeight).toBe(685)
   })
 
   it('preserves consoleCollapsed when resizing editor height', () => {
@@ -170,12 +189,14 @@ describe('useWorkbenchLayout pure reducers & parsing', () => {
       editorHeight: 99999,
       lexiconWidth: 5,
       problemHeight: 20,
+      classicCardHeight: 900,
     })
     const parsedExtreme = parseLayoutState(extreme)
     expect(parsedExtreme.leftWidthPercent).toBe(WORKBENCH_BOUNDS.leftWidthPercent.min)
     expect(parsedExtreme.editorHeight).toBe(WORKBENCH_BOUNDS.editorHeight.max)
     expect(parsedExtreme.lexiconWidth).toBe(WORKBENCH_BOUNDS.lexiconWidth.min)
     expect(parsedExtreme.problemHeight).toBe(WORKBENCH_BOUNDS.problemHeight.min)
+    expect(parsedExtreme.classicCardHeight).toBe(900)
 
     expect(parseLayoutState('not json')).toEqual(DEFAULT_WORKBENCH_LAYOUT)
     expect(parseLayoutState(null)).toEqual(DEFAULT_WORKBENCH_LAYOUT)

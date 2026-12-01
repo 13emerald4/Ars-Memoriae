@@ -10,7 +10,7 @@ import type {
 import { CodeEditor } from '../components/CodeEditor'
 import { CodeSocraticTutor } from '../components/CodeSocraticTutor'
 import { CodeTestConsole } from '../components/CodeTestConsole'
-import { PanelEdgeHandle } from '../components/PanelEdgeHandles'
+import { AllSidesResizeHandles } from '../components/PanelEdgeHandles'
 import { ResizableSplitter } from '../components/ResizableSplitter'
 import { useSplitPaneLayout } from '../hooks/useSplitPaneLayout'
 import {
@@ -885,31 +885,22 @@ export default function FundamentalsStudio() {
                 />
               )}
             </div>
-            <PanelEdgeHandle
-              edge="bottom"
-              ariaLabel="Resize lesson panel height"
-              liveReadout={splitLayout.leftHeight !== null ? `${splitLayout.leftHeight}px` : 'Auto'}
-              onResize={(_, dy) => {
-                const curH = leftPaneRef.current?.getBoundingClientRect().height || 560
-                splitLayout.handleLeftHeightResize(dy, curH)
-              }}
-              onDoubleClick={splitLayout.resetLeftHeight}
-            />
-            <PanelEdgeHandle
-              edge="bottom-right"
-              className="hidden lg:flex"
-              ariaLabel="Resize lesson panel width and height"
-              liveReadout={`${Math.round(splitLayout.leftWidthPercent)}% × ${splitLayout.leftHeight ?? 'Auto'}`}
-              onResize={(dx, dy) => {
+            <AllSidesResizeHandles
+              label="lesson panel"
+              sideClassName="hidden lg:flex"
+              cornerClassName="hidden lg:flex"
+              widthReadout={`${Math.round(splitLayout.leftWidthPercent)}%`}
+              heightReadout={splitLayout.leftHeight !== null ? `${splitLayout.leftHeight}px` : 'Auto'}
+              onResizeWidth={(deltaW) => {
                 const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                splitLayout.handleHorizontalResize(deltaW, width)
+              }}
+              onResizeHeight={(deltaH) => {
                 const curH = leftPaneRef.current?.getBoundingClientRect().height || 560
-                splitLayout.handleHorizontalResize(dx, width)
-                splitLayout.handleLeftHeightResize(dy, curH)
+                splitLayout.handleLeftHeightResize(deltaH, curH)
               }}
-              onDoubleClick={() => {
-                splitLayout.resetHorizontal()
-                splitLayout.resetLeftHeight()
-              }}
+              onResetWidth={splitLayout.resetHorizontal}
+              onResetHeight={splitLayout.resetLeftHeight}
             />
           </div>
           </div>
@@ -933,19 +924,35 @@ export default function FundamentalsStudio() {
 
           {/* Right Column: Code Editor & Test Console */}
           <div className="flex flex-col min-w-0 lg:min-w-[140px] flex-1">
-            <CodeEditor
-              code={code}
-              onChange={setCode}
-              language="python"
-              height={`${splitLayout.editorHeight}px`}
-              onRun={handleRun}
-              onSubmit={handleSubmit}
-              onReset={() => {
-                const starter =
-                  drillDetail.starter_codes?.python || drillDetail.starter_codes?.typescript || ''
-                setCode(starter)
-              }}
-            />
+            <div className="relative w-full">
+              <CodeEditor
+                code={code}
+                onChange={setCode}
+                language="python"
+                height={`${splitLayout.editorHeight}px`}
+                onRun={handleRun}
+                onSubmit={handleSubmit}
+                onReset={() => {
+                  const starter =
+                    drillDetail.starter_codes?.python || drillDetail.starter_codes?.typescript || ''
+                  setCode(starter)
+                }}
+              />
+              <AllSidesResizeHandles
+                label="code editor"
+                sideClassName="hidden lg:flex"
+                cornerClassName="hidden lg:flex"
+                widthReadout={`${Math.round(100 - splitLayout.leftWidthPercent)}%`}
+                heightReadout={`${splitLayout.editorHeight}px`}
+                onResizeWidth={(deltaW) => {
+                  const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                  splitLayout.handleHorizontalResize(-deltaW, width)
+                }}
+                onResizeHeight={(deltaH) => splitLayout.handleEditorHeightResize(deltaH)}
+                onResetWidth={splitLayout.resetHorizontal}
+                onResetHeight={splitLayout.resetEditorHeight}
+              />
+            </div>
 
             <div className="my-1.5">
               <ResizableSplitter
@@ -971,12 +978,19 @@ export default function FundamentalsStudio() {
                 submitting={submitting}
                 heightPx={splitLayout.consoleHeight}
               />
-              <PanelEdgeHandle
-                edge="bottom"
-                ariaLabel="Resize test console height"
-                liveReadout={`Console ${splitLayout.consoleHeight}px`}
-                onResize={(_, dy) => splitLayout.handleConsoleBottomResize(dy)}
-                onDoubleClick={splitLayout.resetConsoleHeight}
+              <AllSidesResizeHandles
+                label="test console"
+                sideClassName="hidden lg:flex"
+                cornerClassName="hidden lg:flex"
+                widthReadout={`${Math.round(100 - splitLayout.leftWidthPercent)}%`}
+                heightReadout={`Console ${splitLayout.consoleHeight}px`}
+                onResizeWidth={(deltaW) => {
+                  const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                  splitLayout.handleHorizontalResize(-deltaW, width)
+                }}
+                onResizeHeight={(deltaH) => splitLayout.handleConsoleBottomResize(deltaH)}
+                onResetWidth={splitLayout.resetHorizontal}
+                onResetHeight={splitLayout.resetConsoleHeight}
               />
             </div>
           </div>

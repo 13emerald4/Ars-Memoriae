@@ -4,6 +4,42 @@ import type { LexiconEntry, LexiconGlossItem, RecentLexiconItem } from '../api/t
 import { AddToDefinitionsPrompt } from './AddToDefinitionsPrompt'
 import { useOptionalLexicon } from './LexiconContext'
 import { isTermInGlosses, looksLikeCodeTerm } from '../utils/lexiconExtractor'
+import { AllSidesResizeHandles } from './PanelEdgeHandles'
+import { storage } from '../utils/storage'
+
+const POPOVER_SIZE_KEY = 'memorization.lexiconPopoverSize'
+const DEFAULT_POPOVER_WIDTH = 420
+const DEFAULT_POPOVER_HEIGHT = 460
+const MIN_POPOVER_WIDTH = 280
+const MIN_POPOVER_HEIGHT = 260
+const VIEWPORT_PAD = 8
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.min(Math.max(v, min), Math.max(min, max))
+}
+
+function loadSavedPopoverSize(): { width: number; height: number } {
+  const maxW = Math.max(MIN_POPOVER_WIDTH, window.innerWidth - VIEWPORT_PAD * 2)
+  const maxH = Math.max(MIN_POPOVER_HEIGHT, window.innerHeight - VIEWPORT_PAD * 2)
+  try {
+    const raw = storage.get(POPOVER_SIZE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as { width?: number; height?: number }
+      if (typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+        return {
+          width: Math.round(clamp(parsed.width, MIN_POPOVER_WIDTH, maxW)),
+          height: Math.round(clamp(parsed.height, MIN_POPOVER_HEIGHT, maxH)),
+        }
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    width: Math.min(DEFAULT_POPOVER_WIDTH, maxW),
+    height: Math.min(DEFAULT_POPOVER_HEIGHT, maxH),
+  }
+}
 
 interface LexiconPopoverProps {
   term: string | null
@@ -42,6 +78,41 @@ export function LexiconPopover({
   const [dismissedTerms, setDismissedTerms] = useState<Record<string, boolean>>({})
   const [addError, setAddError] = useState<string | null>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState<{ left: number; top: number; width: number; height: number }>(() => {
+    const { width, height } = loadSavedPopoverSize()
+    const rawTop = position ? position.y + 12 : Math.floor(window.innerHeight / 2 - height / 2)
+    const rawLeft = position ? position.x - 180 : Math.floor(window.innerWidth / 2 - width / 2)
+    return {
+      left: Math.round(clamp(rawLeft, VIEWPORT_PAD, window.innerWidth - width - VIEWPORT_PAD)),
+      top: Math.round(clamp(rawTop, VIEWPORT_PAD, window.innerHeight - height - VIEWPORT_PAD)),
+      width,
+      height,
+    }
+  })
+
+  useEffect(() => {
+    try {
+      storage.set(POPOVER_SIZE_KEY, JSON.stringify({ width: box.width, height: box.height }))
+    } catch {
+      // ignore storage errors
+    }
+  }, [box.width, box.height])
+
+  useEffect(() => {
+    const onWinResize = () => {
+      setBox((prev) => {
+        const maxW = Math.max(MIN_POPOVER_WIDTH, window.innerWidth - VIEWPORT_PAD * 2)
+        const maxH = Math.max(MIN_POPOVER_HEIGHT, window.innerHeight - VIEWPORT_PAD * 2)
+        const width = Math.round(clamp(prev.width, MIN_POPOVER_WIDTH, maxW))
+        const height = Math.round(clamp(prev.height, MIN_POPOVER_HEIGHT, maxH))
+        const left = Math.round(clamp(prev.left, VIEWPORT_PAD, window.innerWidth - width - VIEWPORT_PAD))
+        const top = Math.round(clamp(prev.top, VIEWPORT_PAD, window.innerHeight - height - VIEWPORT_PAD))
+        return { left, top, width, height }
+      })
+    }
+    window.addEventListener('resize', onWinResize)
+    return () => window.removeEventListener('resize', onWinResize)
+  }, [])
 
   const doLookup = useCallback(async (lookupWord: string) => {
     if (!lookupWord.trim()) return
@@ -134,21 +205,74 @@ export function LexiconPopover({
     }
   }, [onClose])
 
-  // Calculate popover positioning within window bounds
-  const top = position ? Math.min(window.innerHeight - 440, Math.max(20, position.y + 12)) : Math.max(60, window.innerHeight / 2 - 220)
-  const left = position ? Math.min(window.innerWidth - 440, Math.max(20, position.x - 180)) : Math.max(20, window.innerWidth / 2 - 200)
+  const handleResizeWidth = useCallback((deltaW: number, edge: 'left' | 'right') => {
+    setBox((prev) => {
+      if (edge === 'left') {
+        const maxWidth = prev.left + prev.width - VIEWPORT_PAD
+        const nextWidth = Math.round(clamp(prev.width + deltaW, MIN_POPOVER_WIDTH, maxWidth))
+        const applied = nextWidth - prev.width
+        return { ...prev, left: prev.left - applied, width: nextWidth }
+      }
+      const maxWidth = window.innerWidth - prev.left - VIEWPORT_PAD
+      const nextWidth = Math.round(clamp(prev.width + deltaW, MIN_POPOVER_WIDTH, maxWidth))
+      return { ...prev, width: nextWidth }
+    })
+  }, [])
+
+  const handleResizeHeight = useCallback((deltaH: number, edge: 'top' | 'bottom') => {
+    setBox((prev) => {
+      if (edge === 'top') {
+        const maxHeight = prev.top + prev.height - VIEWPORT_PAD
+        const nextHeight = Math.round(clamp(prev.height + deltaH, MIN_POPOVER_HEIGHT, maxHeight))
+        const applied = nextHeight - prev.height
+        return { ...prev, top: prev.top - applied, height: nextHeight }
+      }
+      const maxHeight = window.innerHeight - prev.top - VIEWPORT_PAD
+      const nextHeight = Math.round(clamp(prev.height + deltaH, MIN_POPOVER_HEIGHT, maxHeight))
+      return { ...prev, height: nextHeight }
+    })
+  }, [])
+
+  const resetPopoverSize = useCallback(() => {
+    setBox((prev) => {
+      const maxW = Math.max(MIN_POPOVER_WIDTH, window.innerWidth - VIEWPORT_PAD * 2)
+      const maxH = Math.max(MIN_POPOVER_HEIGHT, window.innerHeight - VIEWPORT_PAD * 2)
+      const width = Math.min(DEFAULT_POPOVER_WIDTH, maxW)
+      const height = Math.min(DEFAULT_POPOVER_HEIGHT, maxH)
+      return {
+        left: Math.round(clamp(prev.left, VIEWPORT_PAD, window.innerWidth - width - VIEWPORT_PAD)),
+        top: Math.round(clamp(prev.top, VIEWPORT_PAD, window.innerHeight - height - VIEWPORT_PAD)),
+        width,
+        height,
+      }
+    })
+  }, [])
 
   return (
     <div
       ref={popoverRef}
       style={{
         position: 'fixed',
-        top: `${top}px`,
-        left: `${left}px`,
+        top: `${box.top}px`,
+        left: `${box.left}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
         zIndex: 9999,
       }}
-      className="w-[420px] max-w-[94vw] rounded-2xl border border-sky-500/30 bg-[#0d131f]/95 p-4 shadow-2xl backdrop-blur-md transition-all duration-150 animate-in fade-in zoom-in-95 text-slate-100 font-sans"
+      className="flex flex-col rounded-2xl border border-sky-500/30 bg-[#0d131f]/95 p-4 shadow-2xl backdrop-blur-md text-slate-100 font-sans"
     >
+      <AllSidesResizeHandles
+        label="concordance popover"
+        sideClassName="flex"
+        verticalClassName="flex"
+        cornerClassName="flex"
+        widthReadout={`${box.width}px`}
+        heightReadout={`${box.height}px`}
+        onResizeWidth={handleResizeWidth}
+        onResizeHeight={handleResizeHeight}
+        onResetWidth={resetPopoverSize}
+        onResetHeight={resetPopoverSize}
+      />
       {/* Header */}
       <div className="flex items-center justify-between border-b border-ink-line/60 pb-2 mb-3">
         <div className="flex items-center gap-2">
@@ -211,7 +335,7 @@ export function LexiconPopover({
 
       {/* Main Content Area */}
       {showRecent ? (
-        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+        <div className="space-y-2 flex-1 min-h-0 overflow-y-auto scroll-stable pr-1">
           <p className="text-[0.6875rem] font-semibold text-slate-400 uppercase tracking-wider">
             Recently Looked Up Terms
           </p>
@@ -235,17 +359,17 @@ export function LexiconPopover({
           )}
         </div>
       ) : loading ? (
-        <div className="py-8 text-center space-y-2">
+        <div className="flex-1 flex flex-col items-center justify-center py-8 text-center space-y-2">
           <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
           <p className="text-xs text-slate-400">Consulting AI technical concordance…</p>
         </div>
       ) : error ? (
-        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
+        <div className="flex-1 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
           <p className="font-semibold">Unable to fetch definition</p>
           <p className="text-[0.6875rem] text-rose-300/80 mt-1">{error}</p>
         </div>
       ) : entry ? (
-        <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
+        <div className="space-y-3 flex-1 min-h-0 overflow-y-auto scroll-stable pr-1">
           {/* Term Title & Cache Chip */}
           <div className="flex items-baseline justify-between gap-2">
             <h3
@@ -346,7 +470,7 @@ export function LexiconPopover({
           )}
         </div>
       ) : (
-        <div className="py-4 text-center text-xs text-slate-400">
+        <div className="flex-1 flex items-center justify-center py-4 text-center text-xs text-slate-400">
           Click any word or type in the search bar above to look up its definition.
         </div>
       )}

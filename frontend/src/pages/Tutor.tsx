@@ -11,10 +11,13 @@ import {
 } from '../api/types'
 import { CodeEditor } from '../components/CodeEditor'
 import { NativeDialog } from '../components/NativeDialog'
+import { AllSidesResizeHandles } from '../components/PanelEdgeHandles'
+import { ResizableSplitter } from '../components/ResizableSplitter'
 import { RichText } from '../components/RichText'
 import { dialogs } from '../components/dialogs'
 import { Empty, ErrorNote, Spinner } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
+import { useSplitPaneLayout } from '../hooks/useSplitPaneLayout'
 import { storage } from '../utils/storage'
 
 const PHASE_META: Record<string, { label: string; badge: string }> = {
@@ -98,6 +101,12 @@ export default function Tutor() {
   }>()
 
   // Unconditional hooks above any early return
+  const tutorSplitRef = useRef<HTMLDivElement>(null)
+  const tutorSkillMapRef = useRef<HTMLElement>(null)
+  const tutorLayout = useSplitPaneLayout('memorization.tutorLayout', {
+    leftWidthPercent: 33,
+    editorHeight: 640,
+  })
   const [session, setSession] = useState<TutorSessionOut | null>(null)
   const [sessions, setSessions] = useState<TutorSessionSummary[]>([])
   const [decks, setDecks] = useState<Deck[]>([])
@@ -627,9 +636,20 @@ export default function Tutor() {
 
       {/* Active Session Workspace */}
       {session && (
-        <div className="grid gap-4 lg:grid-cols-12">
+        <div ref={tutorSplitRef} className="flex flex-col lg:flex-row items-stretch gap-4 lg:gap-0 w-full">
           {/* Left Rail: Skill Map */}
-          <aside className="space-y-3 rounded-2xl border border-ink-line bg-ink-soft p-4 lg:col-span-4">
+          <aside
+            ref={tutorSkillMapRef}
+            style={{
+              ['--tutor-left-w' as string]: `${tutorLayout.leftWidthPercent}%`,
+              ...(tutorLayout.leftHeight !== null
+                ? { height: `${tutorLayout.leftHeight}px` }
+                : {}),
+            } as React.CSSProperties}
+            className={`relative space-y-3 rounded-2xl border border-ink-line bg-ink-soft p-4 w-full lg:basis-[var(--tutor-left-w)] lg:shrink-0 lg:grow-0 min-w-0 ${
+              tutorLayout.leftHeight !== null ? 'overflow-y-auto scroll-stable' : ''
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-sky-400">
@@ -757,10 +777,49 @@ export default function Tutor() {
                 </pre>
               )}
             </div>
+            <AllSidesResizeHandles
+              label="skill map"
+              sideClassName="hidden lg:flex"
+              cornerClassName="hidden lg:flex"
+              widthReadout={`${Math.round(tutorLayout.leftWidthPercent)}%`}
+              heightReadout={tutorLayout.leftHeight !== null ? `${tutorLayout.leftHeight}px` : 'Auto'}
+              onResizeWidth={(deltaW) => {
+                const width = tutorSplitRef.current?.getBoundingClientRect().width || 1100
+                tutorLayout.handleHorizontalResize(deltaW, width)
+              }}
+              onResizeHeight={(deltaH) => {
+                const curH = tutorSkillMapRef.current?.getBoundingClientRect().height || 520
+                tutorLayout.handleLeftHeightResize(deltaH, curH)
+              }}
+              onResetWidth={tutorLayout.resetHorizontal}
+              onResetHeight={tutorLayout.resetLeftHeight}
+            />
           </aside>
 
+          <div className="hidden lg:flex items-stretch mx-1">
+            <ResizableSplitter
+              direction="horizontal"
+              ariaLabel="Resize skill map and tutor dialogue"
+              valueNow={Math.round(tutorLayout.leftWidthPercent)}
+              valueMin={8}
+              valueMax={92}
+              liveReadout={`${Math.round(tutorLayout.leftWidthPercent)}%`}
+              onResize={(delta) => {
+                const width = tutorSplitRef.current?.getBoundingClientRect().width || 1100
+                tutorLayout.handleHorizontalResize(delta, width)
+              }}
+              onDoubleClick={tutorLayout.resetHorizontal}
+              collapseTooltip="Drag to resize panels (Double-click to reset)"
+            />
+          </div>
+
           {/* Main Dialogue & Code Scratchpad */}
-          <section className="flex flex-col rounded-2xl border border-ink-line bg-ink-soft lg:col-span-8 min-h-[640px]">
+          <section
+            style={{
+              ['--tutor-dialogue-h' as string]: `${tutorLayout.editorHeight}px`,
+            } as React.CSSProperties}
+            className="relative flex flex-col flex-1 min-w-0 rounded-2xl border border-ink-line bg-ink-soft min-h-[640px] lg:min-h-0 lg:h-[var(--tutor-dialogue-h)]"
+          >
             {/* Current focus bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-line px-4 py-2.5">
               <div className="text-xs">
@@ -921,6 +980,20 @@ export default function Tutor() {
                 </button>
               </div>
             </div>
+            <AllSidesResizeHandles
+              label="tutor dialogue"
+              sideClassName="hidden lg:flex"
+              cornerClassName="hidden lg:flex"
+              widthReadout={`${Math.round(100 - tutorLayout.leftWidthPercent)}%`}
+              heightReadout={`${tutorLayout.editorHeight}px`}
+              onResizeWidth={(deltaW) => {
+                const width = tutorSplitRef.current?.getBoundingClientRect().width || 1100
+                tutorLayout.handleHorizontalResize(-deltaW, width)
+              }}
+              onResizeHeight={(deltaH) => tutorLayout.handleEditorHeightResize(deltaH)}
+              onResetWidth={tutorLayout.resetHorizontal}
+              onResetHeight={tutorLayout.resetEditorHeight}
+            />
           </section>
         </div>
       )}

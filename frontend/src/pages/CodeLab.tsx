@@ -13,7 +13,7 @@ import type {
 import { CodeEditor } from '../components/CodeEditor'
 import { CodeSocraticTutor } from '../components/CodeSocraticTutor'
 import { CodeTestConsole } from '../components/CodeTestConsole'
-import { PanelEdgeHandle } from '../components/PanelEdgeHandles'
+import { AllSidesResizeHandles } from '../components/PanelEdgeHandles'
 import { ResizableSplitter } from '../components/ResizableSplitter'
 import { RichText } from '../components/RichText'
 import { Empty, ErrorNote, Section, Spinner } from '../components/ui'
@@ -875,34 +875,32 @@ export default function CodeLab() {
               )}
             </div>
             </div>
-            <PanelEdgeHandle
-              edge="bottom"
-              ariaLabel="Resize problem description height"
-              liveReadout={splitLayout.leftHeight !== null ? `${splitLayout.leftHeight}px` : 'Auto'}
-              onResize={(_, dy) => {
+            <AllSidesResizeHandles
+              label="problem description"
+              sideClassName="hidden md:flex"
+              cornerClassName="hidden md:flex"
+              disabledEdges={
+                layoutMode !== 'split'
+                  ? ['left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
+                  : []
+              }
+              widthReadout={`${Math.round(splitLayout.leftWidthPercent)}%`}
+              heightReadout={splitLayout.leftHeight !== null ? `${splitLayout.leftHeight}px` : 'Auto'}
+              onResizeWidth={
+                layoutMode === 'split'
+                  ? (deltaW) => {
+                      const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                      splitLayout.handleHorizontalResize(deltaW, width)
+                    }
+                  : undefined
+              }
+              onResizeHeight={(deltaH) => {
                 const curH = leftPaneRef.current?.getBoundingClientRect().height || 560
-                splitLayout.handleLeftHeightResize(dy, curH)
+                splitLayout.handleLeftHeightResize(deltaH, curH)
               }}
-              onDoubleClick={splitLayout.resetLeftHeight}
+              onResetWidth={splitLayout.resetHorizontal}
+              onResetHeight={splitLayout.resetLeftHeight}
             />
-            {layoutMode === 'split' && (
-              <PanelEdgeHandle
-                edge="bottom-right"
-                className="hidden md:flex"
-                ariaLabel="Resize problem description width and height"
-                liveReadout={`${Math.round(splitLayout.leftWidthPercent)}% × ${splitLayout.leftHeight ?? 'Auto'}`}
-                onResize={(dx, dy) => {
-                  const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
-                  const curH = leftPaneRef.current?.getBoundingClientRect().height || 560
-                  splitLayout.handleHorizontalResize(dx, width)
-                  splitLayout.handleLeftHeightResize(dy, curH)
-                }}
-                onDoubleClick={() => {
-                  splitLayout.resetHorizontal()
-                  splitLayout.resetLeftHeight()
-                }}
-              />
-            )}
           </div>
           )}
 
@@ -947,15 +945,29 @@ export default function CodeLab() {
                     void api.updateMe({ grading_model: m }).then(() => refresh())
                   }}
                 />
-                {!wsConfig.codeLabModules.testConsole && (
-                  <PanelEdgeHandle
-                    edge="bottom"
-                    ariaLabel="Resize code editor height"
-                    liveReadout={`${splitLayout.editorHeight}px`}
-                    onResize={(_, dy) => splitLayout.handleEditorHeightResize(dy)}
-                    onDoubleClick={splitLayout.resetEditorHeight}
-                  />
-                )}
+                <AllSidesResizeHandles
+                  label="code editor"
+                  sideClassName="hidden md:flex"
+                  cornerClassName="hidden md:flex"
+                  disabledEdges={
+                    layoutMode !== 'split'
+                      ? ['left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
+                      : []
+                  }
+                  widthReadout={`${Math.round(100 - splitLayout.leftWidthPercent)}%`}
+                  heightReadout={`${splitLayout.editorHeight}px`}
+                  onResizeWidth={
+                    layoutMode === 'split'
+                      ? (deltaW) => {
+                          const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                          splitLayout.handleHorizontalResize(-deltaW, width)
+                        }
+                      : undefined
+                  }
+                  onResizeHeight={(deltaH) => splitLayout.handleEditorHeightResize(deltaH)}
+                  onResetWidth={splitLayout.resetHorizontal}
+                  onResetHeight={splitLayout.resetEditorHeight}
+                />
               </div>
 
               {/* Test Console Container (modular) */}
@@ -986,12 +998,28 @@ export default function CodeLab() {
                       heightPx={splitLayout.consoleHeight}
                       onToggleCollapse={() => toggleCodeLabModule('testConsole')}
                     />
-                    <PanelEdgeHandle
-                      edge="bottom"
-                      ariaLabel="Resize test console height"
-                      liveReadout={`Console ${splitLayout.consoleHeight}px`}
-                      onResize={(_, dy) => splitLayout.handleConsoleBottomResize(dy)}
-                      onDoubleClick={splitLayout.resetConsoleHeight}
+                    <AllSidesResizeHandles
+                      label="test console"
+                      sideClassName="hidden md:flex"
+                      cornerClassName="hidden md:flex"
+                      disabledEdges={
+                        layoutMode !== 'split'
+                          ? ['left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
+                          : []
+                      }
+                      widthReadout={`${Math.round(100 - splitLayout.leftWidthPercent)}%`}
+                      heightReadout={`Console ${splitLayout.consoleHeight}px`}
+                      onResizeWidth={
+                        layoutMode === 'split'
+                          ? (deltaW) => {
+                              const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                              splitLayout.handleHorizontalResize(-deltaW, width)
+                            }
+                          : undefined
+                      }
+                      onResizeHeight={(deltaH) => splitLayout.handleConsoleBottomResize(deltaH)}
+                      onResetWidth={splitLayout.resetHorizontal}
+                      onResetHeight={splitLayout.resetConsoleHeight}
                     />
                   </div>
                 </>

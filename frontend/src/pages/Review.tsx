@@ -47,11 +47,9 @@ import { HighlightColorPicker } from '../components/HighlightColorPicker'
 import { copyLearningSummaryToClipboard } from '../utils/learningSummaryExport'
 import TiledEditorPane, { type TilePaneTab } from '../components/TiledEditorPane'
 import { ResizableSplitter } from '../components/ResizableSplitter'
-import { PanelEdgeHandle } from '../components/PanelEdgeHandles'
+import { AllSidesResizeHandles, PanelEdgeHandle } from '../components/PanelEdgeHandles'
 import {
   LEXICON_HIDE_DRAG_PX,
-  WORKBENCH_BOUNDS,
-  lexiconRightEdgeDragCollapses,
   useWorkbenchLayout,
 } from '../hooks/useWorkbenchLayout'
 import { useBlitzSprint } from '../hooks/useBlitzSprint'
@@ -355,8 +353,7 @@ export default function Review() {
   const lessonGateLexiconRef = useRef<HTMLElement>(null)
   const lessonGateCardRef = useRef<HTMLDivElement>(null)
   const [lexiconExpandSignal, setLexiconExpandSignal] = useState(0)
-  const [lexiconCollapseSignal, setLexiconCollapseSignal] = useState(0)
-  // One drag on the lexicon's right edge (or its rail): where it started and how far it went.
+  // One drag on the lexicon rail: how far right it was dragged to hide it.
   const lexiconEdgeDragRef = useRef({ startWidth: 0, totalDx: 0, done: false })
 
   const isCurrentCodeCard = useMemo(() => {
@@ -2710,15 +2707,20 @@ export default function Review() {
             onOpenDeckViewer={openDeckViewer}
             fromViewer={openedFromDeckViewer}
           />
-          <div className="flex flex-col xl:flex-row items-start justify-center gap-4 max-w-[1950px] mx-auto px-2 sm:px-4">
+          <div className="flex flex-col xl:flex-row items-start justify-center gap-4 w-full max-w-none mx-auto px-2 sm:px-4">
             <div
               ref={lessonGateCardRef}
-              style={
-                workbenchLayout.classicCardWidth !== null
+              style={{
+                ...(workbenchLayout.classicCardWidth !== null
                   ? { maxWidth: `${workbenchLayout.classicCardWidth}px` }
-                  : undefined
-              }
-              className="relative flex-1 w-full max-w-4xl min-w-0"
+                  : {}),
+                ...(workbenchLayout.classicCardHeight !== null
+                  ? { height: `${workbenchLayout.classicCardHeight}px` }
+                  : {}),
+              }}
+              className={`relative flex-1 w-full max-w-4xl min-w-0 ${
+                workbenchLayout.classicCardHeight !== null ? 'overflow-y-auto scroll-stable' : ''
+              }`}
             >
               <LessonGate
                 item={item}
@@ -2732,35 +2734,30 @@ export default function Review() {
                 onActiveModelChange={(m) => void handleSwitchModel(m)}
                 onLessonUpdated={setLesson}
               />
-              <PanelEdgeHandle
-                edge="left"
-                className="hidden lg:flex"
-                ariaLabel="Resize lesson card left edge"
-                liveReadout={
+              <AllSidesResizeHandles
+                label="lesson card"
+                sideClassName="hidden lg:flex"
+                cornerClassName="hidden lg:flex"
+                widthReadout={
                   workbenchLayout.classicCardWidth !== null
                     ? `${workbenchLayout.classicCardWidth}px`
                     : 'Auto'
                 }
-                onResize={(dx) => {
-                  const curW = lessonGateCardRef.current?.getBoundingClientRect().width || 800
-                  workbenchLayout.handleClassicCardWidthResize(-dx, curW)
-                }}
-                onDoubleClick={workbenchLayout.resetClassicCardWidth}
-              />
-              <PanelEdgeHandle
-                edge="right"
-                className="hidden lg:flex"
-                ariaLabel="Resize lesson card right edge"
-                liveReadout={
-                  workbenchLayout.classicCardWidth !== null
-                    ? `${workbenchLayout.classicCardWidth}px`
+                heightReadout={
+                  workbenchLayout.classicCardHeight !== null
+                    ? `${workbenchLayout.classicCardHeight}px`
                     : 'Auto'
                 }
-                onResize={(dx) => {
+                onResizeWidth={(deltaW) => {
                   const curW = lessonGateCardRef.current?.getBoundingClientRect().width || 800
-                  workbenchLayout.handleClassicCardWidthResize(dx, curW)
+                  workbenchLayout.handleClassicCardWidthResize(deltaW, curW)
                 }}
-                onDoubleClick={workbenchLayout.resetClassicCardWidth}
+                onResizeHeight={(deltaH) => {
+                  const curH = lessonGateCardRef.current?.getBoundingClientRect().height || 640
+                  workbenchLayout.handleClassicCardHeightResize(deltaH, curH)
+                }}
+                onResetWidth={workbenchLayout.resetClassicCardWidth}
+                onResetHeight={workbenchLayout.resetClassicCardHeight}
               />
             </div>
             <div className="hidden xl:flex items-stretch self-stretch">
@@ -2769,7 +2766,7 @@ export default function Review() {
                 ariaLabel="Resize lexicon panel width"
                 valueNow={workbenchLayout.lexiconWidth}
                 valueMin={160}
-                valueMax={760}
+                valueMax={1400}
                 liveReadout={`${workbenchLayout.lexiconWidth}px`}
                 onResize={(delta) => workbenchLayout.handleLexiconWidthResize(delta, 'right')}
                 onDoubleClick={workbenchLayout.resetLexiconWidth}
@@ -2793,34 +2790,23 @@ export default function Review() {
                 codeLanguage={codeLanguage}
                 heightPx={workbenchLayout.lexiconHeight}
               />
-              <PanelEdgeHandle
-                edge="bottom"
-                ariaLabel="Resize lexicon panel height"
-                liveReadout={
+              <AllSidesResizeHandles
+                label="lexicon panel"
+                sideClassName="hidden xl:flex"
+                cornerClassName="hidden xl:flex"
+                widthReadout={`${workbenchLayout.lexiconWidth}px`}
+                heightReadout={
                   workbenchLayout.lexiconHeight !== null
                     ? `${workbenchLayout.lexiconHeight}px`
                     : 'Auto'
                 }
-                onResize={(_, dy) => {
+                onResizeWidth={(deltaW) => workbenchLayout.handleLexiconWidthDelta(deltaW)}
+                onResizeHeight={(deltaH) => {
                   const curH = lessonGateLexiconRef.current?.getBoundingClientRect().height || 480
-                  workbenchLayout.handleLexiconHeightResize(dy, curH)
+                  workbenchLayout.handleLexiconHeightResize(deltaH, curH)
                 }}
-                onDoubleClick={workbenchLayout.resetLexiconHeight}
-              />
-              <PanelEdgeHandle
-                edge="bottom-left"
-                className="hidden xl:flex"
-                ariaLabel="Resize lexicon panel width and height"
-                liveReadout={`${workbenchLayout.lexiconWidth}px × ${workbenchLayout.lexiconHeight ?? 'Auto'}`}
-                onResize={(dx, dy) => {
-                  const curH = lessonGateLexiconRef.current?.getBoundingClientRect().height || 480
-                  workbenchLayout.handleLexiconWidthResize(dx, 'right')
-                  workbenchLayout.handleLexiconHeightResize(dy, curH)
-                }}
-                onDoubleClick={() => {
-                  workbenchLayout.resetLexiconWidth()
-                  workbenchLayout.resetLexiconHeight()
-                }}
+                onResetWidth={workbenchLayout.resetLexiconWidth}
+                onResetHeight={workbenchLayout.resetLexiconHeight}
               />
             </aside>
           </div>
@@ -3712,21 +3698,30 @@ export default function Review() {
                 )}
               </div>
               {!inPopout && (
-                <PanelEdgeHandle
-                  edge="top"
-                  ariaLabel="Resize code editor height from the top"
-                  liveReadout={`${workbenchLayout.editorHeight}px`}
-                  onResize={(_, dy) => workbenchLayout.handleEditorHeightResize(-dy)}
-                  onDoubleClick={workbenchLayout.resetEditorHeight}
-                />
-              )}
-              {!inPopout && (workbenchLayout.consoleCollapsed || isRightDock) && (
-                <PanelEdgeHandle
-                  edge="bottom"
-                  ariaLabel="Resize code editor height"
-                  liveReadout={`${workbenchLayout.editorHeight}px`}
-                  onResize={(_, dy) => workbenchLayout.handleEditorHeightResize(dy)}
-                  onDoubleClick={workbenchLayout.resetEditorHeight}
+                <AllSidesResizeHandles
+                  label="code editor"
+                  sideClassName="hidden lg:flex"
+                  cornerClassName="hidden lg:flex"
+                  disabledEdges={
+                    workbenchLayout.isStacked
+                      ? ['left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
+                      : []
+                  }
+                  widthReadout={`${Math.round(100 - workbenchLayout.leftWidthPercent)}%`}
+                  heightReadout={`${workbenchLayout.editorHeight}px`}
+                  onResizeWidth={
+                    !workbenchLayout.isStacked
+                      ? (deltaW) => {
+                          const width =
+                            workbenchContainerRef.current?.getBoundingClientRect().width || 1200
+                          const deltaMain = workbenchLayout.columnsSwapped ? deltaW : -deltaW
+                          workbenchLayout.handleMainResize(deltaMain, width)
+                        }
+                      : undefined
+                  }
+                  onResizeHeight={(deltaH) => workbenchLayout.handleEditorHeightResize(deltaH)}
+                  onResetWidth={workbenchLayout.resetMainSplit}
+                  onResetHeight={workbenchLayout.resetEditorHeight}
                 />
               )}
             </div>
@@ -3821,8 +3816,8 @@ export default function Review() {
                   }
                   className={
                     inPopout
-                      ? 'w-full min-w-0 lg:basis-[var(--console-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px] h-full min-h-0 flex flex-col border-l border-[#2a2d34]'
-                      : 'w-full min-w-0 lg:basis-[var(--console-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px]'
+                      ? 'relative w-full min-w-0 lg:basis-[var(--console-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px] h-full min-h-0 flex flex-col border-l border-[#2a2d34]'
+                      : 'relative w-full min-w-0 lg:basis-[var(--console-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px]'
                   }
                 >
                   <CodeTestConsole
@@ -3836,6 +3831,22 @@ export default function Review() {
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
                     flush={inPopout}
                   />
+                  {!inPopout && (
+                    <AllSidesResizeHandles
+                      label="testcases console"
+                      sideClassName="hidden lg:flex"
+                      cornerClassName="hidden lg:flex"
+                      widthReadout={`${Math.round(workbenchLayout.consoleWidthPercent)}%`}
+                      heightReadout={`${workbenchLayout.editorHeight}px`}
+                      onResizeWidth={(deltaW) => {
+                        const width = workbenchRowRef.current?.getBoundingClientRect().width || 900
+                        workbenchLayout.handleConsoleWidthResize(-deltaW, width)
+                      }}
+                      onResizeHeight={(deltaH) => workbenchLayout.handleEditorHeightResize(deltaH)}
+                      onResetWidth={workbenchLayout.resetConsoleWidth}
+                      onResetHeight={workbenchLayout.resetEditorHeight}
+                    />
+                  )}
                 </div>
               )
             ) : (
@@ -3918,12 +3929,30 @@ export default function Review() {
                     heightPx={workbenchLayout.consoleHeight}
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
                   />
-                  <PanelEdgeHandle
-                    edge="bottom"
-                    ariaLabel="Resize testcases console height"
-                    liveReadout={`Console ${workbenchLayout.consoleHeight}px`}
-                    onResize={(_, dy) => workbenchLayout.handleConsoleBottomResize(dy)}
-                    onDoubleClick={workbenchLayout.resetConsoleHeight}
+                  <AllSidesResizeHandles
+                    label="testcases console"
+                    sideClassName="hidden lg:flex"
+                    cornerClassName="hidden lg:flex"
+                    disabledEdges={
+                      workbenchLayout.isStacked
+                        ? ['left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
+                        : []
+                    }
+                    widthReadout={`${Math.round(100 - workbenchLayout.leftWidthPercent)}%`}
+                    heightReadout={`${workbenchLayout.consoleHeight}px`}
+                    onResizeWidth={
+                      !workbenchLayout.isStacked
+                        ? (deltaW) => {
+                            const width =
+                              workbenchContainerRef.current?.getBoundingClientRect().width || 1200
+                            const deltaMain = workbenchLayout.columnsSwapped ? deltaW : -deltaW
+                            workbenchLayout.handleMainResize(deltaMain, width)
+                          }
+                        : undefined
+                    }
+                    onResizeHeight={(deltaH) => workbenchLayout.handleConsoleBottomResize(deltaH)}
+                    onResetWidth={workbenchLayout.resetMainSplit}
+                    onResetHeight={workbenchLayout.resetConsoleHeight}
                   />
                 </div>
               )
@@ -4132,7 +4161,7 @@ export default function Review() {
                   ariaLabel="Resize popout lexicon sidebar width"
                   valueNow={workbenchLayout.lexiconWidth}
                   valueMin={160}
-                  valueMax={760}
+                  valueMax={1400}
                   liveReadout={`${workbenchLayout.lexiconWidth}px`}
                   onResize={(delta) => workbenchLayout.handleLexiconWidthResize(delta, 'right')}
                   onDoubleClick={workbenchLayout.resetLexiconWidth}
@@ -4147,7 +4176,7 @@ export default function Review() {
                 }
                 className={
                   popoutShowLexicon
-                    ? 'min-w-0 max-w-[55vw] shrink-0 border-l border-[#2a2d34] bg-[#111318] h-full min-h-0 flex flex-col overflow-hidden'
+                    ? 'relative min-w-0 max-w-[80vw] shrink-0 border-l border-[#2a2d34] bg-[#111318] h-full min-h-0 flex flex-col overflow-hidden'
                     : 'hidden'
                 }
               >
@@ -4164,6 +4193,15 @@ export default function Review() {
                 onLookupTriggered={() => setPopoutShowLexicon(true)}
                 onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
               />
+              {popoutShowLexicon && (
+                <AllSidesResizeHandles
+                  label="popout lexicon sidebar"
+                  sideClassName="flex"
+                  widthReadout={`${workbenchLayout.lexiconWidth}px`}
+                  onResizeWidth={(deltaW) => workbenchLayout.handleLexiconWidthDelta(deltaW)}
+                  onResetWidth={workbenchLayout.resetLexiconWidth}
+                />
+              )}
               </aside>
             </>
           )}
@@ -5267,68 +5305,40 @@ export default function Review() {
                 </div>
               )}
                 </div>
-                <PanelEdgeHandle
-                  edge="top"
-                  ariaLabel="Resize problem panel height from the top"
-                  liveReadout={
+                <AllSidesResizeHandles
+                  label="problem panel"
+                  sideClassName="hidden lg:flex"
+                  cornerClassName="hidden lg:flex"
+                  disabledEdges={
+                    workbenchLayout.isStacked || (isIdePoppedOut && popoutBoxCollapsed)
+                      ? ['left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
+                      : []
+                  }
+                  widthReadout={`${Math.round(workbenchLayout.leftWidthPercent)}%`}
+                  heightReadout={
                     workbenchLayout.problemHeight !== null
                       ? `${workbenchLayout.problemHeight}px`
                       : 'Auto'
                   }
-                  onResize={(_, dy) => {
+                  onResizeWidth={
+                    !workbenchLayout.isStacked && !(isIdePoppedOut && popoutBoxCollapsed)
+                      ? (deltaW) => {
+                          const width =
+                            workbenchContainerRef.current?.getBoundingClientRect().width || 1200
+                          workbenchLayout.handleMainResize(
+                            workbenchLayout.columnsSwapped ? -deltaW : deltaW,
+                            width,
+                          )
+                        }
+                      : undefined
+                  }
+                  onResizeHeight={(deltaH) => {
                     const curH = problemPanelRef.current?.getBoundingClientRect().height || 500
-                    workbenchLayout.handleProblemHeightResize(-dy, curH)
+                    workbenchLayout.handleProblemHeightResize(deltaH, curH)
                   }}
-                  onDoubleClick={workbenchLayout.resetProblemHeight}
+                  onResetWidth={workbenchLayout.resetMainSplit}
+                  onResetHeight={workbenchLayout.resetProblemHeight}
                 />
-                {!workbenchLayout.isStacked && !(isIdePoppedOut && popoutBoxCollapsed) && (
-                  <PanelEdgeHandle
-                    edge={workbenchLayout.columnsSwapped ? 'right' : 'left'}
-                    className="hidden lg:flex"
-                    ariaLabel="Resize problem panel width from its outer edge"
-                    liveReadout={`${Math.round(workbenchLayout.leftWidthPercent)}%`}
-                    onResize={(dx) => {
-                      // The outer edge moves opposite to the inner splitter.
-                      const width = workbenchContainerRef.current?.getBoundingClientRect().width || 1200
-                      workbenchLayout.handleMainResize(-dx, width)
-                    }}
-                    onDoubleClick={workbenchLayout.resetMainSplit}
-                  />
-                )}
-                {!workbenchLayout.isStacked && (
-                  <PanelEdgeHandle
-                    edge="bottom"
-                    ariaLabel="Resize problem panel height"
-                    liveReadout={
-                      workbenchLayout.problemHeight !== null
-                        ? `${workbenchLayout.problemHeight}px`
-                        : 'Auto'
-                    }
-                    onResize={(_, dy) => {
-                      const curH = problemPanelRef.current?.getBoundingClientRect().height || 500
-                      workbenchLayout.handleProblemHeightResize(dy, curH)
-                    }}
-                    onDoubleClick={workbenchLayout.resetProblemHeight}
-                  />
-                )}
-                {!workbenchLayout.isStacked && !(isIdePoppedOut && popoutBoxCollapsed) && (
-                  <PanelEdgeHandle
-                    edge={workbenchLayout.columnsSwapped ? 'bottom-left' : 'bottom-right'}
-                    className="hidden lg:flex"
-                    ariaLabel="Resize problem panel width and height"
-                    liveReadout={`${Math.round(workbenchLayout.leftWidthPercent)}% × ${workbenchLayout.problemHeight ?? 'Auto'}`}
-                    onResize={(dx, dy) => {
-                      const width = workbenchContainerRef.current?.getBoundingClientRect().width || 1200
-                      const curH = problemPanelRef.current?.getBoundingClientRect().height || 500
-                      workbenchLayout.handleMainResize(dx, width)
-                      workbenchLayout.handleProblemHeightResize(dy, curH)
-                    }}
-                    onDoubleClick={() => {
-                      workbenchLayout.resetMainSplit()
-                      workbenchLayout.resetProblemHeight()
-                    }}
-                  />
-                )}
               </div>
             )}
 
@@ -5557,7 +5567,6 @@ export default function Review() {
                     onCollapseChange={setWorkbenchMarginCollapsed}
                     codeLanguage={codeLanguage}
                     forceExpandSignal={lexiconExpandSignal}
-                    forceCollapseSignal={lexiconCollapseSignal}
                     onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
                   />
                   <PanelEdgeHandle
@@ -5602,7 +5611,7 @@ export default function Review() {
                       ariaLabel="Resize lexicon margin width"
                       valueNow={workbenchLayout.lexiconWidth}
                       valueMin={160}
-                      valueMax={760}
+                      valueMax={1400}
                       liveReadout={`${workbenchLayout.lexiconWidth}px`}
                       onResize={(delta) => workbenchLayout.handleLexiconWidthResize(delta, 'right')}
                       onDoubleClick={workbenchLayout.resetLexiconWidth}
@@ -5627,82 +5636,25 @@ export default function Review() {
                       codeLanguage={codeLanguage}
                       heightPx={workbenchLayout.lexiconHeight}
                       forceExpandSignal={lexiconExpandSignal}
-                      forceCollapseSignal={lexiconCollapseSignal}
                       onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
                     />
-                    <PanelEdgeHandle
-                      edge="top"
-                      ariaLabel="Resize lexicon panel height from the top"
-                      liveReadout={
+                    <AllSidesResizeHandles
+                      label="lexicon panel"
+                      sideClassName="hidden xl:flex"
+                      cornerClassName="hidden xl:flex"
+                      widthReadout={`${workbenchLayout.lexiconWidth}px`}
+                      heightReadout={
                         workbenchLayout.lexiconHeight !== null
                           ? `${workbenchLayout.lexiconHeight}px`
                           : 'Auto'
                       }
-                      onResize={(_, dy) => {
+                      onResizeWidth={(deltaW) => workbenchLayout.handleLexiconWidthDelta(deltaW)}
+                      onResizeHeight={(deltaH) => {
                         const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
-                        workbenchLayout.handleLexiconHeightResize(-dy, curH)
+                        workbenchLayout.handleLexiconHeightResize(deltaH, curH)
                       }}
-                      onDoubleClick={workbenchLayout.resetLexiconHeight}
-                    />
-                    <PanelEdgeHandle
-                      edge="right"
-                      className="hidden xl:flex"
-                      ariaLabel="Resize lexicon panel from its right edge; drag far right to fold it"
-                      tooltip="Drag right to narrow, keep going to fold into the rail; drag left to widen"
-                      liveReadout={`${workbenchLayout.lexiconWidth}px`}
-                      onResizeStart={() => {
-                        lexiconEdgeDragRef.current = {
-                          startWidth: workbenchLayout.lexiconWidth,
-                          totalDx: 0,
-                          done: false,
-                        }
-                      }}
-                      onResize={(dx) => {
-                        const drag = lexiconEdgeDragRef.current
-                        if (drag.done) return
-                        drag.totalDx += dx
-                        if (lexiconRightEdgeDragCollapses(drag.startWidth, drag.totalDx)) {
-                          drag.done = true
-                          // The drag has pinned it at minimum width; reopening
-                          // should bring back the width it had before.
-                          const min = WORKBENCH_BOUNDS.lexiconWidth.min
-                          workbenchLayout.handleLexiconWidthResize(-(Math.max(drag.startWidth, min) - min), 'right')
-                          setLexiconCollapseSignal((n) => n + 1)
-                          return
-                        }
-                        // Right narrows (the panel is pushed off-screen), left widens.
-                        workbenchLayout.handleLexiconWidthResize(dx, 'right')
-                      }}
-                      onDoubleClick={workbenchLayout.resetLexiconWidth}
-                    />
-                    <PanelEdgeHandle
-                      edge="bottom"
-                      ariaLabel="Resize lexicon panel height"
-                      liveReadout={
-                        workbenchLayout.lexiconHeight !== null
-                          ? `${workbenchLayout.lexiconHeight}px`
-                          : 'Auto'
-                      }
-                      onResize={(_, dy) => {
-                        const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
-                        workbenchLayout.handleLexiconHeightResize(dy, curH)
-                      }}
-                      onDoubleClick={workbenchLayout.resetLexiconHeight}
-                    />
-                    <PanelEdgeHandle
-                      edge="bottom-left"
-                      className="hidden xl:flex"
-                      ariaLabel="Resize lexicon panel width and height"
-                      liveReadout={`${workbenchLayout.lexiconWidth}px × ${workbenchLayout.lexiconHeight ?? 'Auto'}`}
-                      onResize={(dx, dy) => {
-                        const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
-                        workbenchLayout.handleLexiconWidthResize(dx, 'right')
-                        workbenchLayout.handleLexiconHeightResize(dy, curH)
-                      }}
-                      onDoubleClick={() => {
-                        workbenchLayout.resetLexiconWidth()
-                        workbenchLayout.resetLexiconHeight()
-                      }}
+                      onResetWidth={workbenchLayout.resetLexiconWidth}
+                      onResetHeight={workbenchLayout.resetLexiconHeight}
                     />
                   </aside>
                 </>
@@ -5716,15 +5668,18 @@ export default function Review() {
           <div
             className={`flex flex-col ${
               wsConfig.lexiconDockSide === 'left' ? 'xl:flex-row-reverse' : 'xl:flex-row'
-            } items-start justify-center gap-6 xl:gap-0 max-w-[1950px] mx-auto px-1 sm:px-2`}
+            } items-start justify-center gap-6 xl:gap-0 w-full max-w-none mx-auto px-1 sm:px-2`}
           >
             <div
               ref={classicCardRef}
-              style={
-                workbenchLayout.classicCardWidth !== null
+              style={{
+                ...(workbenchLayout.classicCardWidth !== null
                   ? { maxWidth: `${workbenchLayout.classicCardWidth}px` }
-                  : undefined
-              }
+                  : {}),
+                ...(workbenchLayout.classicCardHeight !== null
+                  ? { height: `${workbenchLayout.classicCardHeight}px` }
+                  : {}),
+              }}
               className={`relative flex-1 w-full min-w-0 ${
                 workbenchLayout.classicCardWidth !== null
                   ? ''
@@ -5732,45 +5687,38 @@ export default function Review() {
                       wsConfig.canvasWidth,
                       wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden',
                     )
+              } ${
+                workbenchLayout.classicCardHeight !== null ? 'overflow-y-auto scroll-stable' : ''
               }`}
             >
-              <PanelEdgeHandle
-                edge="left"
-                className="hidden lg:flex"
-                ariaLabel="Resize card width from left edge"
-                liveReadout={
+              <AllSidesResizeHandles
+                label="review card"
+                sideClassName="hidden lg:flex"
+                cornerClassName="hidden lg:flex"
+                widthReadout={
                   workbenchLayout.classicCardWidth !== null
                     ? `${workbenchLayout.classicCardWidth}px`
                     : 'Auto'
                 }
-                onResize={(dx) => {
+                heightReadout={
+                  workbenchLayout.classicCardHeight !== null
+                    ? `${workbenchLayout.classicCardHeight}px`
+                    : 'Auto'
+                }
+                onResizeWidth={(deltaW) => {
                   const curW = classicCardRef.current?.getBoundingClientRect().width || 820
                   const mult =
                     wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden'
                       ? 1
                       : 2
-                  workbenchLayout.handleClassicCardWidthResize(-dx * mult, curW)
+                  workbenchLayout.handleClassicCardWidthResize(deltaW * mult, curW)
                 }}
-                onDoubleClick={workbenchLayout.resetClassicCardWidth}
-              />
-              <PanelEdgeHandle
-                edge="right"
-                className="hidden lg:flex"
-                ariaLabel="Resize card width from right edge"
-                liveReadout={
-                  workbenchLayout.classicCardWidth !== null
-                    ? `${workbenchLayout.classicCardWidth}px`
-                    : 'Auto'
-                }
-                onResize={(dx) => {
-                  const curW = classicCardRef.current?.getBoundingClientRect().width || 820
-                  const mult =
-                    wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden'
-                      ? 1
-                      : 2
-                  workbenchLayout.handleClassicCardWidthResize(dx * mult, curW)
+                onResizeHeight={(deltaH) => {
+                  const curH = classicCardRef.current?.getBoundingClientRect().height || 640
+                  workbenchLayout.handleClassicCardHeightResize(deltaH, curH)
                 }}
-                onDoubleClick={workbenchLayout.resetClassicCardWidth}
+                onResetWidth={workbenchLayout.resetClassicCardWidth}
+                onResetHeight={workbenchLayout.resetClassicCardHeight}
               />
               <div className={`card ${isCodeCard && tiledTabs ? 'max-w-6xl' : 'w-full'} mx-auto`}>
                 {/* Clean unboxed typographic metadata + compact action strip */}
@@ -7391,7 +7339,7 @@ export default function Review() {
                     ariaLabel="Resize lexicon panel width"
                     valueNow={workbenchLayout.lexiconWidth}
                     valueMin={160}
-                    valueMax={760}
+                    valueMax={1400}
                     liveReadout={`${workbenchLayout.lexiconWidth}px`}
                     onResize={(delta) =>
                       workbenchLayout.handleLexiconWidthResize(
@@ -7420,37 +7368,23 @@ export default function Review() {
                     codeLanguage={codeLanguage}
                     heightPx={workbenchLayout.lexiconHeight}
                   />
-                  <PanelEdgeHandle
-                    edge="bottom"
-                    ariaLabel="Resize lexicon panel height"
-                    liveReadout={
+                  <AllSidesResizeHandles
+                    label="lexicon panel"
+                    sideClassName="hidden xl:flex"
+                    cornerClassName="hidden xl:flex"
+                    widthReadout={`${workbenchLayout.lexiconWidth}px`}
+                    heightReadout={
                       workbenchLayout.lexiconHeight !== null
                         ? `${workbenchLayout.lexiconHeight}px`
                         : 'Auto'
                     }
-                    onResize={(_, dy) => {
+                    onResizeWidth={(deltaW) => workbenchLayout.handleLexiconWidthDelta(deltaW)}
+                    onResizeHeight={(deltaH) => {
                       const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
-                      workbenchLayout.handleLexiconHeightResize(dy, curH)
+                      workbenchLayout.handleLexiconHeightResize(deltaH, curH)
                     }}
-                    onDoubleClick={workbenchLayout.resetLexiconHeight}
-                  />
-                  <PanelEdgeHandle
-                    edge={wsConfig.lexiconDockSide === 'left' ? 'bottom-right' : 'bottom-left'}
-                    className="hidden xl:flex"
-                    ariaLabel="Resize lexicon panel width and height"
-                    liveReadout={`${workbenchLayout.lexiconWidth}px × ${workbenchLayout.lexiconHeight ?? 'Auto'}`}
-                    onResize={(dx, dy) => {
-                      const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
-                      workbenchLayout.handleLexiconWidthResize(
-                        dx,
-                        wsConfig.lexiconDockSide === 'left' ? 'left' : 'right',
-                      )
-                      workbenchLayout.handleLexiconHeightResize(dy, curH)
-                    }}
-                    onDoubleClick={() => {
-                      workbenchLayout.resetLexiconWidth()
-                      workbenchLayout.resetLexiconHeight()
-                    }}
+                    onResetWidth={workbenchLayout.resetLexiconWidth}
+                    onResetHeight={workbenchLayout.resetLexiconHeight}
                   />
                 </aside>
               </>

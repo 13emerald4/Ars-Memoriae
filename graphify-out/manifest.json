@@ -1182,9 +1182,9 @@
     "semantic_hash": ""
   },
   "frontend/src/App.tsx": {
-    "mtime": 1795822743.352984,
-    "seen": 1795823149.7125494,
-    "ast_hash": "4e964c3cee370db58090192991ef8fad",
+    "mtime": 1796163174.9973404,
+    "seen": 1796163560.898136,
+    "ast_hash": "43686e109069cd9f7b99bbe935226b17",
     "semantic_hash": ""
   },
   "frontend/src/api/client.ts": {
@@ -1290,9 +1290,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/LexiconPopover.tsx": {
-    "mtime": 1795612658.4029734,
-    "seen": 1795613813.343434,
-    "ast_hash": "1b496a315188debb8f87c36cb04074e9",
+    "mtime": 1796163369.8241937,
+    "seen": 1796163560.898136,
+    "ast_hash": "36bc1c53f43a01f0f2b81e80cd57119e",
     "semantic_hash": ""
   },
   "frontend/src/components/MarginLexiconPanel.tsx": {
@@ -1314,9 +1314,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/SavedCardsDrawer.tsx": {
-    "mtime": 1795612658.4069724,
-    "seen": 1795613813.343434,
-    "ast_hash": "71304d4e8f960463ae33686c187feceb",
+    "mtime": 1796163373.1834388,
+    "seen": 1796163560.898136,
+    "ast_hash": "24d23c08eddfc31e1851dd23a4375510",
     "semantic_hash": ""
   },
   "frontend/src/components/SessionTimer.tsx": {
@@ -1350,9 +1350,9 @@
     "semantic_hash": ""
   },
   "frontend/src/hooks/useWorkbenchLayout.ts": {
-    "mtime": 1796145559.7983308,
-    "seen": 1796146000.6040885,
-    "ast_hash": "98f678a3e3638115bf201c6b3c8d1863",
+    "mtime": 1796163173.1435535,
+    "seen": 1796163560.898136,
+    "ast_hash": "639703630339ae5370aa1612450a9320",
     "semantic_hash": ""
   },
   "frontend/src/main.tsx": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/CodeLab.tsx": {
-    "mtime": 1796081016.2325244,
-    "seen": 1796081138.3860865,
-    "ast_hash": "2e167d4f5db11c8b20b7df746acd098d",
+    "mtime": 1796163331.01791,
+    "seen": 1796163560.898136,
+    "ast_hash": "2c8b5ae978621bbbb0b16c3f00203b68",
     "semantic_hash": ""
   },
   "frontend/src/pages/Decks.tsx": {
@@ -1374,9 +1374,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/FundamentalsStudio.tsx": {
-    "mtime": 1796080953.2986045,
-    "seen": 1796081138.3860865,
-    "ast_hash": "138bef6c1edbecb78b5249c007753d3e",
+    "mtime": 1796163333.9114008,
+    "seen": 1796163560.898136,
+    "ast_hash": "0afd564dfd8794aeb59d942b13750a50",
     "semantic_hash": ""
   },
   "frontend/src/pages/Login.tsx": {
@@ -1392,9 +1392,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796147696.7314467,
-    "seen": 1796147987.738567,
-    "ast_hash": "b9765913f07b9b025755c15ed3a2f408",
+    "mtime": 1796163454.2757473,
+    "seen": 1796163560.898136,
+    "ast_hash": "fe5e1ec15831ca8f21ad29bbfe60e057",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
@@ -2532,9 +2532,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Tutor.tsx": {
-    "mtime": 1795966264.4688675,
-    "seen": 1795966398.8351383,
-    "ast_hash": "06ac4ae194d037878340acde2cd90441",
+    "mtime": 1796163339.5651217,
+    "seen": 1796163560.898136,
+    "ast_hash": "23af586c31c7404d208bcb3807210b68",
     "semantic_hash": ""
   },
   ".agents/skills/socratic-tutor/SKILL.md": {
@@ -2592,15 +2592,15 @@
     "semantic_hash": ""
   },
   "frontend/src/__tests__/useWorkbenchLayout.test.ts": {
-    "mtime": 1796145559.7916973,
-    "seen": 1796146000.6040885,
-    "ast_hash": "bb682c28425f70a8ba102a6748e9ac5f",
+    "mtime": 1796163377.880113,
+    "seen": 1796163560.898136,
+    "ast_hash": "153a04d5ef2ba372b9e2427a0bb29471",
     "semantic_hash": ""
   },
   "frontend/src/components/PanelEdgeHandles.tsx": {
-    "mtime": 1796145559.796739,
-    "seen": 1796146000.6040885,
-    "ast_hash": "54a67a218ba929d19da4c40d00bbcc1f",
+    "mtime": 1796163161.4696746,
+    "seen": 1796163560.898136,
+    "ast_hash": "884a99f4ce6f553f9c27f7faa9518ce0",
     "semantic_hash": ""
   },
   "frontend/src/hooks/useSplitPaneLayout.ts": {
@@ -2676,8 +2676,8 @@
     "semantic_hash": ""
   },
   "package-lock.json": {
-    "mtime": 1795612659.324598,
-    "seen": 1795613813.344375,
+    "mtime": 1796161932.3971417,
+    "seen": 1796163560.898136,
     "ast_hash": "ca326501979b9559706af2b922459696",
     "semantic_hash": ""
   }

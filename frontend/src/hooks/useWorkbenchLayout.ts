@@ -8,10 +8,11 @@ export const WORKBENCH_BOUNDS = {
   consoleHeight: { min: 80, max: 1000 },
   consoleWidthPercent: { min: 10, max: 85 },
   problemHeight: { min: 160, max: 2400 },
-  lexiconWidth: { min: 160, max: 760 },
+  lexiconWidth: { min: 160, max: 1400 },
   lexiconHeight: { min: 180, max: 1600 },
-  popoutProblemWidth: { min: 180, max: 900 },
-  classicCardWidth: { min: 420, max: 2200 },
+  popoutProblemWidth: { min: 180, max: 1400 },
+  classicCardWidth: { min: 320, max: 2400 },
+  classicCardHeight: { min: 260, max: 2400 },
 } as const
 
 export interface WorkbenchLayoutState {
@@ -32,6 +33,7 @@ export interface WorkbenchLayoutState {
   lexiconHidden: boolean
   popoutProblemWidth: number
   classicCardWidth: number | null
+  classicCardHeight: number | null
 }
 
 const STORAGE_KEY = 'memorization.reviewWorkbenchLayout'
@@ -53,6 +55,7 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayoutState = {
   lexiconHidden: false,
   popoutProblemWidth: 390,
   classicCardWidth: null,
+  classicCardHeight: null,
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -149,6 +152,11 @@ export function parseLayoutState(raw: string | null): WorkbenchLayoutState {
         p.classicCardWidth,
         WORKBENCH_BOUNDS.classicCardWidth,
         DEFAULT_WORKBENCH_LAYOUT.classicCardWidth,
+      ),
+      classicCardHeight: clampNullable(
+        p.classicCardHeight,
+        WORKBENCH_BOUNDS.classicCardHeight,
+        DEFAULT_WORKBENCH_LAYOUT.classicCardHeight,
       ),
     }
   } catch {
@@ -271,6 +279,18 @@ export function applyLexiconWidthResize(
   return { ...prev, lexiconWidth: Math.round(nextWidth) }
 }
 
+export function applyLexiconWidthDelta(
+  prev: WorkbenchLayoutState,
+  deltaWidthPx: number,
+): WorkbenchLayoutState {
+  const nextWidth = clamp(
+    prev.lexiconWidth + deltaWidthPx,
+    WORKBENCH_BOUNDS.lexiconWidth.min,
+    WORKBENCH_BOUNDS.lexiconWidth.max,
+  )
+  return { ...prev, lexiconWidth: Math.round(nextWidth) }
+}
+
 export function applyLexiconHeightResize(
   prev: WorkbenchLayoutState,
   deltaPx: number,
@@ -309,6 +329,20 @@ export function applyClassicCardWidthResize(
     WORKBENCH_BOUNDS.classicCardWidth.max,
   )
   return { ...prev, classicCardWidth: Math.round(nextWidth) }
+}
+
+export function applyClassicCardHeightResize(
+  prev: WorkbenchLayoutState,
+  deltaPx: number,
+  fallbackCurrentPx: number,
+): WorkbenchLayoutState {
+  const base = prev.classicCardHeight ?? fallbackCurrentPx
+  const nextHeight = clamp(
+    base + deltaPx,
+    WORKBENCH_BOUNDS.classicCardHeight.min,
+    WORKBENCH_BOUNDS.classicCardHeight.max,
+  )
+  return { ...prev, classicCardHeight: Math.round(nextHeight) }
 }
 
 // Dragging the lexicon's right edge rightwards first narrows it; once it is at
@@ -368,6 +402,10 @@ export function useWorkbenchLayout() {
     [],
   )
 
+  const handleLexiconWidthDelta = useCallback((deltaWidthPx: number) => {
+    setLayout((prev) => applyLexiconWidthDelta(prev, deltaWidthPx))
+  }, [])
+
   const handleLexiconHeightResize = useCallback((deltaPx: number, fallbackCurrentPx: number) => {
     setLayout((prev) => applyLexiconHeightResize(prev, deltaPx, fallbackCurrentPx))
   }, [])
@@ -378,6 +416,10 @@ export function useWorkbenchLayout() {
 
   const handleClassicCardWidthResize = useCallback((deltaPx: number, fallbackCurrentPx: number) => {
     setLayout((prev) => applyClassicCardWidthResize(prev, deltaPx, fallbackCurrentPx))
+  }, [])
+
+  const handleClassicCardHeightResize = useCallback((deltaPx: number, fallbackCurrentPx: number) => {
+    setLayout((prev) => applyClassicCardHeightResize(prev, deltaPx, fallbackCurrentPx))
   }, [])
 
   const toggleColumnsSwapped = useCallback(() => {
@@ -453,6 +495,10 @@ export function useWorkbenchLayout() {
     setLayout((prev) => ({ ...prev, classicCardWidth: DEFAULT_WORKBENCH_LAYOUT.classicCardWidth }))
   }, [])
 
+  const resetClassicCardHeight = useCallback(() => {
+    setLayout((prev) => ({ ...prev, classicCardHeight: DEFAULT_WORKBENCH_LAYOUT.classicCardHeight }))
+  }, [])
+
   return {
     ...layout,
     handleMainResize,
@@ -463,9 +509,11 @@ export function useWorkbenchLayout() {
     handleConsoleWidthResize,
     handleProblemHeightResize,
     handleLexiconWidthResize,
+    handleLexiconWidthDelta,
     handleLexiconHeightResize,
     handlePopoutProblemWidthResize,
     handleClassicCardWidthResize,
+    handleClassicCardHeightResize,
     toggleColumnsSwapped,
     toggleStacked,
     toggleLeftCollapsed,
@@ -483,6 +531,7 @@ export function useWorkbenchLayout() {
     setLexiconHidden,
     resetPopoutProblemWidth,
     resetClassicCardWidth,
+    resetClassicCardHeight,
   }
 }
 

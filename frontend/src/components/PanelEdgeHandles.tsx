@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
-export type PanelEdge = 'left' | 'right' | 'top' | 'bottom' | 'bottom-right' | 'bottom-left'
+export type PanelEdge =
+  | 'left'
+  | 'right'
+  | 'top'
+  | 'bottom'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right'
 
 export interface PanelEdgeHandleProps {
   edge: PanelEdge
@@ -20,6 +28,8 @@ const CURSOR_FOR_EDGE: Record<PanelEdge, string> = {
   right: 'col-resize',
   top: 'row-resize',
   bottom: 'row-resize',
+  'top-left': 'nwse-resize',
+  'top-right': 'nesw-resize',
   'bottom-right': 'nwse-resize',
   'bottom-left': 'nesw-resize',
 }
@@ -90,6 +100,7 @@ export function PanelEdgeHandle({
         targetWin.removeEventListener('pointermove', handlePointerMove)
         targetWin.removeEventListener('pointerup', handlePointerUp)
         targetWin.removeEventListener('pointercancel', handlePointerUp)
+        targetDoc.body.style.removeProperty('-webkit-user-select')
         targetDoc.body.style.removeProperty('user-select')
         targetDoc.body.style.removeProperty('cursor')
         try {
@@ -108,6 +119,7 @@ export function PanelEdgeHandle({
       const handlePointerUp = () => teardown(true)
 
       cleanupRef.current = () => teardown(false)
+      targetDoc.body.style.setProperty('-webkit-user-select', 'none')
       targetDoc.body.style.userSelect = 'none'
       targetDoc.body.style.cursor = CURSOR_FOR_EDGE[edge]
 
@@ -129,20 +141,21 @@ export function PanelEdgeHandle({
         }
         return
       }
-      const isRow = edge === 'bottom' || edge === 'top'
-      if (e.key === 'ArrowLeft' && !isRow) {
+      const isRowOnly = edge === 'bottom' || edge === 'top'
+      const isColOnly = edge === 'left' || edge === 'right'
+      if (e.key === 'ArrowLeft' && !isRowOnly) {
         e.preventDefault()
         onResize(-step, 0)
         onResizeEnd?.()
-      } else if (e.key === 'ArrowRight' && !isRow) {
+      } else if (e.key === 'ArrowRight' && !isRowOnly) {
         e.preventDefault()
         onResize(step, 0)
         onResizeEnd?.()
-      } else if (e.key === 'ArrowUp' && edge !== 'left' && edge !== 'right') {
+      } else if (e.key === 'ArrowUp' && !isColOnly) {
         e.preventDefault()
         onResize(0, -step)
         onResizeEnd?.()
-      } else if (e.key === 'ArrowDown' && edge !== 'left' && edge !== 'right') {
+      } else if (e.key === 'ArrowDown' && !isColOnly) {
         e.preventDefault()
         onResize(0, step)
         onResizeEnd?.()
@@ -151,10 +164,14 @@ export function PanelEdgeHandle({
     [disabled, edge, onResize, onResizeEnd, onDoubleClick],
   )
 
-  const isCorner = edge === 'bottom-right' || edge === 'bottom-left'
+  const isCorner =
+    edge === 'top-left' ||
+    edge === 'top-right' ||
+    edge === 'bottom-right' ||
+    edge === 'bottom-left'
   const isSide = edge === 'left' || edge === 'right'
   // Top and bottom edges share the horizontal grip.
-  const isBottom = edge === 'bottom' || edge === 'top'
+  const isHorizontal = edge === 'bottom' || edge === 'top'
 
   const positionClass =
     edge === 'left'
@@ -164,12 +181,42 @@ export function PanelEdgeHandle({
         : edge === 'top'
           ? 'resize-edge-hit-y left-3 right-3 -top-1.5 cursor-row-resize touch-pan-x flex items-center justify-center'
           : edge === 'bottom'
-          ? 'resize-edge-hit-y left-3 right-3 -bottom-1.5 cursor-row-resize touch-pan-x flex items-center justify-center'
-          : edge === 'bottom-right'
-            ? 'resize-corner-hit -bottom-0.5 -right-0.5 cursor-nwse-resize touch-none flex items-end justify-end p-0.5'
-            : 'resize-corner-hit -bottom-0.5 -left-0.5 cursor-nesw-resize touch-none flex items-end justify-start p-0.5'
+            ? 'resize-edge-hit-y left-3 right-3 -bottom-1.5 cursor-row-resize touch-pan-x flex items-center justify-center'
+            : edge === 'top-left'
+              ? 'resize-corner-hit -top-0.5 -left-0.5 cursor-nwse-resize touch-none flex items-start justify-start p-0.5'
+              : edge === 'top-right'
+                ? 'resize-corner-hit -top-0.5 -right-0.5 cursor-nesw-resize touch-none flex items-start justify-end p-0.5'
+                : edge === 'bottom-right'
+                  ? 'resize-corner-hit -bottom-0.5 -right-0.5 cursor-nwse-resize touch-none flex items-end justify-end p-0.5'
+                  : 'resize-corner-hit -bottom-0.5 -left-0.5 cursor-nesw-resize touch-none flex items-end justify-start p-0.5'
 
   const ariaOrientation = isSide ? 'vertical' : 'horizontal'
+
+  const cornerTransformClass =
+    edge === 'bottom-left'
+      ? 'scale-x-[-1]'
+      : edge === 'top-right'
+        ? 'scale-y-[-1]'
+        : edge === 'top-left'
+          ? 'rotate-180'
+          : ''
+
+  const readoutPosClass =
+    edge === 'left'
+      ? 'left-3 top-2'
+      : edge === 'right'
+        ? 'right-3 top-2'
+        : edge === 'top-left'
+          ? 'left-2 -bottom-7'
+          : edge === 'top-right'
+            ? 'right-2 -bottom-7'
+            : edge === 'bottom-left'
+              ? 'left-2 -top-7'
+              : edge === 'bottom-right'
+                ? 'right-2 -top-7'
+                : edge === 'top'
+                  ? 'left-1/2 -translate-x-1/2 top-4'
+                  : 'left-1/2 -translate-x-1/2 -top-7'
 
   return (
     <div
@@ -183,6 +230,7 @@ export function PanelEdgeHandle({
         onDoubleClick?.()
       }}
       onKeyDown={handleKeyDown}
+      style={{ WebkitUserSelect: 'none' }}
       title={tooltip || `${ariaLabel} (Double-click to reset)`}
       className={`resize-separator group absolute z-20 select-none transition-colors ${positionClass} ${className}`}
     >
@@ -197,7 +245,7 @@ export function PanelEdgeHandle({
         />
       )}
 
-      {isBottom && (
+      {isHorizontal && (
         <>
           <span
             aria-hidden="true"
@@ -223,9 +271,7 @@ export function PanelEdgeHandle({
         <svg
           aria-hidden="true"
           viewBox="0 0 12 12"
-          className={`pointer-events-none h-3 w-3 transition-colors ${
-            edge === 'bottom-left' ? 'scale-x-[-1]' : ''
-          } ${
+          className={`pointer-events-none h-3 w-3 transition-colors ${cornerTransformClass} ${
             isDragging
               ? 'text-sky-300'
               : 'text-slate-500/60 group-hover:text-sky-400'
@@ -243,24 +289,154 @@ export function PanelEdgeHandle({
       {isDragging && liveReadout && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute z-40 rounded-md border border-sky-400/60 bg-slate-950/95 px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-sky-200 shadow-lg whitespace-nowrap ${
-            edge === 'left'
-              ? 'left-3 top-2'
-              : edge === 'right'
-                ? 'right-3 top-2'
-                : edge === 'bottom-left'
-                  ? 'left-2 -top-7'
-                  : edge === 'bottom-right'
-                    ? 'right-2 -top-7'
-                    : edge === 'top'
-                      ? 'left-1/2 -translate-x-1/2 top-4'
-                      : 'left-1/2 -translate-x-1/2 -top-7'
-          }`}
+          className={`pointer-events-none absolute z-40 rounded-md border border-sky-400/60 bg-slate-950/95 px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-sky-200 shadow-lg whitespace-nowrap ${readoutPosClass}`}
         >
           {liveReadout}
         </div>
       )}
     </div>
+  )
+}
+
+export interface AllSidesResizeHandlesProps {
+  label: string
+  onResizeWidth?: (deltaWidth: number, edge: 'left' | 'right') => void
+  onResizeHeight?: (deltaHeight: number, edge: 'top' | 'bottom') => void
+  onResetWidth?: () => void
+  onResetHeight?: () => void
+  widthReadout?: string
+  heightReadout?: string
+  sideClassName?: string
+  verticalClassName?: string
+  cornerClassName?: string
+  disabledEdges?: PanelEdge[]
+}
+
+/**
+ * Attaches drag handles to every active side and corner of a `position: relative` panel.
+ * Dragging any edge or corner outward grows the panel; dragging inward shrinks it.
+ */
+export function AllSidesResizeHandles({
+  label,
+  onResizeWidth,
+  onResizeHeight,
+  onResetWidth,
+  onResetHeight,
+  widthReadout,
+  heightReadout,
+  sideClassName = '',
+  verticalClassName = '',
+  cornerClassName = '',
+  disabledEdges = [],
+}: AllSidesResizeHandlesProps) {
+  const isEnabled = (edge: PanelEdge) => !disabledEdges.includes(edge)
+  const canWidth = Boolean(onResizeWidth)
+  const canHeight = Boolean(onResizeHeight)
+  const cornerReadout =
+    widthReadout && heightReadout
+      ? `${widthReadout} × ${heightReadout}`
+      : widthReadout || heightReadout
+
+  const resetBoth = () => {
+    onResetWidth?.()
+    onResetHeight?.()
+  }
+
+  return (
+    <>
+      {canWidth && isEnabled('left') && (
+        <PanelEdgeHandle
+          edge="left"
+          className={sideClassName}
+          ariaLabel={`Resize ${label} width from left edge`}
+          liveReadout={widthReadout}
+          onResize={(dx) => onResizeWidth?.(-dx, 'left')}
+          onDoubleClick={onResetWidth}
+        />
+      )}
+      {canWidth && isEnabled('right') && (
+        <PanelEdgeHandle
+          edge="right"
+          className={sideClassName}
+          ariaLabel={`Resize ${label} width from right edge`}
+          liveReadout={widthReadout}
+          onResize={(dx) => onResizeWidth?.(dx, 'right')}
+          onDoubleClick={onResetWidth}
+        />
+      )}
+      {canHeight && isEnabled('top') && (
+        <PanelEdgeHandle
+          edge="top"
+          className={verticalClassName}
+          ariaLabel={`Resize ${label} height from top edge`}
+          liveReadout={heightReadout}
+          onResize={(_, dy) => onResizeHeight?.(-dy, 'top')}
+          onDoubleClick={onResetHeight}
+        />
+      )}
+      {canHeight && isEnabled('bottom') && (
+        <PanelEdgeHandle
+          edge="bottom"
+          className={verticalClassName}
+          ariaLabel={`Resize ${label} height from bottom edge`}
+          liveReadout={heightReadout}
+          onResize={(_, dy) => onResizeHeight?.(dy, 'bottom')}
+          onDoubleClick={onResetHeight}
+        />
+      )}
+      {canWidth && canHeight && isEnabled('top-left') && (
+        <PanelEdgeHandle
+          edge="top-left"
+          className={cornerClassName}
+          ariaLabel={`Resize ${label} from top-left corner`}
+          liveReadout={cornerReadout}
+          onResize={(dx, dy) => {
+            onResizeWidth?.(-dx, 'left')
+            onResizeHeight?.(-dy, 'top')
+          }}
+          onDoubleClick={resetBoth}
+        />
+      )}
+      {canWidth && canHeight && isEnabled('top-right') && (
+        <PanelEdgeHandle
+          edge="top-right"
+          className={cornerClassName}
+          ariaLabel={`Resize ${label} from top-right corner`}
+          liveReadout={cornerReadout}
+          onResize={(dx, dy) => {
+            onResizeWidth?.(dx, 'right')
+            onResizeHeight?.(-dy, 'top')
+          }}
+          onDoubleClick={resetBoth}
+        />
+      )}
+      {canWidth && canHeight && isEnabled('bottom-left') && (
+        <PanelEdgeHandle
+          edge="bottom-left"
+          className={cornerClassName}
+          ariaLabel={`Resize ${label} from bottom-left corner`}
+          liveReadout={cornerReadout}
+          onResize={(dx, dy) => {
+            onResizeWidth?.(-dx, 'left')
+            onResizeHeight?.(dy, 'bottom')
+          }}
+          onDoubleClick={resetBoth}
+        />
+      )}
+      {canWidth && canHeight && isEnabled('bottom-right') && (
+        <PanelEdgeHandle
+          edge="bottom-right"
+          className={cornerClassName}
+          ariaLabel={`Resize ${label} from bottom-right corner`}
+          liveReadout={cornerReadout}
+          onResize={(dx, dy) => {
+            onResizeWidth?.(dx, 'right')
+            onResizeHeight?.(dy, 'bottom')
+          }}
+          onDoubleClick={resetBoth}
+        />
+      )}
+    </>
   )
 }
 

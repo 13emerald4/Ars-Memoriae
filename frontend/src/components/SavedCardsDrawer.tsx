@@ -3,6 +3,27 @@ import { useState, useMemo, useEffect } from 'react'
 import type { SavedCardDraft } from '../utils/savedCardDrafts'
 import { getSavedDrafts, removeDraft, clearAllDrafts } from '../utils/savedCardDrafts'
 import { CodeEditor } from './CodeEditor'
+import { PanelEdgeHandle } from './PanelEdgeHandles'
+import { storage } from '../utils/storage'
+
+const DRAWER_WIDTH_KEY = 'memorization.savedCardsDrawerWidth'
+const DEFAULT_DRAWER_WIDTH = 672
+const MIN_DRAWER_WIDTH = 320
+
+function clampDrawerWidth(w: number): number {
+  const maxW = Math.max(MIN_DRAWER_WIDTH, Math.floor(window.innerWidth * 0.92))
+  return Math.round(Math.min(Math.max(w, MIN_DRAWER_WIDTH), maxW))
+}
+
+function loadDrawerWidth(): number {
+  try {
+    const raw = Number(storage.get(DRAWER_WIDTH_KEY))
+    if (Number.isFinite(raw) && raw > 0) return clampDrawerWidth(raw)
+  } catch {
+    // ignore
+  }
+  return clampDrawerWidth(DEFAULT_DRAWER_WIDTH)
+}
 
 export interface SavedCardsDrawerProps {
   isOpen: boolean
@@ -33,6 +54,21 @@ export function SavedCardsDrawer({
   const [filterType, setFilterType] = useState<'all' | 'code' | 'flashcard'>('all')
   const [expandedDraftId, setExpandedDraftId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [drawerWidth, setDrawerWidth] = useState<number>(loadDrawerWidth)
+
+  useEffect(() => {
+    try {
+      storage.set(DRAWER_WIDTH_KEY, String(drawerWidth))
+    } catch {
+      // ignore
+    }
+  }, [drawerWidth])
+
+  useEffect(() => {
+    const onResize = () => setDrawerWidth((w) => clampDrawerWidth(w))
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   // Reload drafts when opened or when drafts change
   useEffect(() => {
@@ -125,9 +161,18 @@ export function SavedCardsDrawer({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200"
+        style={{ width: `${drawerWidth}px` }}
+        className="relative max-w-[92vw] h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200"
         onClick={(e) => e.stopPropagation()}
       >
+        <PanelEdgeHandle
+          edge="left"
+          className="flex"
+          ariaLabel="Resize saved cards drawer width"
+          liveReadout={`${drawerWidth}px`}
+          onResize={(dx) => setDrawerWidth((w) => clampDrawerWidth(w - dx))}
+          onDoubleClick={() => setDrawerWidth(clampDrawerWidth(DEFAULT_DRAWER_WIDTH))}
+        />
         {/* Drawer Header */}
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/60">
           <div className="flex items-center gap-2.5">

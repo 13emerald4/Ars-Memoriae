@@ -595,7 +595,7 @@ function AppLayout() {
         tabIndex={-1}
         className={`outline-none ${
           isWide
-            ? `mx-auto w-full max-w-[2300px] px-3 sm:px-4 ${isZenMode ? 'py-2' : 'py-4'}`
+            ? `mx-auto w-full max-w-none px-3 sm:px-4 ${isZenMode ? 'py-2' : 'py-4'}`
             : `mx-auto max-w-6xl px-4 sm:px-6 ${isZenMode ? 'py-4' : 'py-6 sm:py-8'}`
         }`}
       >
