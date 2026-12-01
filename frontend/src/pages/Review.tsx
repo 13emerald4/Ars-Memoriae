@@ -47,7 +47,12 @@ import { copyLearningSummaryToClipboard } from '../utils/learningSummaryExport'
 import TiledEditorPane, { type TilePaneTab } from '../components/TiledEditorPane'
 import { ResizableSplitter } from '../components/ResizableSplitter'
 import { PanelEdgeHandle } from '../components/PanelEdgeHandles'
-import { useWorkbenchLayout } from '../hooks/useWorkbenchLayout'
+import {
+  LEXICON_HIDE_DRAG_PX,
+  WORKBENCH_BOUNDS,
+  lexiconRightEdgeDragCollapses,
+  useWorkbenchLayout,
+} from '../hooks/useWorkbenchLayout'
 import { useBlitzSprint } from '../hooks/useBlitzSprint'
 import DeckCardsViewer from '../components/DeckCardsViewer'
 import SavedCardsDrawer from '../components/SavedCardsDrawer'
@@ -348,6 +353,9 @@ export default function Review() {
   const lessonGateLexiconRef = useRef<HTMLElement>(null)
   const lessonGateCardRef = useRef<HTMLDivElement>(null)
   const [lexiconExpandSignal, setLexiconExpandSignal] = useState(0)
+  const [lexiconCollapseSignal, setLexiconCollapseSignal] = useState(0)
+  // One drag on the lexicon's right edge (or its rail): where it started and how far it went.
+  const lexiconEdgeDragRef = useRef({ startWidth: 0, totalDx: 0, done: false })
 
   const isCurrentCodeCard = useMemo(() => {
     return Boolean(item && item.kind === 'card' && checkIsCodeCard(item))
@@ -3616,6 +3624,15 @@ export default function Review() {
                   )
                 )}
               </div>
+              {!inPopout && (
+                <PanelEdgeHandle
+                  edge="top"
+                  ariaLabel="Resize code editor height from the top"
+                  liveReadout={`${workbenchLayout.editorHeight}px`}
+                  onResize={(_, dy) => workbenchLayout.handleEditorHeightResize(-dy)}
+                  onDoubleClick={workbenchLayout.resetEditorHeight}
+                />
+              )}
               {!inPopout && (workbenchLayout.consoleCollapsed || isRightDock) && (
                 <PanelEdgeHandle
                   edge="bottom"
@@ -5143,6 +5160,34 @@ export default function Review() {
                 </div>
               )}
                 </div>
+                <PanelEdgeHandle
+                  edge="top"
+                  ariaLabel="Resize problem panel height from the top"
+                  liveReadout={
+                    workbenchLayout.problemHeight !== null
+                      ? `${workbenchLayout.problemHeight}px`
+                      : 'Auto'
+                  }
+                  onResize={(_, dy) => {
+                    const curH = problemPanelRef.current?.getBoundingClientRect().height || 500
+                    workbenchLayout.handleProblemHeightResize(-dy, curH)
+                  }}
+                  onDoubleClick={workbenchLayout.resetProblemHeight}
+                />
+                {!workbenchLayout.isStacked && !(isIdePoppedOut && popoutBoxCollapsed) && (
+                  <PanelEdgeHandle
+                    edge={workbenchLayout.columnsSwapped ? 'right' : 'left'}
+                    className="hidden lg:flex"
+                    ariaLabel="Resize problem panel width from its outer edge"
+                    liveReadout={`${Math.round(workbenchLayout.leftWidthPercent)}%`}
+                    onResize={(dx) => {
+                      // The outer edge moves opposite to the inner splitter.
+                      const width = workbenchContainerRef.current?.getBoundingClientRect().width || 1200
+                      workbenchLayout.handleMainResize(-dx, width)
+                    }}
+                    onDoubleClick={workbenchLayout.resetMainSplit}
+                  />
+                )}
                 {!workbenchLayout.isStacked && (
                   <PanelEdgeHandle
                     edge="bottom"
@@ -5379,7 +5424,18 @@ export default function Review() {
             </div>
 
             {/* Right Margin: Concordance, Lexicon & Persistent Card Memory */}
-            {!isIdePoppedOut && (
+            {!isIdePoppedOut && workbenchLayout.lexiconHidden && (
+              <button
+                type="button"
+                onClick={() => workbenchLayout.setLexiconHidden(false)}
+                className="fixed right-0 top-1/2 z-30 -translate-y-1/2 flex h-28 w-3 items-center justify-center rounded-l-md border border-r-0 border-sky-500/40 bg-sky-950/80 text-[0.5625rem] text-sky-300 shadow-lg transition-all hover:w-6 hover:bg-sky-900"
+                title="Show the lexicon panel"
+                aria-label="Show the lexicon panel"
+              >
+                <span aria-hidden="true">‹</span>
+              </button>
+            )}
+            {!isIdePoppedOut && !workbenchLayout.lexiconHidden && (
               workbenchMarginCollapsed ? (
                 <aside className="relative shrink-0 xl:sticky xl:top-16 w-full xl:w-12 xl:ml-3">
                   <MarginLexiconPanel
@@ -5394,7 +5450,25 @@ export default function Review() {
                     onCollapseChange={setWorkbenchMarginCollapsed}
                     codeLanguage={codeLanguage}
                     forceExpandSignal={lexiconExpandSignal}
+                    forceCollapseSignal={lexiconCollapseSignal}
                     onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
+                  />
+                  <PanelEdgeHandle
+                    edge="right"
+                    className="hidden xl:flex"
+                    ariaLabel="Drag right to hide the lexicon panel"
+                    tooltip="Drag right to hide the lexicon (bring it back with the tab on the right edge)"
+                    onResizeStart={() => {
+                      lexiconEdgeDragRef.current = { startWidth: 0, totalDx: 0, done: false }
+                    }}
+                    onResize={(dx) => {
+                      const drag = lexiconEdgeDragRef.current
+                      drag.totalDx += dx
+                      if (!drag.done && drag.totalDx >= LEXICON_HIDE_DRAG_PX) {
+                        drag.done = true
+                        workbenchLayout.setLexiconHidden(true)
+                      }
+                    }}
                   />
                   <PanelEdgeHandle
                     edge="left"
@@ -5446,7 +5520,53 @@ export default function Review() {
                       codeLanguage={codeLanguage}
                       heightPx={workbenchLayout.lexiconHeight}
                       forceExpandSignal={lexiconExpandSignal}
+                      forceCollapseSignal={lexiconCollapseSignal}
                       onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
+                    />
+                    <PanelEdgeHandle
+                      edge="top"
+                      ariaLabel="Resize lexicon panel height from the top"
+                      liveReadout={
+                        workbenchLayout.lexiconHeight !== null
+                          ? `${workbenchLayout.lexiconHeight}px`
+                          : 'Auto'
+                      }
+                      onResize={(_, dy) => {
+                        const curH = lexiconPanelRef.current?.getBoundingClientRect().height || 480
+                        workbenchLayout.handleLexiconHeightResize(-dy, curH)
+                      }}
+                      onDoubleClick={workbenchLayout.resetLexiconHeight}
+                    />
+                    <PanelEdgeHandle
+                      edge="right"
+                      className="hidden xl:flex"
+                      ariaLabel="Resize lexicon panel from its right edge; drag far right to fold it"
+                      tooltip="Drag right to narrow, keep going to fold into the rail; drag left to widen"
+                      liveReadout={`${workbenchLayout.lexiconWidth}px`}
+                      onResizeStart={() => {
+                        lexiconEdgeDragRef.current = {
+                          startWidth: workbenchLayout.lexiconWidth,
+                          totalDx: 0,
+                          done: false,
+                        }
+                      }}
+                      onResize={(dx) => {
+                        const drag = lexiconEdgeDragRef.current
+                        if (drag.done) return
+                        drag.totalDx += dx
+                        if (lexiconRightEdgeDragCollapses(drag.startWidth, drag.totalDx)) {
+                          drag.done = true
+                          // The drag has pinned it at minimum width; reopening
+                          // should bring back the width it had before.
+                          const min = WORKBENCH_BOUNDS.lexiconWidth.min
+                          workbenchLayout.handleLexiconWidthResize(-(Math.max(drag.startWidth, min) - min), 'right')
+                          setLexiconCollapseSignal((n) => n + 1)
+                          return
+                        }
+                        // Right narrows (the panel is pushed off-screen), left widens.
+                        workbenchLayout.handleLexiconWidthResize(dx, 'right')
+                      }}
+                      onDoubleClick={workbenchLayout.resetLexiconWidth}
                     />
                     <PanelEdgeHandle
                       edge="bottom"

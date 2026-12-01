@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
-export type PanelEdge = 'left' | 'right' | 'bottom' | 'bottom-right' | 'bottom-left'
+export type PanelEdge = 'left' | 'right' | 'top' | 'bottom' | 'bottom-right' | 'bottom-left'
 
 export interface PanelEdgeHandleProps {
   edge: PanelEdge
@@ -18,6 +18,7 @@ export interface PanelEdgeHandleProps {
 const CURSOR_FOR_EDGE: Record<PanelEdge, string> = {
   left: 'col-resize',
   right: 'col-resize',
+  top: 'row-resize',
   bottom: 'row-resize',
   'bottom-right': 'nwse-resize',
   'bottom-left': 'nesw-resize',
@@ -128,11 +129,12 @@ export function PanelEdgeHandle({
         }
         return
       }
-      if (e.key === 'ArrowLeft' && edge !== 'bottom') {
+      const isRow = edge === 'bottom' || edge === 'top'
+      if (e.key === 'ArrowLeft' && !isRow) {
         e.preventDefault()
         onResize(-step, 0)
         onResizeEnd?.()
-      } else if (e.key === 'ArrowRight' && edge !== 'bottom') {
+      } else if (e.key === 'ArrowRight' && !isRow) {
         e.preventDefault()
         onResize(step, 0)
         onResizeEnd?.()
@@ -151,14 +153,17 @@ export function PanelEdgeHandle({
 
   const isCorner = edge === 'bottom-right' || edge === 'bottom-left'
   const isSide = edge === 'left' || edge === 'right'
-  const isBottom = edge === 'bottom'
+  // Top and bottom edges share the horizontal grip.
+  const isBottom = edge === 'bottom' || edge === 'top'
 
   const positionClass =
     edge === 'left'
       ? 'resize-edge-hit-x top-2 bottom-2 -left-1.5 cursor-col-resize touch-pan-y flex items-center justify-center'
       : edge === 'right'
         ? 'resize-edge-hit-x top-2 bottom-2 -right-1.5 cursor-col-resize touch-pan-y flex items-center justify-center'
-        : edge === 'bottom'
+        : edge === 'top'
+          ? 'resize-edge-hit-y left-3 right-3 -top-1.5 cursor-row-resize touch-pan-x flex items-center justify-center'
+          : edge === 'bottom'
           ? 'resize-edge-hit-y left-3 right-3 -bottom-1.5 cursor-row-resize touch-pan-x flex items-center justify-center'
           : edge === 'bottom-right'
             ? 'resize-corner-hit -bottom-0.5 -right-0.5 cursor-nwse-resize touch-none flex items-end justify-end p-0.5'
@@ -247,7 +252,9 @@ export function PanelEdgeHandle({
                   ? 'left-2 -top-7'
                   : edge === 'bottom-right'
                     ? 'right-2 -top-7'
-                    : 'left-1/2 -translate-x-1/2 -top-7'
+                    : edge === 'top'
+                      ? 'left-1/2 -translate-x-1/2 top-4'
+                      : 'left-1/2 -translate-x-1/2 -top-7'
           }`}
         >
           {liveReadout}

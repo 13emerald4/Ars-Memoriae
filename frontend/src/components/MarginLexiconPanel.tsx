@@ -46,6 +46,8 @@ export interface MarginLexiconPanelProps {
   embedded?: boolean
   heightPx?: number | null
   forceExpandSignal?: number
+  // Bumped by the host to fold the panel into its rail (e.g. an edge drag).
+  forceCollapseSignal?: number
 }
 
 export function MarginLexiconPanel({
@@ -64,6 +66,7 @@ export function MarginLexiconPanel({
   embedded = false,
   heightPx = null,
   forceExpandSignal = 0,
+  forceCollapseSignal = 0,
 }: MarginLexiconPanelProps) {
   const { registerMarginListener, registerPopulateListener, populateCardGlosses, syncCardGlosses } =
     useLexicon()
@@ -115,6 +118,15 @@ export function MarginLexiconPanel({
       } catch {}
     }
   }, [forceExpandSignal])
+
+  useEffect(() => {
+    if (forceCollapseSignal > 0) {
+      setCollapsed(true)
+      try {
+        storage.set('memorization.marginLexiconCollapsed', 'true')
+      } catch {}
+    }
+  }, [forceCollapseSignal])
 
   // Synchronize when active card changes or initialGlosses populate
   const prevCardIdRef = useRef<string | null | undefined>(cardId)

@@ -28,6 +28,8 @@ export interface WorkbenchLayoutState {
   problemHeight: number | null
   lexiconWidth: number
   lexiconHeight: number | null
+  // Dragged off the right edge: not even the collapsed rail is shown.
+  lexiconHidden: boolean
   popoutProblemWidth: number
   classicCardWidth: number | null
 }
@@ -48,6 +50,7 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayoutState = {
   problemHeight: null,
   lexiconWidth: 300,
   lexiconHeight: null,
+  lexiconHidden: false,
   popoutProblemWidth: 390,
   classicCardWidth: null,
 }
@@ -132,6 +135,7 @@ export function parseLayoutState(raw: string | null): WorkbenchLayoutState {
         WORKBENCH_BOUNDS.lexiconHeight,
         DEFAULT_WORKBENCH_LAYOUT.lexiconHeight,
       ),
+      lexiconHidden: p.lexiconHidden === true,
       popoutProblemWidth: Math.round(
         clamp(
           isFiniteNumber(p.popoutProblemWidth)
@@ -307,6 +311,17 @@ export function applyClassicCardWidthResize(
   return { ...prev, classicCardWidth: Math.round(nextWidth) }
 }
 
+// Dragging the lexicon's right edge rightwards first narrows it; once it is at
+// its minimum width, this much further drag folds it into its rail.
+export const LEXICON_COLLAPSE_OVERSHOOT_PX = 48
+// Dragging the folded rail this far right hides the lexicon entirely.
+export const LEXICON_HIDE_DRAG_PX = 32
+
+export function lexiconRightEdgeDragCollapses(startWidth: number, totalDx: number): boolean {
+  const room = Math.max(0, startWidth - WORKBENCH_BOUNDS.lexiconWidth.min)
+  return totalDx > room + LEXICON_COLLAPSE_OVERSHOOT_PX
+}
+
 export function useWorkbenchLayout() {
   const [layout, setLayout] = useState<WorkbenchLayoutState>(loadLayoutState)
 
@@ -422,6 +437,10 @@ export function useWorkbenchLayout() {
     setLayout((prev) => ({ ...prev, lexiconWidth: DEFAULT_WORKBENCH_LAYOUT.lexiconWidth }))
   }, [])
 
+  const setLexiconHidden = useCallback((hidden: boolean) => {
+    setLayout((prev) => (prev.lexiconHidden === hidden ? prev : { ...prev, lexiconHidden: hidden }))
+  }, [])
+
   const resetLexiconHeight = useCallback(() => {
     setLayout((prev) => ({ ...prev, lexiconHeight: DEFAULT_WORKBENCH_LAYOUT.lexiconHeight }))
   }, [])
@@ -461,6 +480,7 @@ export function useWorkbenchLayout() {
     resetProblemHeight,
     resetLexiconWidth,
     resetLexiconHeight,
+    setLexiconHidden,
     resetPopoutProblemWidth,
     resetClassicCardWidth,
   }

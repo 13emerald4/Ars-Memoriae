@@ -13,8 +13,31 @@ import {
   applyPopoutProblemWidthResize,
   applyProblemHeightResize,
   applyTiledResize,
+  LEXICON_COLLAPSE_OVERSHOOT_PX,
+  lexiconRightEdgeDragCollapses,
   parseLayoutState,
 } from '../hooks/useWorkbenchLayout'
+
+describe('lexicon right-edge drag', () => {
+  it('narrows first and folds only after overshooting the minimum width', () => {
+    const min = WORKBENCH_BOUNDS.lexiconWidth.min
+    // 300px wide: 140px of narrowing room before the overshoot counts.
+    expect(lexiconRightEdgeDragCollapses(300, 100)).toBe(false)
+    expect(lexiconRightEdgeDragCollapses(300, 300 - min + LEXICON_COLLAPSE_OVERSHOOT_PX)).toBe(false)
+    expect(lexiconRightEdgeDragCollapses(300, 300 - min + LEXICON_COLLAPSE_OVERSHOOT_PX + 1)).toBe(true)
+    // Already at minimum: only the overshoot is needed.
+    expect(lexiconRightEdgeDragCollapses(min, LEXICON_COLLAPSE_OVERSHOOT_PX + 1)).toBe(true)
+    // Dragging left never folds it.
+    expect(lexiconRightEdgeDragCollapses(300, -500)).toBe(false)
+  })
+
+  it('persists the hidden flag and defaults it to visible', () => {
+    expect(DEFAULT_WORKBENCH_LAYOUT.lexiconHidden).toBe(false)
+    expect(parseLayoutState(JSON.stringify({ lexiconHidden: true })).lexiconHidden).toBe(true)
+    expect(parseLayoutState(JSON.stringify({ lexiconHidden: 'yes' })).lexiconHidden).toBe(false)
+    expect(parseLayoutState(JSON.stringify({})).lexiconHidden).toBe(false)
+  })
+})
 import {
   DEFAULT_SPLIT_PANE_LAYOUT,
   SPLIT_PANE_BOUNDS,
