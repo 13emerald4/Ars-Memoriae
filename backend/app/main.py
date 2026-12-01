@@ -130,6 +130,9 @@ async def _security_headers(request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")
+    if request.url.path.startswith("/assets/") and response.status_code == 200:
+        # Vite fingerprints /assets/* filenames, so browsers can cache them long-term.
+        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
     return response
 
 
@@ -198,11 +201,14 @@ if _frontend_dist.is_dir() and (_frontend_dist / "assets").is_dir():
 _RESERVED_ROOTS = frozenset({"api", "media", "health", "docs", "openapi.json", "redoc", "assets"})
 
 
+_INDEX_HEADERS = {"Cache-Control": "no-cache"}
+
+
 @app.get("/", include_in_schema=False)
 async def serve_root():
     index_file = _frontend_dist / "index.html"
     if index_file.is_file():
-        return FileResponse(index_file)
+        return FileResponse(index_file, headers=_INDEX_HEADERS)
     return {
         "status": "ok",
         "message": "Ars Memoriae API is running. Build frontend with 'npm run build' to view the web UI.",
@@ -225,11 +231,12 @@ async def serve_spa_route(full_path: str):
         dist_root = _frontend_dist.resolve()
         target = (dist_root / full_path).resolve()
         if target.is_relative_to(dist_root) and target.is_file():
-            return FileResponse(target)
+            headers = _INDEX_HEADERS if target.suffix.lower() == ".html" else None
+            return FileResponse(target, headers=headers)
 
     index_file = _frontend_dist / "index.html"
     if index_file.is_file():
-        return FileResponse(index_file)
+        return FileResponse(index_file, headers=_INDEX_HEADERS)
 
     raise HTTPException(status_code=404, detail="Frontend build index.html not found")
 

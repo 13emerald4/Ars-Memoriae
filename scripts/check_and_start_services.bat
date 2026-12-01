@@ -20,7 +20,7 @@ netstat -ano | findstr ":8000.*LISTENING" >nul
 if errorlevel 1 (
     echo Starting FastAPI Backend...
     cd /d "%REPO_ROOT%\backend"
-    start /min "FastAPI Backend" "%REPO_ROOT%\backend\.venv\Scripts\python.exe" -m uvicorn app.main:app --port 8000
+    start /min "FastAPI Backend" "%REPO_ROOT%\backend\.venv\Scripts\python.exe" -m uvicorn app.main:app --port 8000 --reload --reload-dir app
 ) else (
     echo FastAPI Backend is already running.
 )

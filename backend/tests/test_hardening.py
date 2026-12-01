@@ -450,6 +450,24 @@ async def test_security_headers_and_spa_route_matching(client):
     assert (await client.get("/apiary")).text != '{"detail":"Not Found"}'
 
 
+async def test_spa_cache_headers(client):
+    from app.main import _frontend_dist
+
+    if (_frontend_dist / "index.html").is_file():
+        for path in ("/", "/index.html", "/review"):
+            resp = await client.get(path)
+            assert resp.status_code == 200
+            assert resp.headers.get("cache-control") == "no-cache", path
+
+    assets_dir = _frontend_dist / "assets"
+    if assets_dir.is_dir():
+        asset = next((p for p in assets_dir.iterdir() if p.is_file()), None)
+        if asset is not None:
+            resp = await client.get(f"/assets/{asset.name}")
+            assert resp.status_code == 200
+            assert resp.headers.get("cache-control") == "public, max-age=31536000, immutable"
+
+
 async def test_login_lockout_survives_a_rotating_address(client):
     login_throttle.reset()
     _, email = await _register(client)

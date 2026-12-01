@@ -85,4 +85,4 @@ fi
 
 HOST="${HOST:-0.0.0.0}"
 cd backend
-exec ./.venv/bin/uvicorn app.main:app --host "$HOST" --port 8000
+exec ./.venv/bin/uvicorn app.main:app --host "$HOST" --port 8000 --reload --reload-dir app
