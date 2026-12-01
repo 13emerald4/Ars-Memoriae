@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import logging
 import re
@@ -27,6 +28,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -426,6 +428,22 @@ async def discover_antigravity_models(
         return [], cli_path, f"Failed to run `agy models`: {exc}"
 
 
+def is_loopback_url(url: str) -> bool:
+    """Return True when *url* targets the local loopback interface."""
+    host = (urlparse(url).hostname or "").strip().lower()
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def ollama_trust_env(base_url: str) -> bool:
+    """Use environment proxy settings only when Ollama is on a non-loopback host."""
+    return not is_loopback_url(base_url)
+
+
 async def find_local_fallback_models(
     base_url: str,
     current_model: str,
@@ -434,7 +452,7 @@ async def find_local_fallback_models(
     Strictly restricted to allowed quantized Qwen 2.5 Coder models (7B, 3B, 1.5B).
     """
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
+        async with httpx.AsyncClient(timeout=4.0, trust_env=ollama_trust_env(base_url)) as client:
             resp = await client.get(f"{base_url}/api/tags")
             if resp.status_code != 200:
                 return None, []
@@ -564,7 +582,10 @@ class GradingService:
         """Unload any other Ollama models currently in VRAM before loading target_model."""
         target_norm = _normalize_ollama_tag(target_model)
         try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+            async with httpx.AsyncClient(
+                timeout=3.0,
+                trust_env=ollama_trust_env(self.base_url),
+            ) as client:
                 ps_resp = await client.get(f"{self.base_url}/api/ps")
                 if ps_resp.status_code != 200:
                     return
@@ -648,7 +669,10 @@ class GradingService:
                         "think": payload.get("think", False),
                         "options": cur_payload["options"],
                     }
-                async with httpx.AsyncClient(timeout=60.0) as client:
+                async with httpx.AsyncClient(
+                    timeout=60.0,
+                    trust_env=ollama_trust_env(self.base_url),
+                ) as client:
                     if attempt == 2 and saw_repeat_abort:
                         with contextlib.suppress(Exception):
                             await client.post(
@@ -1659,7 +1683,10 @@ class GradingService:
 
     async def _verify_ollama(self) -> list[str]:
         """Confirm Ollama daemon is reachable and list downloaded models."""
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(
+            timeout=5.0,
+            trust_env=ollama_trust_env(self.base_url),
+        ) as client:
             try:
                 resp = await client.get(f"{self.base_url}/api/tags")
                 resp.raise_for_status()

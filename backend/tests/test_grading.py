@@ -1036,4 +1036,70 @@ class TestLlmPullEndpoint:
         assert pull_calls[0]["json"] == {"name": "qwen3.5:9b", "stream": False}
 
 
+class TestOllamaLoopbackProxyBypass:
+    """Verify loopback Ollama URLs bypass HTTP_PROXY / HTTPS_PROXY env vars."""
+
+    def test_is_loopback_url_and_trust_env(self):
+        from app.services.grading_service import is_loopback_url, ollama_trust_env
+
+        for local_url in (
+            "http://localhost:11434",
+            "http://127.0.0.1:11434",
+            "http://[::1]:11434",
+            "http://127.0.0.2:11434",
+        ):
+            assert is_loopback_url(local_url) is True
+            assert ollama_trust_env(local_url) is False
+
+        for remote_url in (
+            "http://192.168.1.50:11434",
+            "https://ollama.example.com",
+        ):
+            assert is_loopback_url(remote_url) is False
+            assert ollama_trust_env(remote_url) is True
+
+    @pytest.mark.asyncio
+    async def test_ollama_clients_set_trust_env_by_loopback_host(self, monkeypatch):
+        import httpx
+
+        recorded_trust_env: list[bool | None] = []
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                recorded_trust_env.append(kwargs.get("trust_env"))
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def get(self, url):
+                return httpx.Response(
+                    200,
+                    json={"models": [{"name": "qwen2.5-coder:7b"}]},
+                    request=httpx.Request("GET", url),
+                )
+
+            async def post(self, url, json):
+                return httpx.Response(
+                    200,
+                    json={"response": '{"score": 91}'},
+                    request=httpx.Request("POST", url),
+                )
+
+        monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+        local_svc = GradingService(base_url="http://localhost:11434", model="qwen2.5-coder:7b")
+        assert await local_svc._verify_ollama() == ["qwen2.5-coder:7b"]
+        assert await local_svc._generate_ollama("grade", "qwen2.5-coder:7b") == '{"score": 91}'
+
+        remote_svc = GradingService(base_url="http://192.168.1.50:11434", model="qwen2.5-coder:7b")
+        assert await remote_svc._verify_ollama() == ["qwen2.5-coder:7b"]
+        assert await remote_svc._generate_ollama("grade", "qwen2.5-coder:7b") == '{"score": 91}'
+
+        assert recorded_trust_env == [False, False, False, True, True, True]
+
+
+
 

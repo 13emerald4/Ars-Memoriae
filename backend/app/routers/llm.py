@@ -17,6 +17,7 @@ from app.services.grading_service import (
     is_antigravity_authorized,
     is_antigravity_model,
     model_provider,
+    ollama_trust_env,
 )
 
 router = APIRouter(prefix="/api", tags=["llm"])
@@ -137,7 +138,10 @@ async def pull_model(body: PullModelRequest, user: User = Depends(current_user))
         )
 
     try:
-        async with httpx.AsyncClient(timeout=600.0) as client:
+        async with httpx.AsyncClient(
+            timeout=600.0,
+            trust_env=ollama_trust_env(settings.ollama_base_url),
+        ) as client:
             resp = await client.post(
                 f"{settings.ollama_base_url}/api/pull",
                 json={"name": model_name, "stream": False},

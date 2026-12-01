@@ -435,8 +435,9 @@ def get_vram_metrics(
     model_vram_bytes = 0
     try:
         import httpx
+        from app.services.grading_service import ollama_trust_env
 
-        with httpx.Client(timeout=2.0) as client:
+        with httpx.Client(timeout=2.0, trust_env=ollama_trust_env(ollama_base_url)) as client:
             resp = client.get(f"{ollama_base_url}/api/ps")
             if resp.status_code == 200:
                 ps_models = resp.json().get("models", [])
