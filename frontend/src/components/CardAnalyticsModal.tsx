@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import type { CardAnalytics } from '../api/types'
 import { RichText } from './RichText'
+import { CodeScoreTracker, axisSeries } from './CodeScoreTracker'
 import { Spinner, ErrorNote } from './ui'
 import { NativeDialog } from './NativeDialog'
 
@@ -638,6 +639,49 @@ export function CardAnalyticsModal({
                   </div>
                 </div>
               </div>
+
+              {/* ── CODE CARDS: SOLUTION AND TESTS TRACKED SEPARATELY ── */}
+              {data.code_score_history && data.code_score_history.attempts.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Solution &amp; Tests Scores
+                    </h3>
+                    <span className="text-[0.6875rem] text-slate-500">
+                      Each part tracked on its own, every graded attempt
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {(['solution', 'tests'] as const).map((axis) => {
+                      const summary = data.code_score_history![axis]
+                      return (
+                        <div key={axis} className="rounded-xl border border-ink-line bg-[#131927] p-3 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={`text-[0.6875rem] font-bold uppercase tracking-wider ${
+                                axis === 'solution' ? 'text-sky-300' : 'text-indigo-300'
+                              }`}
+                            >
+                              {axis === 'solution' ? 'Solution' : 'Tests'}
+                            </span>
+                            {summary.latest !== null && (
+                              <span className="font-mono text-sm font-semibold text-slate-100">
+                                {Math.round(summary.latest)}%
+                                <span className="ml-1 text-[0.625rem] font-normal text-slate-500">latest</span>
+                              </span>
+                            )}
+                          </div>
+                          <CodeScoreTracker
+                            axis={axis}
+                            summary={summary}
+                            values={axisSeries(data.code_score_history!, axis)}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* ── CHRONOLOGICAL ATTEMPT & REVIEW HISTORY TABLE ── */}
               <div className="space-y-3">

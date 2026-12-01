@@ -33,6 +33,7 @@ from app.routers.deps import (
     parse_uuid,
 )
 from app.schemas.review import (
+    CodeScoreHistory,
     ConfirmReviewRequest,
     ConfirmReviewResponse,
     GenerateMnemonicResponse,
@@ -54,6 +55,7 @@ from app.schemas.review import (
     WeaknessHintResponse,
 )
 from app.services import (
+    code_score_service,
     leech_service,
     lesson_service,
     neuro_service,
@@ -307,12 +309,15 @@ def _merge_separate_code_and_test_results(
     tests_skipped_reason: str | None,
 ) -> dict:
     """Combine independent Solution and Tests grading results into one cached payload
-    without blending or cross-penalizing their individual scores."""
+    without blending or cross-penalizing their individual scores.
+
+    The two parts are never averaged. The single number FSRS needs is the
+    weaker part's: a card is only known once both parts are."""
     sol_score = sol_result.get("score") if sol_result else None
     tst_score = tests_result.get("score") if tests_result else None
 
     if sol_score is not None and tst_score is not None:
-        overall_score = round((float(sol_score) + float(tst_score)) / 2.0)
+        overall_score = round(min(float(sol_score), float(tst_score)))
     elif sol_score is not None:
         overall_score = int(sol_score)
     elif tst_score is not None:
@@ -479,7 +484,7 @@ async def submit_answer(
     if cached is not None and not model_override:
         result = dict(cached.response)
         result.pop("_cached_for_model", None)
-        return _build_response(
+        cached_response = _build_response(
             result,
             back,
             overlap,
@@ -488,6 +493,13 @@ async def submit_answer(
             latency_note=latency_note,
             latency_ms=body.latency_ms,
         )
+        # A resubmit of the same answer is not a new attempt: show the record,
+        # don't add to it.
+        if is_code_card:
+            cached_response.code_score_history = CodeScoreHistory(
+                **await code_score_service.score_history(db, card.id)
+            )
+        return cached_response
 
     exec_res: dict | None = None
     execution_summary: str | None = None
@@ -631,6 +643,18 @@ async def submit_answer(
         latency_note=latency_note,
         latency_ms=body.latency_ms,
     )
+    if is_code_card:
+        # Each part's own record: this attempt's two percentages, as shown.
+        code_score_service.record_attempt(
+            db,
+            card.id,
+            solution_score=response.solution_score,
+            tests_score=response.tests_score,
+            model_used=response.model_used,
+        )
+        response.code_score_history = CodeScoreHistory(
+            **await code_score_service.score_history(db, card.id)
+        )
     cache_payload = {**result, "_cached_for_model": target_model}
     if cached is not None:
         cached.response = cache_payload
@@ -666,7 +690,8 @@ def _build_response(
     tst_grade: Grade | None = Grade(grade_for_score(tst_score)) if tst_score is not None else None
 
     if sol_score is not None and tst_score is not None:
-        score: int | None = round((sol_score + tst_score) / 2.0)
+        # Not an average: FSRS schedules on the weaker part.
+        score: int | None = min(sol_score, tst_score)
         grade = grade_for_score(score)
     elif sol_score is not None:
         score = sol_score

@@ -94,6 +94,27 @@ class SessionSummary(BaseModel):
     items: list[QueueItem] = Field(default_factory=list)
 
 
+class CodeScoreAxisSummary(BaseModel):
+    latest: float | None = None
+    previous: float | None = None
+    best: float | None = None
+    attempts: int = 0
+
+
+class CodeScorePoint(BaseModel):
+    graded_at: str
+    solution_score: float | None = None
+    tests_score: float | None = None
+
+
+class CodeScoreHistory(BaseModel):
+    """A code card's Solution and Tests percentages, tracked separately."""
+
+    attempts: list[CodeScorePoint] = Field(default_factory=list)
+    solution: CodeScoreAxisSummary = Field(default_factory=CodeScoreAxisSummary)
+    tests: CodeScoreAxisSummary = Field(default_factory=CodeScoreAxisSummary)
+
+
 class SubmitAnswerRequest(BaseModel):
     typed_answer: str
     test_code: str | None = None
@@ -162,6 +183,8 @@ class SubmitAnswerResponse(BaseModel):
     tests_matched_points: list[str] = Field(default_factory=list)
     tests_missed_points: list[str] = Field(default_factory=list)
     tests_skipped_reason: str | None = None
+    # Code cards: each part's own record across attempts (no blended number).
+    code_score_history: CodeScoreHistory | None = None
 
 
 class WeaknessHintResponse(BaseModel):

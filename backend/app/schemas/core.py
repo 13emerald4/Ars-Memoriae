@@ -6,12 +6,15 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+from app.schemas.review import CodeScoreHistory
+
 # ── auth & settings ─────────────────────────────────────────────────────────
 
 
 # scrypt's cost grows with input length; an unbounded password is a cheap way
 # to make the server burn CPU.
 MAX_PASSWORD_LENGTH = 1024
+
 
 
 class RegisterRequest(BaseModel):
@@ -352,6 +355,8 @@ class CardAnalyticsOut(BaseModel):
     active_weaknesses: list[str] = Field(default_factory=list)
     weakness_history: list[dict] = Field(default_factory=list)
     review_logs: list[CardReviewLogItemOut] = Field(default_factory=list)
+    # Code cards: Solution and Tests percentages tracked separately.
+    code_score_history: CodeScoreHistory | None = None
 
 
 class CardMemoryNoteIn(BaseModel):

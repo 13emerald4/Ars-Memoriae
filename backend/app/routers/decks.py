@@ -64,7 +64,7 @@ from app.schemas.core import (
     PriorityUpdate,
 )
 from app.schemas.review import QueueItem
-from app.services import document_service, ir_service, tree_service
+from app.services import code_score_service, document_service, ir_service, tree_service
 from app.services.code_ai_service import merge_lexicon_glosses
 from app.services.document_service import DocumentError
 from app.services.fsrs_service import FSRSService, Rating
@@ -1254,6 +1254,7 @@ async def get_card_analytics(
         for entry in logs
     ]
 
+    code_history = await code_score_service.score_history(db, card.id)
     return CardAnalyticsOut(
         card=card_out(card),
         retrievability=retrievability,
@@ -1270,6 +1271,7 @@ async def get_card_analytics(
         active_weaknesses=list(card.active_weaknesses or []),
         weakness_history=list(card.weakness_history or []),
         review_logs=log_items,
+        code_score_history=code_history if code_history["attempts"] else None,
     )
 
 

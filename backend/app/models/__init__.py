@@ -546,6 +546,28 @@ class ReviewLog(Base):
     )
 
 
+class CodeGradeAttempt(Base):
+    """One graded attempt at a code card: the Solution and Tests percentages,
+    kept apart. Written on every fresh grade (practice passes included), so
+    the learner can track each part on its own over time."""
+
+    __tablename__ = "code_grade_attempts"
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    card_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("cards.id", ondelete="CASCADE"), nullable=False
+    )
+    graded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    # Null when the card has no part of that kind (see review.submit_answer).
+    solution_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    tests_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    model_used: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (Index("ix_code_grade_attempts_card_time", "card_id", "graded_at"),)
+
+
 class GradingCache(Base):
     __tablename__ = "grading_cache"
 

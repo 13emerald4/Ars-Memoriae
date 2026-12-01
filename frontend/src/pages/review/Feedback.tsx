@@ -1,5 +1,6 @@
 import { API_BASE } from '../../api/client'
-import type { SubmitAnswerResponse } from '../../api/types'
+import type { CodeScoreHistory, SubmitAnswerResponse } from '../../api/types'
+import { CodeScoreTracker, axisSeries } from '../../components/CodeScoreTracker'
 import { DiscreteModelSelector } from './ModelControls'
 import { GRADE_STYLE } from './helpers'
 
@@ -14,6 +15,8 @@ function AxisPanel({
   missed,
   fallbackGrade,
   emptyLabel,
+  axis,
+  history,
 }: {
   title: string
   tone: 'sky' | 'indigo'
@@ -24,6 +27,8 @@ function AxisPanel({
   missed?: string[]
   fallbackGrade: SubmitAnswerResponse['suggested_grade']
   emptyLabel: string
+  axis: 'solution' | 'tests'
+  history?: CodeScoreHistory | null
 }) {
   const graded = score !== undefined && score !== null
   const frame =
@@ -46,6 +51,9 @@ function AxisPanel({
           <span className="text-[0.6875rem] text-slate-400 italic">{emptyLabel}</span>
         )}
       </div>
+      {graded && history && (
+        <CodeScoreTracker axis={axis} summary={history[axis]} values={axisSeries(history, axis)} />
+      )}
       {reasoning && <p className="text-xs text-slate-300 leading-relaxed">{reasoning}</p>}
       {Boolean(matched?.length) && (
         <ul className="space-y-0.5 text-[0.6875rem] text-emerald-200/90">
@@ -80,8 +88,9 @@ function AxisPanel({
  *  avoid being read as a second correctness number.
  *
  *  A code card is always graded on two axes — the Solution and the Tests —
- *  each with its own score and comment; the FSRS score is their mean. An axis
- *  is only missing when the card has no part of that kind.
+ *  each with its own score, comment and record across attempts. They are never
+ *  averaged: FSRS needs one grade, so it takes the weaker part's. An axis is
+ *  only missing when the card has no part of that kind.
  */
 export function GradeReasoning({
   result,
@@ -106,38 +115,54 @@ export function GradeReasoning({
   const bothGraded = solutionGraded && testsGraded
   const hasSeparateAxes =
     solutionGraded || testsGraded || Boolean(result.tests_skipped_reason)
-
-  const scorePrefix = bothGraded
-    ? 'Combined '
-    : solutionGraded && !testsGraded
-    ? 'Solution '
-    : testsGraded && !solutionGraded
-    ? 'Tests '
-    : ''
+  const weakerPart = bothGraded
+    ? result.tests_score! < result.solution_score!
+      ? 'Tests'
+      : result.solution_score! < result.tests_score!
+        ? 'Solution'
+        : null
+    : null
 
   return (
     <div className="rounded-lg border border-ink-line bg-ink p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          {result.score !== null && (
-            <span className={`chip text-base font-semibold ${GRADE_STYLE[result.suggested_grade]}`}>
-              {scorePrefix}
-              {Math.round(result.score)}%
-            </span>
-          )}
-          <span className={`chip capitalize ${GRADE_STYLE[result.suggested_grade]}`}>
-            {hasSeparateAxes ? `FSRS: ${result.suggested_grade}` : result.suggested_grade}
-          </span>
-          {hasSeparateAxes && (
-            <span className="chip border-slate-700 bg-slate-900/70 text-slate-300">
-              {bothGraded
-                ? `50/50 avg (${Math.round(result.solution_score!)}% + ${Math.round(result.tests_score!)}%)`
-                : solutionGraded
-                ? 'Solution only (no test suite)'
-                : testsGraded
-                ? 'Tests only (implementation given)'
-                : 'Partial'}
-            </span>
+          {hasSeparateAxes ? (
+            <>
+              {/* Two separate scores; never blended into one. */}
+              {solutionGraded && (
+                <span
+                  className={`chip text-base font-semibold ${GRADE_STYLE[result.solution_grade || result.suggested_grade]}`}
+                >
+                  Solution {Math.round(result.solution_score!)}%
+                </span>
+              )}
+              {testsGraded && (
+                <span
+                  className={`chip text-base font-semibold ${GRADE_STYLE[result.tests_grade || result.suggested_grade]}`}
+                >
+                  Tests {Math.round(result.tests_score!)}%
+                </span>
+              )}
+              <span
+                className={`chip capitalize ${GRADE_STYLE[result.suggested_grade]}`}
+                title="FSRS schedules one grade per card, so it uses the weaker part. The two scores are kept separately."
+              >
+                FSRS: {result.suggested_grade}
+                {weakerPart && <span className="ml-1 normal-case opacity-75">(from {weakerPart}, the weaker part)</span>}
+              </span>
+            </>
+          ) : (
+            <>
+              {result.score !== null && (
+                <span className={`chip text-base font-semibold ${GRADE_STYLE[result.suggested_grade]}`}>
+                  {Math.round(result.score)}%
+                </span>
+              )}
+              <span className={`chip capitalize ${GRADE_STYLE[result.suggested_grade]}`}>
+                {result.suggested_grade}
+              </span>
+            </>
           )}
           <span className="chip">model confidence {pct}%</span>
           {result.model_used && <span className="chip">{result.model_used}</span>}
@@ -176,6 +201,8 @@ export function GradeReasoning({
             missed={result.solution_missed_points}
             fallbackGrade={result.suggested_grade}
             emptyLabel="Not applicable (implementation is given)"
+            axis="solution"
+            history={result.code_score_history}
           />
           <AxisPanel
             title="Tests"
@@ -187,6 +214,8 @@ export function GradeReasoning({
             missed={result.tests_missed_points}
             fallbackGrade={result.suggested_grade}
             emptyLabel="Not applicable (this card has no test suite)"
+            axis="tests"
+            history={result.code_score_history}
           />
         </div>
       )}

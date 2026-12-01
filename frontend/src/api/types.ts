@@ -320,6 +320,28 @@ export interface SubmitAnswerResponse {
   tests_matched_points?: string[]
   tests_missed_points?: string[]
   tests_skipped_reason?: string | null
+  // Code cards: each part's own record across attempts (never averaged).
+  code_score_history?: CodeScoreHistory | null
+}
+
+export interface CodeScoreAxisSummary {
+  latest: number | null
+  previous: number | null
+  best: number | null
+  attempts: number
+}
+
+export interface CodeScorePoint {
+  graded_at: string
+  solution_score: number | null
+  tests_score: number | null
+}
+
+/** A code card's Solution and Tests percentages, tracked separately. */
+export interface CodeScoreHistory {
+  attempts: CodeScorePoint[]
+  solution: CodeScoreAxisSummary
+  tests: CodeScoreAxisSummary
 }
 
 export interface WeaknessHintResponse {
@@ -583,6 +605,7 @@ export interface CardAnalytics {
   active_weaknesses: string[]
   weakness_history: Array<Record<string, any>>
   review_logs: CardReviewLogItem[]
+  code_score_history?: CodeScoreHistory | null
 }
 
 export interface Source {
