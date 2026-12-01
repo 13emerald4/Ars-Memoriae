@@ -133,6 +133,32 @@ function withTypeResult(summary, typeResult) {
   };
 }
 
+// A static import declaration on its own line(s): `import x from "m";`,
+// `import { a,\n b } from "m"`, `import type { T } from "m"`, `import "m";`.
+// Not `import(...)` (a dynamic import is an expression and works anywhere).
+const IMPORT_DECLARATION = /^[ \t]*import(?!\s*\()(?:\s+type)?\s+(?:[^'";]*?\s*from\s*)?(['"])([^'"\n]+)\1[ \t]*;?/gm;
+
+// Imports a test file needs in the course's own setup but that the harness
+// already satisfies: the testing toolkit (defined by the harness) and the
+// learner's solution module (inlined above the tests).
+function isProvidedByHarness(specifier) {
+  return specifier.startsWith('.') || specifier.startsWith('@ubccpsc/');
+}
+
+// Test files are written as standalone modules, importing the toolkit and the
+// solution. The harness runs the suite inside a try block, where an `import`
+// is a syntax error, so those imports are dropped and any others (e.g. a
+// `node:` built-in) are moved up to the top of the module.
+function splitTestImports(testCode) {
+  const hoisted = [];
+  const body = testCode.replace(IMPORT_DECLARATION, (decl, _quote, specifier) => {
+    if (!isProvidedByHarness(specifier)) hoisted.push(decl.trim());
+    // Keep the line count, so error line numbers still point at the right test.
+    return decl.replace(/[^\n]/g, '');
+  });
+  return { body, hoisted };
+}
+
 function deepEqual(a, b) {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number') {
@@ -257,8 +283,11 @@ async function main() {
     .map(m => m[1])
     .filter(name => !['Solution', '__deepEqual', 'describe', 'test', 'it', 'checkExpect', 'checkError', 'checkExpectExact', 'checkErrorExact', 'assertOk', 'assertErr', 'assertEquals', 'assertNotEquals', 'assertTrue', 'assertFalse', 'assertNull', 'assertNotNull', 'assertThrows', 'fail', 'expect'].includes(name));
 
+  const studentTests = splitTestImports(testCode);
+
   const harnessCode = `
 import { deepStrictEqual } from 'node:assert';
+${studentTests.hoisted.join(String.fromCharCode(10))}
 
 ${code}
 
@@ -298,9 +327,15 @@ function test(testName, fn) {
   const p = (async () => {
     const t0 = performance.now();
     try {
-      if (typeof fn === 'function') {
-        await fn();
+      // A test with nothing to run checks nothing, so it must not pass (Jest
+      // rejects it too). Usually a stray ")" closed test( before its checkExpect.
+      if (typeof fn !== 'function') {
+        throw new Error(
+          'test("' + testName + '") has no check to run: pass a function as the second argument, ' +
+          'e.g. test(name, checkExpect(() => f(x), expected)). Check for a ")" closing test( too early.'
+        );
       }
+      await fn();
       const t1 = performance.now();
       __studentResults.push({
         test_name: fullName,
@@ -692,7 +727,7 @@ for (let __i = 0; __i < __testCases.length; __i++) {
 ${testCode ? `
 try {
   const __initialCount = __studentResults.length;
-  ${testCode}
+  ${studentTests.body}
   await Promise.all(__testPromises);
   if (__studentResults.length === __initialCount) {
     __studentResults.push({

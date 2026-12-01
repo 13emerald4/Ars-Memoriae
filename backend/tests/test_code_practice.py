@@ -340,6 +340,63 @@ test('clamps below range', () => {
     assert "Expected 0, but got -5" in res["student_tests"][0]["error"]
 
 
+PERCENTAGE = """
+export function percentage(points: number, total: number): number {
+  return (points * 100) / total;
+}
+"""
+
+
+@pytest.mark.asyncio
+async def test_student_tests_written_as_a_module_with_imports_run():
+    """A course test file imports the toolkit and the solution; both are
+    already in scope in the harness, and an import inside its try block used
+    to be a syntax error that failed every test file as a Compile Error."""
+    from app.services.code_runner_service import run_code
+
+    test_code = """import { checkExpect, test } from "@ubccpsc/210-toolkit";
+import {
+  percentage,
+} from "../src/index";
+import type { Foo } from "./types";
+import { strictEqual } from "node:assert";
+
+test(
+\t"percentage returns 50 at midpoint",
+\tcheckExpect(() => percentage(10, 20), 50),
+);
+test("node imports are hoisted, not dropped", () => {
+  strictEqual(percentage(1, 8), 12.5);
+});
+test("a failing check reports its own line", checkExpect(() => percentage(1, 4), 30));
+"""
+    res = await run_code(PERCENTAGE, [], language="typescript", test_code=test_code)
+    assert res["status"] != "Compile Error", res.get("error")
+    by_name = {t["test_name"]: t for t in res["student_tests"]}
+    assert by_name["percentage returns 50 at midpoint"]["passed"] is True
+    assert by_name["node imports are hoisted, not dropped"]["passed"] is True
+    assert by_name["a failing check reports its own line"]["passed"] is False
+    assert res["student_passed_count"] == 2
+    assert res["student_total_count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_a_test_with_no_check_fails_instead_of_passing():
+    """`test("name"), checkExpect(...)` closes test( before its check, so the
+    test has nothing to run. It used to pass silently."""
+    from app.services.code_runner_service import run_code
+
+    test_code = """
+test("stray paren"), checkExpect(() => percentage(20, 20), 100);
+test("well formed", checkExpect(() => percentage(20, 20), 100));
+"""
+    res = await run_code(PERCENTAGE, [], language="typescript", test_code=test_code)
+    by_name = {t["test_name"]: t for t in res["student_tests"]}
+    assert by_name["well formed"]["passed"] is True
+    assert by_name["stray paren"]["passed"] is False
+    assert "has no check to run" in by_name["stray paren"]["error"]
+
+
 @pytest.mark.asyncio
 async def test_tdd_student_unit_tests_python():
     from app.services.code_runner_service import run_code
