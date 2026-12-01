@@ -27,6 +27,7 @@ import type {
   GenerateCardsResponse,
   GenerateDeckResponse,
   Grade,
+  GradingStandardPreset,
   HardwareProfile,
   ImportRecord,
   JsonImportNote,
@@ -253,6 +254,7 @@ export const api = {
     post<{ access_token: string; scope: string; expires_in: number }>('/api/auth/pairing-token'),
   me: () => request<User>('/api/me'),
   updateMe: (body: Partial<User>) => patch<User>('/api/me', body),
+  gradingStandards: () => request<GradingStandardPreset[]>('/api/grading-standards'),
 
   // ── AI grading engines (Antigravity CLI & local Ollama) ───────────────────
   models: () =>

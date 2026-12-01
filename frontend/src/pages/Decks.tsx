@@ -1,5 +1,5 @@
 import { dialogs } from '../components/dialogs'
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, ApiError, API_BASE } from '../api/client'
 import { getErrorMessage } from '../utils/errors'
@@ -16,6 +16,7 @@ import {
   type DecomposedCardItem,
   type DocumentUpload,
   type GenerateDeckResponse,
+  type GradingStandardId,
   type JsonImportResult,
   type NoteType,
   type OcclusionShape,
@@ -199,9 +200,17 @@ export default function Decks() {
 }
 
 function DeckDocumentationPanel({ deck, onChange }: { deck: Deck; onChange: () => void }) {
+  const stdSelectId = useId()
+  const rubricOverrideId = useId()
   const [editing, setEditing] = useState(false)
   const [thematicNature, setThematicNature] = useState(deck.thematic_nature || '')
   const [documentation, setDocumentation] = useState(deck.documentation || '')
+  const [gradingStandardOverride, setGradingStandardOverride] = useState<'' | GradingStandardId>(
+    deck.grading_standard_override || '',
+  )
+  const [gradingRubricOverride, setGradingRubricOverride] = useState(
+    deck.grading_rubric_override || '',
+  )
   const formatDocString = (d: unknown): string => {
     if (typeof d === 'string') {
       try {
@@ -294,8 +303,17 @@ function DeckDocumentationPanel({ deck, onChange }: { deck: Deck; onChange: () =
     setSourceDocsText(
       (deck.source_documents || []).map(formatDocString).join('\n'),
     )
+    setGradingStandardOverride(deck.grading_standard_override || '')
+    setGradingRubricOverride(deck.grading_rubric_override || '')
     setEditing(false)
-  }, [deck.id, deck.thematic_nature, deck.documentation, deck.source_documents])
+  }, [
+    deck.id,
+    deck.thematic_nature,
+    deck.documentation,
+    deck.source_documents,
+    deck.grading_standard_override,
+    deck.grading_rubric_override,
+  ])
 
   async function handleSave() {
     setBusy(true)
@@ -310,6 +328,8 @@ function DeckDocumentationPanel({ deck, onChange }: { deck: Deck; onChange: () =
         thematic_nature: thematicNature.trim() || null,
         documentation: documentation.trim() || null,
         source_documents: parsedDocs.length > 0 ? parsedDocs : null,
+        grading_standard_override: gradingStandardOverride || null,
+        grading_rubric_override: gradingRubricOverride.trim() || null,
       })
       setEditing(false)
       onChange()
@@ -384,6 +404,43 @@ function DeckDocumentationPanel({ deck, onChange }: { deck: Deck; onChange: () =
             </p>
           </div>
 
+          <div className="grid gap-3 pt-2 border-t border-ink-line md:grid-cols-2">
+            <div>
+              <label htmlFor={stdSelectId} className="block text-xs font-semibold text-slate-300 mb-1">
+                Grading Standard Override
+              </label>
+              <select
+                id={stdSelectId}
+                className="input w-full text-xs"
+                value={gradingStandardOverride}
+                onChange={(e) => setGradingStandardOverride(e.target.value as '' | GradingStandardId)}
+              >
+                <option value="">Inherit account default</option>
+                <option value="standard">Standard</option>
+                <option value="jane_street_socratic">Jane Street Socratic</option>
+                <option value="custom">Custom Rubric</option>
+              </select>
+              <p className="mt-1 text-[0.6875rem] text-slate-500">
+                Overrides your Settings grading standard for cards in this deck.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor={rubricOverrideId} className="block text-xs font-semibold text-slate-300 mb-1">
+                Deck Custom Rubric (optional Markdown)
+              </label>
+              <textarea
+                id={rubricOverrideId}
+                rows={3}
+                maxLength={4000}
+                className="input w-full resize-y text-xs font-mono"
+                placeholder="Optional deck-specific grading rules or invariant checks…"
+                value={gradingRubricOverride}
+                onChange={(e) => setGradingRubricOverride(e.target.value)}
+              />
+            </div>
+          </div>
+
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-ink-line">
             <button
               type="button"
@@ -415,6 +472,17 @@ function DeckDocumentationPanel({ deck, onChange }: { deck: Deck; onChange: () =
             ) : (
               <span className="text-xs italic text-slate-500">
                 None specified
+              </span>
+            )}
+            {(deck.grading_standard_override || deck.grading_rubric_override) && (
+              <span className="chip border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-medium">
+                {deck.grading_standard_override === 'jane_street_socratic'
+                  ? 'Grading: Jane Street Socratic'
+                  : deck.grading_standard_override === 'custom'
+                    ? 'Grading: Custom rubric'
+                    : deck.grading_standard_override === 'standard'
+                      ? 'Grading: Standard override'
+                      : 'Grading: Custom rubric override'}
               </span>
             )}
           </div>
@@ -1549,6 +1617,13 @@ function DeckList({
                   )}
                   <span className="chip">{d.due_count} due</span>
                   <span className="chip">{d.new_count} new</span>
+                  {(d.grading_standard_override || d.grading_rubric_override) && (
+                    <span className="chip border-amber-500/40 bg-amber-500/10 text-amber-200">
+                      {d.grading_standard_override === 'jane_street_socratic'
+                        ? 'Jane Street Socratic'
+                        : 'Custom rubric'}
+                    </span>
+                  )}
                   {d.stats && d.stats.total_cards > 0 && (
                     <CompactDeckDistributionBars stats={d.stats} />
                   )}

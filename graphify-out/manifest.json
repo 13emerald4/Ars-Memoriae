@@ -240,9 +240,9 @@
     "semantic_hash": ""
   },
   "backend/app/models/__init__.py": {
-    "mtime": 1796145559.763293,
-    "seen": 1796146000.6040885,
-    "ast_hash": "7fe8cd00884229a705f2aa5d6d3c7b63",
+    "mtime": 1796147524.7648768,
+    "seen": 1796147987.738567,
+    "ast_hash": "5545e5cc641410f49a028570c86e485a",
     "semantic_hash": ""
   },
   "backend/app/routers/__init__.py": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/auth.py": {
-    "mtime": 1795612658.2608745,
-    "seen": 1795613813.343434,
-    "ast_hash": "76aff663bb607df41acfa4fa810389bd",
+    "mtime": 1796147625.1799755,
+    "seen": 1796147987.738567,
+    "ast_hash": "fb31f158b269a87086c645409ab34bab",
     "semantic_hash": ""
   },
   "backend/app/routers/code_practice.py": {
@@ -264,9 +264,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/decks.py": {
-    "mtime": 1796145559.764301,
-    "seen": 1796146000.6040885,
-    "ast_hash": "4a1932cbb3b3f5d83ff1da0145f82bed",
+    "mtime": 1796147626.8632603,
+    "seen": 1796147987.738567,
+    "ast_hash": "9a9ff8755c647d95b07d04504dd0a20c",
     "semantic_hash": ""
   },
   "backend/app/routers/deps.py": {
@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/review.py": {
-    "mtime": 1796145912.0574965,
-    "seen": 1796146000.6040885,
-    "ast_hash": "151cd625ce3a2d1963b28b4e1578db8d",
+    "mtime": 1796147654.0789213,
+    "seen": 1796147987.738567,
+    "ast_hash": "20b6bbcd3129f4a3a2e9c2c8c2e601a8",
     "semantic_hash": ""
   },
   "backend/app/routers/sessions.py": {
@@ -396,9 +396,9 @@
     "semantic_hash": ""
   },
   "backend/app/schemas/core.py": {
-    "mtime": 1796145559.766305,
-    "seen": 1796146000.6040885,
-    "ast_hash": "3829843c69694a4c60a615c3a53a829d",
+    "mtime": 1796147622.1232815,
+    "seen": 1796147987.738567,
+    "ast_hash": "982efa6a44f8a51ab381969ceccf645e",
     "semantic_hash": ""
   },
   "backend/app/schemas/documents.py": {
@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "backend/app/schemas/review.py": {
-    "mtime": 1796145559.9274788,
-    "seen": 1796146000.6040885,
-    "ast_hash": "ff09e5a5af45247d89135e11ba783d80",
+    "mtime": 1796147623.0293636,
+    "seen": 1796147987.738567,
+    "ast_hash": "ffb7bc5a951ad7f36e6c2d62058e8951",
     "semantic_hash": ""
   },
   "backend/app/schemas/sessions.py": {
@@ -486,15 +486,15 @@
     "semantic_hash": ""
   },
   "backend/app/services/grading_profiles.py": {
-    "mtime": 1796145559.9294798,
-    "seen": 1796146000.6040885,
-    "ast_hash": "7a48c5b1a5ca600caf81573a5b079616",
+    "mtime": 1796147554.580378,
+    "seen": 1796147987.738567,
+    "ast_hash": "44bfbda0f4825c0910089f0a79e16269",
     "semantic_hash": ""
   },
   "backend/app/services/grading_service.py": {
-    "mtime": 1796145559.9304795,
-    "seen": 1796146000.6040885,
-    "ast_hash": "86f7600bf235d8174510d41e88f47510",
+    "mtime": 1796147583.1991541,
+    "seen": 1796147987.738567,
+    "ast_hash": "4a3d02d8f61c4a3ef4872075b8a73ae2",
     "semantic_hash": ""
   },
   "backend/app/services/graph_service.py": {
@@ -1188,15 +1188,15 @@
     "semantic_hash": ""
   },
   "frontend/src/api/client.ts": {
-    "mtime": 1796145559.9354794,
-    "seen": 1796146000.6040885,
-    "ast_hash": "acd6388541de68dcb5aa86ddf5467a2a",
+    "mtime": 1796147725.5509422,
+    "seen": 1796147987.738567,
+    "ast_hash": "955b77b695ab42ea56d289d834c372f3",
     "semantic_hash": ""
   },
   "frontend/src/api/types.ts": {
-    "mtime": 1796145559.9354794,
-    "seen": 1796146000.6040885,
-    "ast_hash": "e0cf3facc764f82a3c38cc0b2db6c7ea",
+    "mtime": 1796147691.4564276,
+    "seen": 1796147987.738567,
+    "ast_hash": "b7a34a8f4f6326a0fcfd16dab6de3a5b",
     "semantic_hash": ""
   },
   "frontend/src/components/AddToDefinitionsPrompt.tsx": {
@@ -1368,9 +1368,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Decks.tsx": {
-    "mtime": 1795980141.189674,
-    "seen": 1795980265.7561357,
-    "ast_hash": "97beca019f3b6ce556e80895193fe078",
+    "mtime": 1796147733.3668034,
+    "seen": 1796147987.738567,
+    "ast_hash": "6eb96981ce07e9a4c45ffa69974715e7",
     "semantic_hash": ""
   },
   "frontend/src/pages/FundamentalsStudio.tsx": {
@@ -1392,15 +1392,15 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796145631.183091,
-    "seen": 1796146000.6040885,
-    "ast_hash": "ce1fc0004e3dd2e1e4b28826fcb051da",
+    "mtime": 1796147696.7314467,
+    "seen": 1796147987.738567,
+    "ast_hash": "b9765913f07b9b025755c15ed3a2f408",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
-    "mtime": 1795612658.4219656,
-    "seen": 1795613813.343434,
-    "ast_hash": "4207ee3fd335e8d271eeacc554781dc0",
+    "mtime": 1796147773.455675,
+    "seen": 1796147987.738567,
+    "ast_hash": "26dcf261f36a9a32947d1f9901b9dead",
     "semantic_hash": ""
   },
   "frontend/src/pages/Stats.tsx": {
@@ -1902,9 +1902,9 @@
     "semantic_hash": ""
   },
   "backend/app/services/review_service.py": {
-    "mtime": 1796145685.0990562,
-    "seen": 1796146000.6040885,
-    "ast_hash": "3d23c79efe8269f242c96237c75ec06c",
+    "mtime": 1796147585.5156517,
+    "seen": 1796147987.738567,
+    "ast_hash": "173bb9d196d5b83eca7f5b690ac402f3",
     "semantic_hash": ""
   },
   "backend/scripts/rebuild_js_ts_deck.py": {
@@ -1986,9 +1986,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/review/Feedback.tsx": {
-    "mtime": 1796145559.8009212,
-    "seen": 1796146000.6040885,
-    "ast_hash": "e73a6ab73b0e4e3666be0b779f55b824",
+    "mtime": 1796147693.823219,
+    "seen": 1796147987.738567,
+    "ast_hash": "b4b383ef7b11f5ce4cde18ec5bd41cd6",
     "semantic_hash": ""
   },
   "frontend/src/pages/review/LessonGate.tsx": {
@@ -2640,15 +2640,27 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/review/AnswerDiscussion.tsx": {
-    "mtime": 1796145559.9401493,
-    "seen": 1796146000.6040885,
-    "ast_hash": "9b4f7e125f03f418abac1be094b484d7",
+    "mtime": 1796147695.9848251,
+    "seen": 1796147987.738567,
+    "ast_hash": "c14bb1810bbce1b2dc05f27b4eb70f99",
     "semantic_hash": ""
   },
   "scripts/register_chrome_link.ps1": {
     "mtime": 1796145559.8030336,
     "seen": 1796146000.6040885,
     "ast_hash": "58aa62ecf27707b7712459339f69d809",
+    "semantic_hash": ""
+  },
+  "backend/alembic/versions/0031_grading_rubrics.py": {
+    "mtime": 1796147525.5249503,
+    "seen": 1796147987.738567,
+    "ast_hash": "aea48e32e102abd8eb4df7a36107e018",
+    "semantic_hash": ""
+  },
+  "backend/tests/test_grading_rubrics.py": {
+    "mtime": 1796147891.4463522,
+    "seen": 1796147987.738567,
+    "ast_hash": "f37ee033c9dd5b08a014cb26f8423c97",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {

@@ -3,6 +3,15 @@
 export type Grade = 'again' | 'hard' | 'good' | 'easy'
 export const GRADES: Grade[] = ['again', 'hard', 'good', 'easy']
 
+export type GradingStandardId = 'standard' | 'jane_street_socratic' | 'custom'
+
+export interface GradingStandardPreset {
+  id: GradingStandardId
+  name: string
+  summary: string
+  rubric_text: string
+}
+
 export interface OcclusionShape {
   id: string
   x: number
@@ -322,6 +331,9 @@ export interface SubmitAnswerResponse {
   tests_skipped_reason?: string | null
   // Code cards: each part's own record across attempts (never averaged).
   code_score_history?: CodeScoreHistory | null
+  // Active grading standard + optional Socratic devil's-advocate challenge.
+  grading_standard?: GradingStandardId | string | null
+  socratic_followup?: string | null
 }
 
 export interface CodeScoreAxisSummary {
@@ -418,6 +430,8 @@ export interface User {
   enable_schema_checkpoints?: boolean
   enable_prompt_mutation?: boolean
   enable_prediction_mode?: boolean
+  grading_standard?: GradingStandardId
+  grading_rubric?: string | null
   can_use_antigravity?: boolean
 }
 
@@ -439,6 +453,8 @@ export interface Deck {
   documentation?: string | null
   thematic_nature?: string | null
   source_documents?: Array<Record<string, any>>
+  grading_standard_override?: GradingStandardId | null
+  grading_rubric_override?: string | null
   stats?: DeckStats | null
 }
 

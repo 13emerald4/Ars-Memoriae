@@ -1663,8 +1663,11 @@ export default function Review() {
     const controller = new AbortController()
     discussAbortRef.current = controller
 
-    const priorHistory = discussHistory
-    setDiscussHistory([...priorHistory, { role: 'student', text: trimmed }])
+    const baseHistory =
+      discussHistory.length === 0 && result?.socratic_followup?.trim()
+        ? [{ role: 'assistant' as const, text: result.socratic_followup.trim() }]
+        : discussHistory
+    setDiscussHistory([...baseHistory, { role: 'student', text: trimmed }])
     if (discussInput.trim() === trimmed) {
       setDiscussInput('')
     }
@@ -1674,7 +1677,7 @@ export default function Review() {
     try {
       const resp = await api.discussAnswer(item.id, {
         question: trimmed,
-        history: priorHistory,
+        history: baseHistory,
         user_answer: answer,
         test_code: isCurrentCodeCard && testCode.trim() ? testCode : undefined,
         execution_summary: isCurrentCodeCard ? formatExecutionSummary(codeRunResult) ?? undefined : undefined,

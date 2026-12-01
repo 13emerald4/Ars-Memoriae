@@ -185,6 +185,9 @@ class SubmitAnswerResponse(BaseModel):
     tests_skipped_reason: str | None = None
     # Code cards: each part's own record across attempts (no blended number).
     code_score_history: CodeScoreHistory | None = None
+    # Active grading standard + optional Socratic devil's-advocate challenge.
+    grading_standard: str | None = None
+    socratic_followup: str | None = None
 
 
 class WeaknessHintResponse(BaseModel):

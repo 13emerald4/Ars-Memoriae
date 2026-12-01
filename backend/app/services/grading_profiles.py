@@ -8,6 +8,9 @@ plugin can later override.
 
 from __future__ import annotations
 
+import hashlib
+from typing import Any
+
 BASE_PROMPT = """You are grading a spaced-repetition flashcard answer. Compare the
 user's answer to the reference answer. Judge semantic correctness, not
 exact wording. Output must match the provided JSON schema.
@@ -30,7 +33,7 @@ Use this scale as a guide:
 - 90-100: correct and complete
 
 {rubric}
-{previous_weaknesses_section}
+{custom_rubric_section}{previous_weaknesses_section}
 Respond with ONLY a JSON object of this shape, no prose and no code fences:
 {{"score": 100, "confidence": 1.0,
   "matched_points": ["..."], "missed_points": ["..."], "overlooked_phrases": ["exact phrases from reference answer omitted"],
@@ -125,7 +128,7 @@ Execution Ground-Truth Rule:
 - If `<execution_results>` is present and shows Compile Error, Type Error, Runtime Error, or Wrong Answer (failed tests), treat those results as ground truth, cite the exact compiler/type error or failing case in `weaknesses` and `reasoning`, and do NOT score 90-100.
 
 {rubric}
-{previous_weaknesses_section}
+{custom_rubric_section}{previous_weaknesses_section}
 Respond with ONLY a JSON object of this shape, no prose and no code fences:
 {{"score": 100, "confidence": 1.0,
   "matched_points": ["..."], "missed_points": ["..."], "overlooked_phrases": ["exact behaviors or requirements omitted"],
@@ -165,7 +168,7 @@ Execution Ground-Truth Rule:
 - If `<execution_results>` is present and shows Compile Error, Type Error, syntax errors, or failing assertions against the reference solution, treat those results as ground truth, cite the exact error or failing test in `weaknesses` and `reasoning`, and do NOT score 90-100.
 
 {rubric}
-{previous_weaknesses_section}
+{custom_rubric_section}{previous_weaknesses_section}
 Respond with ONLY a JSON object of this shape, no prose and no code fences:
 {{"score": 100, "confidence": 1.0,
   "matched_points": ["..."], "missed_points": ["..."], "overlooked_phrases": ["missing test cases or assertions"],
@@ -185,6 +188,95 @@ DEFAULT_PROFILE = "short_answer"
 # §4.2: math/code always escalates — hardest category for a 4B-class model.
 ALWAYS_ESCALATE = {"math_code"}
 
+GRADING_STANDARD_STANDARD = "standard"
+GRADING_STANDARD_JANE_STREET = "jane_street_socratic"
+GRADING_STANDARD_CUSTOM = "custom"
+VALID_GRADING_STANDARDS = (
+    GRADING_STANDARD_STANDARD,
+    GRADING_STANDARD_JANE_STREET,
+    GRADING_STANDARD_CUSTOM,
+)
+
+JANE_STREET_SOCRATIC_RUBRIC = """Jane Street Socratic Grading Standard:
+1. Anti-Hand-Wave Strictness:
+   - Never credit an insight, invariant, complexity bound, or edge case the student did not explicitly state or demonstrate.
+   - Vague, circular, or hand-wavy answers that rely on buzzwords without the causal "why" NEVER score 70+: cap partial/hand-wavy answers at 40-69 (or 0-39 if fundamentally confused).
+   - Reserve 90-100 ONLY for answers that demonstrate teaching-clarity precision AND cleanly handle exact boundaries/invariants required by the card.
+2. Zero Flattery & Pinpoint Diagnosis:
+   - ZERO filler praise ("Great job!", "Good try!", "Nice work!", "Solid effort!").
+   - In `reasoning`, give 1-2 tight sentences diagnosing what actually held up and pinpointing the exact flaw or missing invariant.
+   - In `weaknesses`, write crisp 5-15 word gap descriptions naming the specific misconception or unstated step.
+3. Spec-Bounded Fairness:
+   - Evaluate ONLY against the card front / <problem_spec> and the reference answer / <reference_solution> / <reference_tests>.
+   - NEVER invent unstated precondition checks, extra exceptions, or bonus features that neither the prompt nor the reference asks for.
+   - Always treat <execution_results> (when present) as ground truth.
+4. Socratic Follow-up Challenge (`socratic_followup`):
+   - Set `"socratic_followup"` in the JSON response to ONE sharp, concise devil's-advocate or causal "why" question (a single sentence ending with `?`) — never reveal the answer inside it.
+   - If score < 90, ask a concrete diagnostic question targeting the student's biggest remaining gap or missing boundary case.
+   - If score >= 90, propose a brief subtle boundary case, mutation, or counter-claim ("What happens when...?") to stress-test whether mastery holds under pressure."""
+
+GRADING_STANDARD_PRESETS: dict[str, str] = {
+    GRADING_STANDARD_STANDARD: "",
+    GRADING_STANDARD_JANE_STREET: JANE_STREET_SOCRATIC_RUBRIC,
+    GRADING_STANDARD_CUSTOM: "",
+}
+
+GRADING_STANDARD_CATALOG: tuple[dict[str, str], ...] = (
+    {
+        "id": GRADING_STANDARD_STANDARD,
+        "name": "Standard",
+        "summary": "Balanced semantic grading tuned for fast spaced-repetition reviews (plus optional custom rules).",
+        "rubric_text": "",
+    },
+    {
+        "id": GRADING_STANDARD_JANE_STREET,
+        "name": "Jane Street Socratic",
+        "summary": "Anti-hand-wave strictness, zero flattery, spec-bounded fairness, and a devil's-advocate follow-up challenge.",
+        "rubric_text": JANE_STREET_SOCRATIC_RUBRIC,
+    },
+    {
+        "id": GRADING_STANDARD_CUSTOM,
+        "name": "Custom Rubric",
+        "summary": "Evaluate answers strictly against your own Markdown grading charter below.",
+        "rubric_text": "",
+    },
+)
+
+
+def resolve_grading_rubric(user: Any, deck: Any = None) -> tuple[str, str]:
+    """Resolve effective (grading_standard, combined_rubric_text) for a user and optional deck."""
+    deck_std = (getattr(deck, "grading_standard_override", None) or "").strip() if deck is not None else ""
+    deck_custom = (getattr(deck, "grading_rubric_override", None) or "").strip() if deck is not None else ""
+    user_std = (getattr(user, "grading_standard", None) or GRADING_STANDARD_STANDARD).strip()
+    user_custom = (getattr(user, "grading_rubric", None) or "").strip()
+
+    if deck_std:
+        standard = deck_std
+        custom = deck_custom
+    elif deck_custom:
+        standard = user_std
+        custom = deck_custom
+    else:
+        standard = user_std
+        custom = user_custom
+
+    if standard not in VALID_GRADING_STANDARDS:
+        standard = GRADING_STANDARD_STANDARD
+
+    preset_text = GRADING_STANDARD_PRESETS.get(standard, "").strip()
+    parts = [p for p in (preset_text, custom) if p]
+    return standard, "\n\n".join(parts)
+
+
+def rubric_fingerprint(standard: str, rubric_text: str) -> str:
+    """Short cache fingerprint; empty for unmodified default Standard so legacy hashes stay intact."""
+    clean_std = (standard or GRADING_STANDARD_STANDARD).strip() or GRADING_STANDARD_STANDARD
+    clean_text = (rubric_text or "").strip()
+    if clean_std == GRADING_STANDARD_STANDARD and not clean_text:
+        return ""
+    digest = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()[:12]
+    return f"{clean_std}:{digest}"
+
 
 def build_prompt(
     profile: str,
@@ -198,6 +290,7 @@ def build_prompt(
     execution_summary: str | None = None,
     grade_scope: str = "default",
     reference_tests: str | None = None,
+    custom_rubric: str | None = None,
 ) -> str:
     if previous_weaknesses:
         formatted_prev = "\n".join(f"- {w}" for w in previous_weaknesses)
@@ -221,6 +314,13 @@ def build_prompt(
         else ""
     )
 
+    custom_clean = (custom_rubric or "").strip()
+    custom_rubric_section = (
+        f"\n<grading_rubric>\n{custom_clean}\n</grading_rubric>\n"
+        if custom_clean
+        else ""
+    )
+
     if grade_scope == "tests":
         ref_clean = (reference_tests or "").strip()
         ref_tests_block = (
@@ -237,6 +337,7 @@ def build_prompt(
             execution_section=execution_section,
             card_type=prompt_card_type,
             rubric=TEST_SUITE_RUBRIC,
+            custom_rubric_section=custom_rubric_section,
             previous_weaknesses_section=previous_weaknesses_section,
         )
 
@@ -250,6 +351,7 @@ def build_prompt(
             execution_section=execution_section,
             card_type=prompt_card_type,
             rubric=rubric,
+            custom_rubric_section=custom_rubric_section,
             previous_weaknesses_section=previous_weaknesses_section,
         )
 
@@ -265,6 +367,7 @@ def build_prompt(
         user_answer=submission,
         card_type=card_type,
         rubric=rubric,
+        custom_rubric_section=custom_rubric_section,
         previous_weaknesses_section=previous_weaknesses_section,
     )
 
@@ -671,7 +774,7 @@ The card has already been revealed and graded, so you may openly reference the p
 <student_answer>
 {user_answer}
 </student_answer>
-{student_tests_section}{execution_section}{grade_section}
+{student_tests_section}{execution_section}{grade_section}{grading_rubric_section}
 <conversation_history>
 {history}
 </conversation_history>
@@ -685,8 +788,9 @@ Instructions:
 2. HONEST CALIBRATION RULE: Independently verify `<student_answer>` and `<student_tests>` against `<problem_spec>` and `<reference_answer>`.
    - If the prior grader made a mistake or was overly strict (e.g., missed tests that are actually present, or demanded precondition checks that the spec omits), acknowledge that clearly and explain what is actually right vs wrong.
    - If `<student_answer>` or `<student_tests>` has a real defect (syntax error, misplaced parenthesis, wrong argument count, wrong formula, missing edge case), pinpoint the exact line/expression and walk through a concrete failing example or fix.
-3. Keep the explanation focused and digestible (2-6 sentences or concise bullet points, with a short code snippet only if directly helpful).
-4. Write in the same language as the card.
-5. Respond directly in clear, natural Markdown prose (no JSON wrapper, no Python dict, and no XML tags).
+3. If `<grading_rubric>` is present, reason from that rubric while keeping spec-bounded fairness (never invent unstated requirements). If `<conversation_history>` shows an Instructor Socratic challenge and the student is answering/defending it, evaluate their defense rigorously with zero flattery and pose at most one sharper follow-up if a gap remains.
+4. Keep the explanation focused and digestible (2-6 sentences or concise bullet points, with a short code snippet only if directly helpful).
+5. Write in the same language as the card.
+6. Respond directly in clear, natural Markdown prose (no JSON wrapper, no Python dict, and no XML tags).
 """
 

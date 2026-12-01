@@ -31,6 +31,8 @@ export function AnswerDiscussion({
 }) {
   const inputId = useId()
   const threadRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const socraticFollowup = result.socratic_followup?.trim() || ''
 
   useEffect(() => {
     const el = threadRef.current
@@ -86,6 +88,37 @@ export function AnswerDiscussion({
           </button>
         )}
       </div>
+
+      {socraticFollowup && history.length === 0 && (
+        <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-amber-300">
+              Socratic Challenge
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => textareaRef.current?.focus()}
+                className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-medium text-amber-100 hover:bg-amber-500/25 transition cursor-pointer disabled:opacity-40"
+              >
+                Answer challenge
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() =>
+                  onAsk(`Walk me through this Socratic challenge: ${socraticFollowup}`)
+                }
+                className="rounded border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 text-[0.6875rem] font-medium text-sky-200 hover:bg-sky-500/20 transition cursor-pointer disabled:opacity-40"
+              >
+                Unpack this challenge
+              </button>
+            </div>
+          </div>
+          <p className="text-xs leading-relaxed text-amber-100/95">{socraticFollowup}</p>
+        </div>
+      )}
 
       {history.length === 0 && (
         <div className="flex flex-wrap gap-1.5">
@@ -160,6 +193,7 @@ export function AnswerDiscussion({
           Ask a question about your answer
         </label>
         <textarea
+          ref={textareaRef}
           id={inputId}
           rows={1}
           style={textareaStyle}

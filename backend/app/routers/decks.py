@@ -460,6 +460,8 @@ async def list_decks(
             documentation=d.documentation,
             thematic_nature=d.thematic_nature,
             source_documents=list(d.source_documents or []),
+            grading_standard_override=d.grading_standard_override,
+            grading_rubric_override=d.grading_rubric_override,
             stats=total_stats[d.id].to_out(str(d.id), d.name) if d.id in total_stats else None,
         )
         for d in decks
@@ -489,6 +491,8 @@ async def create_deck(
         documentation=body.documentation,
         thematic_nature=body.thematic_nature,
         source_documents=body.source_documents or [],
+        grading_standard_override=body.grading_standard_override,
+        grading_rubric_override=body.grading_rubric_override,
     )
     db.add(deck)
     await db.commit()
@@ -511,6 +515,8 @@ async def create_deck(
         documentation=deck.documentation,
         thematic_nature=deck.thematic_nature,
         source_documents=list(deck.source_documents or []),
+        grading_standard_override=deck.grading_standard_override,
+        grading_rubric_override=deck.grading_rubric_override,
     )
 
 
@@ -642,6 +648,8 @@ async def update_deck(
         documentation=deck.documentation,
         thematic_nature=deck.thematic_nature,
         source_documents=list(deck.source_documents or []),
+        grading_standard_override=deck.grading_standard_override,
+        grading_rubric_override=deck.grading_rubric_override,
     )
 
 

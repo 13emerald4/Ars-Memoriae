@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
@@ -75,12 +76,23 @@ class UserOut(BaseModel):
     enable_schema_checkpoints: bool = True
     enable_prompt_mutation: bool = False
     enable_prediction_mode: bool = False
+    grading_standard: str = "standard"
+    grading_rubric: str | None = None
     can_use_antigravity: bool = False
+
+
+class GradingStandardPresetOut(BaseModel):
+    id: str
+    name: str
+    summary: str
+    rubric_text: str
 
 
 class UserUpdate(BaseModel):
     desired_retention: float | None = Field(default=None, ge=0.7, le=0.99)
     grading_model: str | None = None
+    grading_standard: Literal["standard", "jane_street_socratic", "custom"] | None = None
+    grading_rubric: str | None = Field(default=None, max_length=4000)
     queue_time_budget_minutes: int | None = Field(default=None, ge=1, le=600)
 
     @field_validator("grading_model")
@@ -150,6 +162,8 @@ class DeckCreate(BaseModel):
     documentation: str | None = None
     thematic_nature: str | None = None
     source_documents: list[dict | str] = Field(default_factory=list)
+    grading_standard_override: Literal["standard", "jane_street_socratic", "custom"] | None = None
+    grading_rubric_override: str | None = Field(default=None, max_length=4000)
 
 
 class DeckUpdate(BaseModel):
@@ -163,6 +177,8 @@ class DeckUpdate(BaseModel):
     documentation: str | None = None
     thematic_nature: str | None = None
     source_documents: list[dict | str] | None = None
+    grading_standard_override: Literal["standard", "jane_street_socratic", "custom"] | None = None
+    grading_rubric_override: str | None = Field(default=None, max_length=4000)
 
 
 class DeckReorderItem(BaseModel):
@@ -220,6 +236,8 @@ class DeckOut(BaseModel):
     documentation: str | None = None
     thematic_nature: str | None = None
     source_documents: list[dict | str] = Field(default_factory=list)
+    grading_standard_override: str | None = None
+    grading_rubric_override: str | None = None
     stats: DeckStatsOut | None = None
 
 

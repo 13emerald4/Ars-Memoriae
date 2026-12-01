@@ -93,6 +93,11 @@ class User(Base):
     enable_schema_checkpoints: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     enable_prompt_mutation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     enable_prediction_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Orthogonal grading standard preset + custom Markdown rubric
+    grading_standard: Mapped[str] = mapped_column(
+        Text, nullable=False, default="standard", server_default="standard"
+    )
+    grading_rubric: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -121,6 +126,8 @@ class Deck(Base):
     thematic_nature: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_documents: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grading_standard_override: Mapped[str | None] = mapped_column(Text, nullable=True)
+    grading_rubric_override: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

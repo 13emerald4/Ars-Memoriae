@@ -65,6 +65,7 @@ from app.services import (
     stuck_service,
 )
 from app.services.code_runner_service import run_code
+from app.services.grading_profiles import resolve_grading_rubric, rubric_fingerprint
 from app.services.grading_service import (
     GradingService,
     GradingUnavailable,
@@ -386,6 +387,12 @@ def _merge_separate_code_and_test_results(
         confidence = min(float(sol_result.get("confidence", 0.5)), float(tests_result.get("confidence", 0.5)))
         model_used = sol_result.get("model_used") or tests_result.get("model_used")
         escalated = bool(sol_result.get("escalated") or tests_result.get("escalated"))
+        sol_sf = sol_result.get("socratic_followup")
+        tst_sf = tests_result.get("socratic_followup")
+        if sol_score is not None and tst_score is not None and float(tst_score) < float(sol_score):
+            socratic_followup = tst_sf or sol_sf
+        else:
+            socratic_followup = sol_sf or tst_sf
     else:
         primary = sol_result or tests_result or {}
         matched_points = list(primary.get("matched_points") or [])
@@ -398,6 +405,7 @@ def _merge_separate_code_and_test_results(
         confidence = float(primary.get("confidence", 0.5))
         model_used = primary.get("model_used")
         escalated = bool(primary.get("escalated", False))
+        socratic_followup = primary.get("socratic_followup")
 
     return {
         "score": overall_score,
@@ -412,6 +420,7 @@ def _merge_separate_code_and_test_results(
         "reasoning": reasoning,
         "model_used": model_used,
         "escalated": escalated,
+        "socratic_followup": socratic_followup,
         "solution_score": sol_score,
         "solution_reasoning": sol_result.get("reasoning") if sol_result else None,
         "solution_matched_points": list(sol_result.get("matched_points") or []) if sol_result else [],
@@ -504,11 +513,17 @@ async def submit_answer(
     service = GradingService.for_user(user, body.model)
     target_model = service.model
     is_code_card = review_service.is_code_card(card, body.test_code)
+    deck = await db.get(Deck, card.deck_id)
+    effective_standard, effective_rubric = resolve_grading_rubric(user, deck)
+    rubric_sig = rubric_fingerprint(effective_standard, effective_rubric)
 
-    # §4.3 cache: identical resubmits on the *same* model reuse the cache;
-    # switching models always re-grades with the newly selected model.
+    # §4.3 cache: identical resubmits on the *same* model and rubric reuse the cache;
+    # switching models or grading standards/rubrics always re-grades.
     answer_hash = review_service.grading_cache_key(
-        body.typed_answer, body.test_code, code_card=is_code_card
+        body.typed_answer,
+        body.test_code,
+        code_card=is_code_card,
+        rubric_signature=rubric_sig,
     )
     cached = await db.get(GradingCache, (card.id, answer_hash))
     overlap = heuristic_overlap(back, body.typed_answer)
@@ -522,6 +537,7 @@ async def submit_answer(
     if cached is not None and not model_override:
         result = dict(cached.response)
         result.pop("_cached_for_model", None)
+        result.setdefault("grading_standard", effective_standard)
         cached_response = _build_response(
             result,
             back,
@@ -719,6 +735,8 @@ async def submit_answer(
                 grade_kwargs["grade_scope"] = "solution"
             if execution_summary is not None:
                 grade_kwargs["execution_summary"] = execution_summary
+            if effective_rubric:
+                grade_kwargs["custom_rubric"] = effective_rubric
             sol_result = await service.grade_with_escalation(**grade_kwargs)
             if exec_res is not None:
                 _apply_execution_guardrails(sol_result, exec_res)
@@ -750,6 +768,8 @@ async def submit_answer(
                 tests_notes.append(student_tests_summary)
             if tests_notes:
                 test_kwargs["execution_summary"] = "\n\n".join(tests_notes)
+            if effective_rubric:
+                test_kwargs["custom_rubric"] = effective_rubric
             tests_result = await service.grade_with_escalation(**test_kwargs)
 
         if is_code_card:
@@ -757,6 +777,7 @@ async def submit_answer(
             result = _merge_separate_code_and_test_results(sol_result, tests_result, tests_skipped_reason)
         else:
             result = sol_result or {}
+        result["grading_standard"] = effective_standard
     except VramExhaustedError as exc:
         return _manual(
             back,
@@ -898,6 +919,8 @@ def _build_response(
         tests_matched_points=result.get("tests_matched_points", []),
         tests_missed_points=result.get("tests_missed_points", []),
         tests_skipped_reason=result.get("tests_skipped_reason"),
+        grading_standard=result.get("grading_standard"),
+        socratic_followup=result.get("socratic_followup"),
     )
 
 
@@ -1041,22 +1064,28 @@ async def discuss_answer(
     else:
         sol_back, ref_tests_str = back, raw_ref_tests
 
+    deck = await db.get(Deck, card.deck_id)
+    _, effective_rubric = resolve_grading_rubric(user, deck)
+
     service = GradingService.for_user(user, body.model)
     target_model = service.model
     try:
-        res = await service.discuss_graded_answer(
-            front=front,
-            back=sol_back,
-            user_answer=body.user_answer,
-            question=body.question,
-            history=[(t.role, t.text) for t in body.history],
-            reference_tests=ref_tests_str,
-            test_code=body.test_code,
-            execution_summary=body.execution_summary,
-            grade_summary=body.grade_summary,
-            model=target_model,
-            allow_smaller_model=body.allow_smaller_model,
-        )
+        discuss_kwargs: dict = {
+            "front": front,
+            "back": sol_back,
+            "user_answer": body.user_answer,
+            "question": body.question,
+            "history": [(t.role, t.text) for t in body.history],
+            "reference_tests": ref_tests_str,
+            "test_code": body.test_code,
+            "execution_summary": body.execution_summary,
+            "grade_summary": body.grade_summary,
+            "model": target_model,
+            "allow_smaller_model": body.allow_smaller_model,
+        }
+        if effective_rubric:
+            discuss_kwargs["custom_rubric"] = effective_rubric
+        res = await service.discuss_graded_answer(**discuss_kwargs)
     except (GradingUnavailable, VramExhaustedError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

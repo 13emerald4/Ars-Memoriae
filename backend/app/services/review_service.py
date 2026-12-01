@@ -17,6 +17,7 @@ from app.core.security import new_answer_hash
 from app.models import Card, Deck, GradingCache, ReviewLog, User
 from app.services import leech_service
 from app.services.fsrs_service import GRADE_TO_RATING, FSRSService
+from app.services.grading_profiles import resolve_grading_rubric, rubric_fingerprint
 from app.services.grading_service import GRADES, apply_bias, grade_for_score
 from app.services.rendering import select_grading_profile
 
@@ -44,19 +45,31 @@ def is_code_card(card: Card, test_code: str | None = None) -> bool:
     )
 
 
-def grading_cache_key(typed_answer: str, test_code: str | None, *, code_card: bool) -> str:
+def grading_cache_key(
+    typed_answer: str,
+    test_code: str | None,
+    *,
+    code_card: bool,
+    rubric_signature: str = "",
+) -> str:
     """Key of the grading cache row for one submission.
 
-    Plain answers keep the legacy hash. A code submission is keyed on both
-    buffers, so editing only the tests re-grades instead of hitting a stale row.
-    The submit and confirm endpoints must agree on this, or the review log
-    loses the grade it is meant to record.
+    Plain answers keep the legacy hash when using unmodified Standard grading.
+    A code submission or any non-default grading standard/custom rubric keys
+    on the rubric signature so editing the rubric invalidates stale grades.
     """
+    sig = (rubric_signature or "").strip()
     if not code_card:
-        return new_answer_hash(typed_answer)
+        if not sig:
+            return new_answer_hash(typed_answer)
+        return new_answer_hash(f"rubric:{sig}\n---ANS---\n{typed_answer}")
     tests = (test_code or "").strip()
+    if not sig:
+        return new_answer_hash(
+            f"{CODE_GRADING_CACHE_VERSION}\n---ANS---\n{typed_answer}\n---TESTS---\n{tests}"
+        )
     return new_answer_hash(
-        f"{CODE_GRADING_CACHE_VERSION}\n---ANS---\n{typed_answer}\n---TESTS---\n{tests}"
+        f"{CODE_GRADING_CACHE_VERSION}\n---RUBRIC---\n{sig}\n---ANS---\n{typed_answer}\n---TESTS---\n{tests}"
     )
 
 
@@ -147,7 +160,13 @@ async def record_review(
     # Code cards: the Solution and Tests verdicts, each with its own comment.
     axes: dict[str, float | str | None] = {}
     if typed_answer or (code_card and (test_code or "").strip()):
-        key = grading_cache_key(typed_answer or "", test_code, code_card=code_card)
+        rubric_sig = rubric_fingerprint(*resolve_grading_rubric(user, deck))
+        key = grading_cache_key(
+            typed_answer or "",
+            test_code,
+            code_card=code_card,
+            rubric_signature=rubric_sig,
+        )
         cached = await db.get(GradingCache, (card.id, key))
         if cached:
             response = cached.response

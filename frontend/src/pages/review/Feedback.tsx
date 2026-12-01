@@ -166,6 +166,16 @@ export function GradeReasoning({
           )}
           <span className="chip">model confidence {pct}%</span>
           {result.model_used && <span className="chip">{result.model_used}</span>}
+          {result.grading_standard === 'jane_street_socratic' && (
+            <span className="chip border-amber-500/40 bg-amber-500/10 text-amber-200">
+              Jane Street Socratic
+            </span>
+          )}
+          {result.grading_standard === 'custom' && (
+            <span className="chip border-sky-500/40 bg-sky-500/10 text-sky-200">
+              Custom rubric
+            </span>
+          )}
           {result.cached && <span className="chip">cached</span>}
           {result.heuristic_overlap !== null && (
             <span className="chip">keyword overlap {Math.round(result.heuristic_overlap * 100)}%</span>

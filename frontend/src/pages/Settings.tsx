@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { api } from '../api/client'
 import { dialogs } from '../components/dialogs'
 import type {
   EventReadiness,
+  GradingStandardId,
+  GradingStandardPreset,
   HardwareProfile,
   LlmEngineStatusResponse,
   QueueConfig,
@@ -849,6 +851,9 @@ function QwenCoderPanel({ user, onChange }: { user: User; onChange: () => Promis
           )}
         </div>
 
+        {/* Account-Level Grading Standard & Custom Rubric */}
+        <GradingStandardForm user={user} onChange={onChange} />
+
         {/* Feature Toggles */}
         <div className="space-y-3 rounded-lg border border-ink-line bg-ink/40 p-4">
           <label className="flex cursor-pointer items-start gap-3">
@@ -891,6 +896,226 @@ function QwenCoderPanel({ user, onChange }: { user: User; onChange: () => Promis
         <ErrorNote error={error} />
       </div>
     </Section>
+  )
+}
+
+const FALLBACK_GRADING_STANDARDS: GradingStandardPreset[] = [
+  {
+    id: 'standard',
+    name: 'Standard',
+    summary:
+      'Balanced semantic grading tuned for fast spaced-repetition reviews (plus optional custom rules).',
+    rubric_text: '',
+  },
+  {
+    id: 'jane_street_socratic',
+    name: 'Jane Street Socratic',
+    summary:
+      "Anti-hand-wave strictness, zero flattery, spec-bounded fairness, and a devil's-advocate follow-up challenge.",
+    rubric_text: '',
+  },
+  {
+    id: 'custom',
+    name: 'Custom Rubric',
+    summary: 'Evaluate answers strictly against your own Markdown grading charter below.',
+    rubric_text: '',
+  },
+]
+
+function GradingStandardForm({ user, onChange }: { user: User; onChange: () => Promise<void> }) {
+  const headingId = useId()
+  const radioGroupId = useId()
+  const rubricId = useId()
+  const rubricHelpId = useId()
+
+  const savedStandard: GradingStandardId = user.grading_standard ?? 'standard'
+  const savedRubric = user.grading_rubric ?? ''
+
+  const [presets, setPresets] = useState<GradingStandardPreset[]>(FALLBACK_GRADING_STANDARDS)
+  const [standard, setStandard] = useState<GradingStandardId>(savedStandard)
+  const [rubricText, setRubricText] = useState<string>(savedRubric)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<unknown>(null)
+  const [statusMessage, setStatusMessage] = useState('')
+
+  useEffect(() => {
+    setStandard(savedStandard)
+    setRubricText(savedRubric)
+  }, [savedStandard, savedRubric])
+
+  useEffect(() => {
+    let active = true
+    api
+      .gradingStandards()
+      .then((items) => {
+        if (active && items.length > 0) setPresets(items)
+      })
+      .catch(() => {
+        /* fallback catalog stays active */
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const janeStreetPreset = presets.find((p) => p.id === 'jane_street_socratic')
+  const trimmedRubric = rubricText.trim()
+  const dirty = standard !== savedStandard || trimmedRubric !== savedRubric.trim()
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    setSaveError(null)
+    setStatusMessage('')
+    try {
+      await api.updateMe({
+        grading_standard: standard,
+        grading_rubric: trimmedRubric ? trimmedRubric : null,
+      })
+      await onChange()
+      setStatusMessage('Saved grading standard. Existing answers will re-grade on next check.')
+    } catch (err) {
+      setSaveError(err)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      aria-labelledby={headingId}
+      className="space-y-4 rounded-lg border border-ink-line bg-ink/40 p-4"
+    >
+      <div className="space-y-1">
+        <h3 id={headingId} className="text-sm font-medium text-slate-200">
+          Grading standard &amp; rubric
+        </h3>
+        <p className="text-xs text-slate-400">
+          Sets how strict the AI grader and post-grade Q&amp;A are across short-answer, conceptual, and code cards.
+          Individual decks can still override this in Decks &rarr; Documentation.
+        </p>
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="mb-1.5 text-xs font-medium text-slate-300">
+          Default grading standard
+        </legend>
+        <div className="grid gap-2 md:grid-cols-3">
+          {presets.map((preset) => {
+            const inputId = `${radioGroupId}-${preset.id}`
+            const selected = standard === preset.id
+            return (
+              <div
+                key={preset.id}
+                className={`rounded-lg border p-3 transition ${
+                  selected
+                    ? 'border-sky-500/60 bg-sky-500/10'
+                    : 'border-ink-line bg-ink/50 hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  <input
+                    id={inputId}
+                    type="radio"
+                    name="grading_standard"
+                    value={preset.id}
+                    checked={selected}
+                    onChange={() => {
+                      setStandard(preset.id)
+                      setStatusMessage('')
+                    }}
+                    className="mt-1 shrink-0 accent-sky-400 cursor-pointer"
+                  />
+                  <label htmlFor={inputId} className="cursor-pointer space-y-1">
+                    <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-100">
+                      <span>{preset.name}</span>
+                      {preset.id === 'jane_street_socratic' && (
+                        <span className="chip text-[0.625rem] border-amber-500/40 bg-amber-500/10 text-amber-200">
+                          Socratic
+                        </span>
+                      )}
+                    </span>
+                    <span className="block text-[0.6875rem] leading-relaxed text-slate-400">
+                      {preset.summary}
+                    </span>
+                  </label>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </fieldset>
+
+      {standard === 'jane_street_socratic' && janeStreetPreset?.rubric_text && (
+        <details className="rounded-lg border border-amber-500/30 bg-amber-950/15 px-3 py-2 text-xs">
+          <summary className="cursor-pointer select-none font-medium text-amber-200 hover:text-amber-100">
+            Preview Jane Street Socratic charter
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap font-mono text-[0.6875rem] leading-relaxed text-slate-300">
+            {janeStreetPreset.rubric_text}
+          </pre>
+        </details>
+      )}
+
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor={rubricId} className="block text-xs font-medium text-slate-300">
+            {standard === 'custom'
+              ? 'Custom grading rubric (Markdown)'
+              : 'Additional grading rules (optional Markdown)'}
+          </label>
+          {standard === 'custom' && janeStreetPreset?.rubric_text && (
+            <button
+              type="button"
+              onClick={() => {
+                setRubricText(janeStreetPreset.rubric_text)
+                setStatusMessage('')
+              }}
+              className="text-[0.6875rem] font-medium text-sky-300 hover:text-sky-200 underline cursor-pointer"
+            >
+              Load Jane Street template
+            </button>
+          )}
+        </div>
+        <textarea
+          id={rubricId}
+          name="grading_rubric"
+          rows={4}
+          maxLength={4000}
+          aria-describedby={rubricHelpId}
+          className="input w-full resize-y font-mono text-xs leading-relaxed"
+          placeholder={
+            standard === 'custom'
+              ? 'Write your custom grading rubric here (e.g., always deduct for hand-wavy Big-O arguments without a tight bound)...'
+              : 'Optional extra criteria layered on top of the selected standard (e.g., penalize mutable aliasing in TypeScript)...'
+          }
+          value={rubricText}
+          onChange={(e) => {
+            setRubricText(e.target.value)
+            setStatusMessage('')
+          }}
+        />
+        <p id={rubricHelpId} className="text-[0.6875rem] text-slate-400">
+          Markdown supported (up to 4,000 characters). Changing the standard or rubric automatically invalidates cached grades so re-submissions reflect the new rules.
+        </p>
+      </div>
+
+      <ErrorNote error={saveError} />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          className="btn btn-primary text-xs px-3 py-1.5"
+          disabled={saving || !dirty}
+        >
+          {saving ? 'Saving…' : 'Save grading standard'}
+        </button>
+        <span role="status" aria-live="polite" className="text-xs text-emerald-300">
+          {statusMessage}
+        </span>
+      </div>
+    </form>
   )
 }
 

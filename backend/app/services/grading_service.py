@@ -65,6 +65,7 @@ SCORE_SCHEMA = {
         "improvements": {"type": "ARRAY", "items": {"type": "STRING"}},
         "persistent_weaknesses": {"type": "ARRAY", "items": {"type": "STRING"}},
         "reasoning": {"type": "STRING"},
+        "socratic_followup": {"type": "STRING"},
     },
     "required": ["score", "confidence", "reasoning"],
 }
@@ -927,6 +928,7 @@ class GradingService:
         execution_summary: str | None = None,
         grade_scope: str = "default",
         reference_tests: str | None = None,
+        custom_rubric: str | None = None,
     ) -> dict:
         prompt = build_prompt(
             profile,
@@ -939,6 +941,7 @@ class GradingService:
             execution_summary=execution_summary,
             grade_scope=grade_scope,
             reference_tests=reference_tests,
+            custom_rubric=custom_rubric,
         )
         target_model = model or self.model
         extra_kwargs: dict[str, Any] = {}
@@ -966,6 +969,7 @@ class GradingService:
         execution_summary: str | None = None,
         grade_scope: str = "default",
         reference_tests: str | None = None,
+        custom_rubric: str | None = None,
     ) -> dict:
         """§4.2 escalation: a disputed card or a math/code profile goes straight
         to the escalation model; a low-confidence grade is retried on it.
@@ -990,6 +994,8 @@ class GradingService:
                 grade_kwargs["grade_scope"] = grade_scope
             if reference_tests is not None:
                 grade_kwargs["reference_tests"] = reference_tests
+            if custom_rubric is not None and custom_rubric.strip():
+                grade_kwargs["custom_rubric"] = custom_rubric
             result = await self.grade(
                 front,
                 back,
@@ -1501,6 +1507,7 @@ class GradingService:
         test_code: str | None = None,
         execution_summary: str | None = None,
         grade_summary: dict | None = None,
+        custom_rubric: str | None = None,
         model: str | None = None,
         allow_smaller_model: bool = False,
     ) -> dict:
@@ -1529,6 +1536,12 @@ class GradingService:
             if grade_text
             else ""
         )
+        rubric_clean = (custom_rubric or "").strip()
+        grading_rubric_section = (
+            f"\n<grading_rubric>\n{rubric_clean[:4000]}\n</grading_rubric>\n"
+            if rubric_clean
+            else ""
+        )
         convo = "\n".join(
             f"{'Instructor' if role == 'assistant' else 'Student'}: {text}"
             for role, text in (history or [])[-12:]
@@ -1549,6 +1562,7 @@ class GradingService:
                 student_tests_section=student_tests_section,
                 execution_section=execution_section,
                 grade_section=grade_section,
+                grading_rubric_section=grading_rubric_section,
                 history=convo or "(none yet)",
                 question=question.strip(),
             )
@@ -1903,6 +1917,9 @@ def _normalize_result(data: dict) -> dict:
         confidence = float(data.get("confidence", 0.5))
     except (TypeError, ValueError):
         confidence = 0.5
+    raw_sf = str(data.get("socratic_followup") or "").strip()
+    if raw_sf.lower() in ("null", "none"):
+        raw_sf = ""
     return {
         "score": score,
         "grade": grade_for_score(score),
@@ -1914,6 +1931,7 @@ def _normalize_result(data: dict) -> dict:
         "improvements": [str(x).strip() for x in (data.get("improvements") or []) if str(x).strip()][:12],
         "persistent_weaknesses": [str(x).strip() for x in (data.get("persistent_weaknesses") or []) if str(x).strip()][:12],
         "reasoning": str(data.get("reasoning", "")).strip(),
+        "socratic_followup": raw_sf or None,
     }
 
 

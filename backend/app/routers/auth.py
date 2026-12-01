@@ -20,6 +20,7 @@ from app.models import Deck, NoteType, QueueConfig, User
 from app.routers.deps import current_user, full_session_user
 from app.schemas.core import (
     ChangePasswordRequest,
+    GradingStandardPresetOut,
     LoginRequest,
     PairingTokenResponse,
     QueueConfigOut,
@@ -43,7 +44,7 @@ STARTER_NOTE_TYPES = [
 
 
 # Nullable settings where an explicit null means "clear it", not "unchanged".
-CLEARABLE_USER_FIELDS = frozenset({"target_event_date", "target_event_title"})
+CLEARABLE_USER_FIELDS = frozenset({"target_event_date", "target_event_title", "grading_rubric"})
 
 
 def user_out(user: User) -> UserOut:
@@ -75,6 +76,8 @@ def user_out(user: User) -> UserOut:
         enable_schema_checkpoints=getattr(user, "enable_schema_checkpoints", True),
         enable_prompt_mutation=getattr(user, "enable_prompt_mutation", False),
         enable_prediction_mode=getattr(user, "enable_prediction_mode", False),
+        grading_standard=getattr(user, "grading_standard", "standard") or "standard",
+        grading_rubric=getattr(user, "grading_rubric", None),
         can_use_antigravity=is_antigravity_authorized(user),
     )
 
@@ -263,6 +266,15 @@ async def update_me(
     await db.commit()
     await db.refresh(user)
     return user_out(user)
+
+
+@router.get("/grading-standards", response_model=list[GradingStandardPresetOut])
+async def list_grading_standards(
+    _user: User = Depends(current_user),
+) -> list[GradingStandardPresetOut]:
+    from app.services.grading_profiles import GRADING_STANDARD_CATALOG
+
+    return [GradingStandardPresetOut(**preset) for preset in GRADING_STANDARD_CATALOG]
 
 
 @router.get("/queue-config", response_model=QueueConfigOut)
