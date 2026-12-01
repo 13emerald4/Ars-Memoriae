@@ -1108,7 +1108,7 @@ class GradingService:
         front: str,
         back: str,
         passages: list[str],
-        max_words: int = 160,
+        max_words: int = 220,
         model: str | None = None,
         difficulty: str = "medium",
     ) -> dict:

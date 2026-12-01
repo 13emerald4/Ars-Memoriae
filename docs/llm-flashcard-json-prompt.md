@@ -40,9 +40,9 @@ Basic (question/answer):
   "source_title": "<Title of the source material>",
   "tags": ["<topic>", "<subtopic>"],
   "socratic_lessons": {
-    "easy": { "lesson": "<Plain-English intuition + concrete example ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "medium": { "lesson": "<Balanced mental model + invariants/traps ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "hard": { "lesson": "<Formal invariants + adversarial edge cases ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+    "easy": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2 Answer-First '### ...?' headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings with paired contrasts/limits + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' misconception/tradeoff headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
   },
   "socratic_lesson": "<Same as medium lesson>",
   "key_points": ["<Same as medium key_points>"]
@@ -59,9 +59,9 @@ Cloze (fill-in-the-blank, for terms/definitions embedded in a sentence or 4+ ite
   "source_title": "<Title of the source material>",
   "tags": ["<topic>", "<subtopic>"],
   "socratic_lessons": {
-    "easy": { "lesson": "<Plain-English intuition + concrete example ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "medium": { "lesson": "<Balanced mental model + invariants/traps ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "hard": { "lesson": "<Formal invariants + adversarial edge cases ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+    "easy": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2 Answer-First '### ...?' headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings with paired contrasts/limits + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' misconception/tradeoff headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
   },
   "socratic_lesson": "<Same as medium lesson>",
   "key_points": ["<Same as medium key_points>"]
@@ -80,7 +80,10 @@ Strict Formatting & Cognitive Rules:
    1. Qué es (What it is) -> 2. Dónde y Cuándo (Where & When) -> 3. Qué vemos (Visual Features) -> 4. Función / Significado (Significance/Function).
 6. ASCII CONTEXT ANCHORS: When testing a specific sub-branch, you may include a 2-3 level ASCII tree on the back marking [THIS CARD] to maintain spatial context.
 7. QUOTE IS MANDATORY: Every card MUST carry a verbatim 1-4 sentence excerpt in "quote" to power Ars Memoriae's Pre-Answer Primer reading mode.
-8. PRE-GENERATED 3-TIER SOCRATIC LESSONS ARE MANDATORY: Every card MUST include "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard"), each containing "lesson" (2-3 concise second-person paragraphs, 100-160 words, same language as the card, ending with "Ask yourself: ...") and "key_points" (3-6 concrete one-line takeaways), plus top-level "socratic_lesson" and "key_points" matching "medium". Ground strictly in the source so Easy, Med, and Hard Socratic Lessons load instantaneously without calling the local LLM.
+8. PRE-GENERATED 3-TIER SOCRATIC LESSONS (SOCRATIC PARSIMONY STYLE): Every card MUST include "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") plus top-level "socratic_lesson" and "key_points" matching "medium", grounded strictly in the source so Easy, Med, and Hard load instantaneously without calling the local LLM. Each lesson (130-220 words, plain Markdown in the card's language — NO margin notes/definitions, NO LaTeX macros, NO index, NO pipe tables) must follow Socratic Parsimony:
+   - Start with '> **Core idea.** <1-2 sentence thesis>' (Spanish: '> **Idea central.** ...').
+   - Include 2-3 '### ...?' student-question headings along one line of thought; start every answer immediately (Yes./No./Because .../short noun phrase, zero warm-up), give at most one source example per idea, pair contrasting terms in one sentence, and state limits/costs alongside benefits.
+   - End with '> **Think it through:** <one open apply/predict/design question, answered nowhere in the lesson>' (Spanish: '> **Piénsalo:** ...'), plus 3-6 crisp non-spoiling "key_points".
 
 Generate cards from the material below:
 
@@ -225,7 +228,7 @@ When generating or refactoring cards, format each item using this JSON schema:
   "quote": "1-4 sentence verbatim excerpt from course PPT/reading",
   "locator": "Slide or guide reference",
   "tags": ["topic", "subtopic"],
-  "socratic_lesson": "2-3 concise second-person paragraphs teaching the mental model, invariants/traps, and ending with 'Ask yourself: ...'",
+  "socratic_lesson": "Socratic Parsimony markdown: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings with paired contrasts/limits + '> **Think it through:** ...?' (no margin notes/definitions)",
   "key_points": ["Concrete takeaway 1", "Concrete takeaway 2", "Concrete takeaway 3"]
 }
 ```
@@ -272,7 +275,7 @@ Parse the provided flashcard deck:
     "quote": "Ius Latii: El derecho romano se aplicaba a los ciudadanos romanos y a los latinos. Los latinos disfrutaban de algunos derechos civiles, comerciales y matrimoniales, pero no políticos.",
     "locator": "Tema 2 PPT, diap. 12 · Guía de Marisol, p. 2",
     "tags": ["organización romana", "derecho romano", "Ius Latii"],
-    "socratic_lesson": "Distingue entre ciudadanía plena y latinidad parcial antes de responder: el Ius Latii integraba en la vida civil y económica romana, pero mantenía cerrada la puerta del poder político.\n\nPregúntate: ¿qué tres ámbitos jurídicos recibían los latinos y qué dos derechos políticos seguían reservados exclusivamente a los ciudadanos romanos?",
+    "socratic_lesson": "> **Idea central.** El *Ius Latii* integraba a los latinos en la vida civil y económica romana, pero cerraba su acceso al poder político.\n\n### ¿Era el *Ius Latii* equivalente a la ciudadanía romana plena?\nNo. Concedido por Vespasiano en el s. I d. C., otorgaba derechos civiles, comerciales y matrimoniales, mientras que la ciudadanía plena (universalizada por Caracalla en el s. III d. C.) añadía el voto y el acceso a magistraturas en Roma.\n\n### ¿Qué límite práctico imponía esta condición?\nLa exclusión política en la metrópoli. Un latino podía contratar y casarse bajo derecho romano, pero no votar ni ser elegido magistrado en Roma.\n\n> **Piénsalo:** Si una ciudad indígena recibía el *Ius Latii* en el s. I d. C., ¿qué ventajas jurídicas obtenían sus élites locales antes de Caracalla?",
     "key_points": [
       "El Ius Latii otorgaba derechos civiles, comerciales y matrimoniales a los latinos.",
       "No concedía derechos políticos (sin voto ni acceso a magistraturas en Roma).",
@@ -312,7 +315,7 @@ be the **first** function in the code.
   ],
   "type_check": true,
   "type_tests": "// @ts-expect-error: the result may be undefined\nconst n: number = firstElement([1]);",
-  "socratic_lesson": "Think carefully about the return type when an array can be empty: returning `T` directly promises an element that may not exist, while typing the parameter `any[]` erases type safety for callers.\n\nAsk yourself: how does a generic parameter `<T>` combined with `T | undefined` make callers narrow before using the returned value?",
+  "socratic_lesson": "> **Core idea.** Returning `T | undefined` makes emptiness part of the function's static type instead of letting callers dereference a missing element.\n\n### Why not return `T` and type `arr` as `any[]`?\nBecause `any[]` erases element types across the program, while returning `T` lies when `arr` is empty (`arr[0]` evaluates to `undefined`). Pairing generic `<T>` with `T | undefined` preserves the caller's element type statically while forcing explicit narrowing before use.\n\n### Does that force extra work even on non-empty arrays?\nYes. Every caller must narrow `T | undefined` unless a stricter precondition or non-empty tuple type guarantees at least one item.\n\n> **Think it through:** Why does `const n: number = firstElement([1]);` fail to compile even though `[1]` is visibly non-empty at runtime?",
   "key_points": [
     "Parameterize the function as `<T>(arr: T[]): T | undefined` instead of using `any`.",
     "An empty array returns `undefined` at index `0`, so the return type must be `T | undefined`.",

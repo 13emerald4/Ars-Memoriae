@@ -389,7 +389,17 @@ Respond with ONLY a JSON object, no prose and no code fences:
 """
 
 
-CARD_GEN_PROMPT = """You are helping build spaced-repetition flashcards from a passage
+SOCRATIC_PARSIMONY_RULES = """Socratic Parsimony Style Rules (for every lesson):
+- Format as clean Markdown using these 3 parts (NO margin notes, NO margin definitions/glosses, NO LaTeX macros, NO index of terms, NO Markdown pipe tables):
+  1. Top thesis callout: Start with `> **Core idea.** <1-2 sentence thesis stating the central principle -- NOT a topic list.>`
+  2. 2-3 `### ...?` question headings along a single line of thought (each question raised by the previous answer; Why / Misconception test / Choice between options / What-is in familiar terms). Every `###` heading MUST end in `?`.
+  3. One closing open question: End with `> **Think it through:** <One open apply/predict/design question ending in '?' -- NOT recall, and answered nowhere in the lesson or key_points.>`
+- Answer first under EVERY `### ...?` heading: The very first words must directly answer the heading (`Yes.`, `No.`, `Because ...`, or a crisp noun phrase), followed by 2-4 sentences justifying the answer. Never restate the question or warm up.
+- Parsimony & precision: Say each thing once; zero filler, hedging, or closing recaps. Give at most one concrete example per idea from the source/card. Define contrasting terms in pairs across opposite halves of one sentence (e.g., static view / dynamic view; expected / unexpected error). State limits and costs alongside benefits.
+- Use `**bold**` on key terms in body prose (no separate margin glosses) and backticks for identifiers/expressions. In the card's language (Spanish cards use `> **Idea central.**` and `> **Piénsalo:**`)."""
+
+CARD_GEN_PROMPT = (
+    """You are helping build spaced-repetition flashcards from a passage
 the user is reading. Produce at most {max_cards} cards testing the most
 important, self-contained facts, mechanisms, and specifications in the passage.
 
@@ -425,12 +435,16 @@ Card Type Guidelines:
    - "test_cases": [ {{"input": {{ ... }}, "expected": ...}} ]
 4. PRE-GENERATED 3-TIER SOCRATIC LESSONS (REQUIRED ON EVERY CARD):
    - "socratic_lessons": An object with ALL THREE difficulty levels — "easy", "medium", and "hard" — each containing:
-     * "lesson": 2–3 concise second-person paragraphs (100–160 words, same language as the card, no heading or preamble) ending with 1 focused Socratic reflection question ("Ask yourself: ...").
-       - "easy": Plain-English intuition first, concrete step-by-step example or analogy, gentle terminology, accessible reflection check.
-       - "medium": Balanced mental model, core mechanism & why it holds, key invariants and common traps, focused reflection question.
-       - "hard": Formal invariants, subtle boundary/mutation/adversarial failure modes, edge-case tradeoffs with zero hand-holding, tough adversarial reflection question.
-     * "key_points": 3 to 6 concrete, self-contained one-line takeaways matching that difficulty level in the same language (no vague placeholders).
+     * "lesson": 130–220 words in the SAME language as the card, following the Socratic Parsimony Style Rules below:
+       - "easy": Plain-English Core idea; 2 student questions (familiar-terms what-is + why/how with one small concrete source example); gentle terminology; accessible predict/apply `Think it through` question.
+       - "medium": Core-mechanism Core idea; 2–3 questions (why / choice / misconception test); paired contrasts, invariants, and limits/costs; focused apply/predict `Think it through` question.
+       - "hard": Formal/design Core idea; 2–3 sharp questions targeting misconception tests, tradeoffs, limits, and mutation/boundary/aliasing failure modes with zero hand-holding; adversarial design/predict `Think it through` question.
+     * "key_points": 3 to 6 concrete, self-contained one-line takeaways matching that difficulty level in the same language (say each thing once; never spoil the `Think it through` question).
    - Also keep top-level "socratic_lesson" and "key_points" matching the "medium" tier for backward compatibility.
+
+"""
+    + SOCRATIC_PARSIMONY_RULES
+    + """
 
 Passage:
 \"\"\"{passage}\"\"\"
@@ -443,15 +457,17 @@ Respond with ONLY a JSON object, no prose and no code fences:
   "reference_tests": "complete reference unit test suite — ONLY here, NEVER inside back",
   "test_cases": [{{"input": {{}}, "expected": "..."}}],
   "socratic_lessons": {{
-    "easy": {{"lesson": "Plain-English intuition + concrete example ending with 'Ask yourself: ...'", "key_points": ["Foundational takeaway 1", "Foundational takeaway 2", "Foundational takeaway 3"]}},
-    "medium": {{"lesson": "Balanced mental model + invariants/traps ending with 'Ask yourself: ...'", "key_points": ["Core takeaway 1", "Core takeaway 2", "Core takeaway 3"]}},
-    "hard": {{"lesson": "Rigorous formal invariants + adversarial edge cases ending with 'Ask yourself: ...'", "key_points": ["Advanced takeaway 1", "Advanced takeaway 2", "Advanced takeaway 3"]}}
+    "easy": {{"lesson": "> **Core idea.** ...\\n\\n### Question?\\nAnswer first...\\n\\n> **Think it through:** ...?", "key_points": ["Foundational takeaway 1", "Foundational takeaway 2", "Foundational takeaway 3"]}},
+    "medium": {{"lesson": "> **Core idea.** ...\\n\\n### Question?\\nAnswer first...\\n\\n> **Think it through:** ...?", "key_points": ["Core takeaway 1", "Core takeaway 2", "Core takeaway 3"]}},
+    "hard": {{"lesson": "> **Core idea.** ...\\n\\n### Question?\\nAnswer first...\\n\\n> **Think it through:** ...?", "key_points": ["Advanced takeaway 1", "Advanced takeaway 2", "Advanced takeaway 3"]}}
   }},
   "socratic_lesson": "Same as medium lesson",
   "key_points": ["Same as medium key_points"]}}]}}
 """
+)
 
-DOC_CARD_GEN_PROMPT = """You are building spaced-repetition flashcards from one passage of a
+DOC_CARD_GEN_PROMPT = (
+    """You are building spaced-repetition flashcards from one passage of a
 document the user is studying. Produce at most {max_cards} cards testing the most
 important, self-contained facts, mechanisms, and specifications in THIS passage.
 
@@ -480,12 +496,16 @@ against the passage character by character and silently dropped if it does not
 appear there. If no span of the passage supports a card, do not emit that card.
 4. Every card MUST also pre-generate 3 difficulty tiers of its Learn & Practice Socratic lesson directly so the app serves Easy, Medium, and Hard without invoking the local LLM:
    - "socratic_lessons": Object with "easy", "medium", and "hard" keys, each containing:
-     * "lesson": 2–3 concise second-person paragraphs (100–160 words, same language as the card, no heading or preamble) grounded ONLY in this passage, ending with 1 focused Socratic reflection question ("Ask yourself: ..."):
-       - "easy": Plain-English intuition first, concrete step-by-step example or analogy, gentle jargon explanations.
-       - "medium": Balanced mental model, core mechanism & why it holds, key invariants and traps.
-       - "hard": Formal invariants, subtle boundary/mutation/adversarial failure modes, edge-case tradeoffs with zero hand-holding.
-     * "key_points": 3 to 6 concrete, self-contained one-line takeaways for that tier in the same language.
+     * "lesson": 130–220 words in the SAME language as the card, grounded ONLY in this passage and following the Socratic Parsimony Style Rules below:
+       - "easy": Plain-English Core idea; 2 student questions (familiar-terms what-is + why/how with one small concrete passage example); gentle terminology; accessible predict/apply `Think it through` question.
+       - "medium": Core-mechanism Core idea; 2–3 questions (why / choice / misconception test); paired contrasts, invariants, and limits/costs; focused apply/predict `Think it through` question.
+       - "hard": Formal/design Core idea; 2–3 sharp questions targeting misconception tests, tradeoffs, limits, and mutation/boundary/aliasing failure modes with zero hand-holding; adversarial design/predict `Think it through` question.
+     * "key_points": 3 to 6 concrete, self-contained one-line takeaways for that tier in the same language (say each thing once; never spoil the `Think it through` question).
    - Also keep top-level "socratic_lesson" and "key_points" matching the "medium" tier.
+
+"""
+    + SOCRATIC_PARSIMONY_RULES
+    + """
 
 Use only what this passage states. Do not add outside knowledge.
 
@@ -501,56 +521,61 @@ Respond with ONLY a JSON object, no prose and no code fences:
   "test_cases": [{{"input": {{}}, "expected": "..."}}],
   "quote": "verbatim span from the passage",
   "socratic_lessons": {{
-    "easy": {{"lesson": "Plain-English intuition + concrete example ending with 'Ask yourself: ...'", "key_points": ["Foundational takeaway 1", "Foundational takeaway 2", "Foundational takeaway 3"]}},
-    "medium": {{"lesson": "Balanced mental model + invariants/traps ending with 'Ask yourself: ...'", "key_points": ["Core takeaway 1", "Core takeaway 2", "Core takeaway 3"]}},
-    "hard": {{"lesson": "Rigorous formal invariants + adversarial edge cases ending with 'Ask yourself: ...'", "key_points": ["Advanced takeaway 1", "Advanced takeaway 2", "Advanced takeaway 3"]}}
+    "easy": {{"lesson": "> **Core idea.** ...\\n\\n### Question?\\nAnswer first...\\n\\n> **Think it through:** ...?", "key_points": ["Foundational takeaway 1", "Foundational takeaway 2", "Foundational takeaway 3"]}},
+    "medium": {{"lesson": "> **Core idea.** ...\\n\\n### Question?\\nAnswer first...\\n\\n> **Think it through:** ...?", "key_points": ["Core takeaway 1", "Core takeaway 2", "Core takeaway 3"]}},
+    "hard": {{"lesson": "> **Core idea.** ...\\n\\n### Question?\\nAnswer first...\\n\\n> **Think it through:** ...?", "key_points": ["Advanced takeaway 1", "Advanced takeaway 2", "Advanced takeaway 3"]}}
   }},
   "socratic_lesson": "Same as medium lesson",
   "key_points": ["Same as medium key_points"]}}]}}
 """
+)
 
 LESSON_DIFFICULTY_GUIDES = {
     "easy": (
-        "TARGET DIFFICULTY: EASY (Accessible / Foundational).\n"
-        "- Start with plain-English intuition and one concrete small example or everyday analogy.\n"
-        "- Explain technical terms gently before relying on them, and walk step by step through how one concrete input behaves.\n"
-        "- End with a clear, confidence-building 'Ask yourself: ...' reflection check."
+        "TARGET DIFFICULTY: EASY (Accessible / Foundational, Socratic Parsimony).\n"
+        "- Open with a plain-English `> **Core idea.**` thesis (1-2 sentences).\n"
+        "- Use 2 `### ...?` headings (what-is in familiar terms, then why/how) with Answer-First openings and one small concrete source example.\n"
+        "- Define technical terms gently in paired sentences; NO margin notes or glosses.\n"
+        "- End with an accessible apply/predict `> **Think it through:** ...?` question (not answered in the lesson or key_points)."
     ),
     "medium": (
-        "TARGET DIFFICULTY: MEDIUM (Balanced Mental Model).\n"
-        "- Teach the core mechanism, why it holds, and the key invariants, boundaries, or common pitfalls.\n"
-        "- End with a focused 'Ask yourself: ...' reflection question."
+        "TARGET DIFFICULTY: MEDIUM (Balanced Mental Model, Socratic Parsimony).\n"
+        "- Open with a crisp `> **Core idea.**` thesis (1-2 sentences).\n"
+        "- Use 2-3 `### ...?` headings (why / choice between options / misconception test) with Answer-First openings, paired contrasts, invariants, and stated limits/costs.\n"
+        "- End with a focused apply/predict `> **Think it through:** ...?` question (not answered in the lesson or key_points)."
     ),
     "hard": (
-        "TARGET DIFFICULTY: HARD (Rigorous / Adversarial).\n"
-        "- Zero hand-holding: emphasize formal invariants, subtle boundary or mutation bugs, hidden assumptions, and design tradeoffs.\n"
-        "- Focus on what breaks naive implementations or misses edge cases.\n"
-        "- End with a tough adversarial or transfer 'Ask yourself: ...' question."
+        "TARGET DIFFICULTY: HARD (Rigorous / Adversarial, Socratic Parsimony).\n"
+        "- Zero hand-holding: open with a formal/design `> **Core idea.**` thesis.\n"
+        "- Use 2-3 sharp `### ...?` headings targeting misconception tests, tradeoffs, limits, and subtle boundary/mutation/aliasing failure modes, always Answer-First.\n"
+        "- End with an adversarial design/predict `> **Think it through:** ...?` question (not answered in the lesson or key_points)."
     ),
 }
 
-LESSON_PROMPT = """You are teaching one idea to a student who is about to be tested on it.
+LESSON_PROMPT = (
+    """You are teaching one idea to a student who is about to be tested on it.
 
 CRITICAL LANGUAGE RULE: Write EVERY word of "lesson" and "key_points" strictly in
 the SAME language as the question and expected answer below. If the card is in
 Spanish, write 100% in Spanish (never translate into English).
 
-Write a short lesson — at most {max_words} words — that gives them what they need to
-answer the question below, using ONLY the source passage(s) provided. Do not add
-outside facts, figures, definitions or examples that are not in the passages. If the
-passages do not fully explain something, say so plainly rather than filling the gap.
+Write a short Socratic Parsimony lesson — at most {max_words} words — that gives them
+what they need to answer the question below, using ONLY the source passage(s) provided.
+Do not add outside facts, figures, definitions or examples that are not in the passages.
+If the passages do not fully explain something, say so plainly rather than filling the gap.
 
 Teach the underlying idea — what it means, and why it holds — rather than only
 asserting the answer. Do include the answer: the student reads this first and is
 then asked to recall it, so withholding it would defeat the exercise.
 
-Write plainly, in the second person, in the SAME language as the question/answer,
-with no heading and no preamble.
+"""
+    + SOCRATIC_PARSIMONY_RULES
+    + """
 
-For "key_points": you MUST provide 3 to 6 concrete, self-contained takeaways (never
-just 1) in that SAME language. Cover EVERY major concept, branch, term, period, or
-exception in the expected answer and source passages (for multi-part outlines or
-comparisons, give at least one takeaway per part). Never write vague placeholders
+For "key_points": you MUST provide 3 to 6 concrete, self-contained one-line takeaways
+(never just 1) in that SAME language. Say each thing once; cover EVERY major concept,
+branch, term, period, or exception in the expected answer and source passages without
+spoiling the closing `Think it through` question. Never write vague placeholders
 like "it has a specific name" — state the actual fact or concept.
 
 The question they will face: {front}
@@ -560,13 +585,14 @@ Source passage(s):
 {passages}
 
 Respond with ONLY a JSON object (with all string values in the SAME language as the card), no prose and no code fences:
-{{"lesson": "2-4 short paragraphs of plain text in the card's language",
+{{"lesson": "> **Core idea.** ...\\n\\n### Question?\\nAnswer first...\\n\\n> **Think it through:** ...?",
   "key_points": [
     "First concrete takeaway in the card's language",
     "Second concrete takeaway in the card's language",
     "Third concrete takeaway in the card's language"
   ]}}
 """
+)
 
 SOCRATIC_PROMPT = """You are a strict Socratic tutor modeled on maieutic questioning. Your ONLY tool is
 asking ONE sharp, targeted question at a time. You must NEVER state, paraphrase, spell out,

@@ -180,13 +180,43 @@ class TestLessonPrompt:
         from app.services.grading_profiles import LESSON_PROMPT
 
         prompt = LESSON_PROMPT.format(
-            front="q", back="a", passages="some source text", max_words=160
+            front="q", back="a", passages="some source text", max_words=220
         )
         lowered = prompt.lower()
         assert "only the source passage" in lowered
         assert "do not add" in lowered
         # The answer belongs in the lesson: the student reads it, then recalls it.
         assert "do include the answer" in lowered
+
+    def test_prompts_enforce_socratic_parsimony_without_margin_notes(self):
+        from app.services.grading_profiles import (
+            CARD_GEN_PROMPT,
+            DOC_CARD_GEN_PROMPT,
+            LESSON_DIFFICULTY_GUIDES,
+            LESSON_PROMPT,
+        )
+
+        formatted_prompts = [
+            CARD_GEN_PROMPT.format(passage="Sample passage.", max_cards=3),
+            DOC_CARD_GEN_PROMPT.format(
+                passage="Sample passage.", max_cards=3, locator="Ch. 1"
+            ),
+            LESSON_PROMPT.format(
+                front="q", back="a", passages="Sample passage.", max_words=220
+            ),
+        ]
+        for prompt in formatted_prompts:
+            assert "Core idea." in prompt
+            assert "### ...?" in prompt
+            assert "Answer first" in prompt
+            assert "Think it through:" in prompt
+            assert "NO margin notes" in prompt
+            assert "NO margin definitions" in prompt
+
+        for tier in ("easy", "medium", "hard"):
+            guide = LESSON_DIFFICULTY_GUIDES[tier]
+            assert "Core idea." in guide
+            assert "Think it through:" in guide
 
     async def test_generate_lesson_refuses_with_no_passages(self):
         import pytest

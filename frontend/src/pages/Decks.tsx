@@ -2730,15 +2730,15 @@ Output ONLY a JSON array containing both types:
   "locator": "<Chapter/Section/Page>",
   "socratic_lessons": {
     "easy": {
-      "lesson": "<Plain-English intuition + one concrete small example/analogy ending with 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2 '### ...?' headings with Answer-First prose + one small source example, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Foundational takeaway 1>", "<Foundational takeaway 2>", "<Foundational takeaway 3>"]
     },
     "medium": {
-      "lesson": "<2-3 concise second-person paragraphs teaching the mental model, invariants/traps, and ending with 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2-3 '### ...?' headings along one thread with Answer-First prose, paired contrasts & limits, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Core takeaway 1>", "<Core takeaway 2>", "<Core takeaway 3>"]
     },
     "hard": {
-      "lesson": "<Rigorous formal invariants, subtle boundary/mutation traps & tradeoffs ending with an adversarial 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2-3 sharp '### ...?' misconception/tradeoff headings with Answer-First prose & failure modes, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Advanced takeaway 1>", "<Advanced takeaway 2>", "<Advanced takeaway 3>"]
     }
   },
@@ -2757,15 +2757,15 @@ Output ONLY a JSON array containing both types:
   "tags": ["<topic>"],
   "socratic_lessons": {
     "easy": {
-      "lesson": "<Plain-English intuition + concrete analogy ending with 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2 '### ...?' headings with Answer-First prose + one small source analogy, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Foundational takeaway 1>", "<Foundational takeaway 2>", "<Foundational takeaway 3>"]
     },
     "medium": {
-      "lesson": "<2-3 concise second-person paragraphs teaching the mental model, invariants/traps, and ending with 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2-3 '### ...?' headings along one thread with Answer-First prose, paired contrasts & limits, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Core takeaway 1>", "<Core takeaway 2>", "<Core takeaway 3>"]
     },
     "hard": {
-      "lesson": "<Rigorous invariants, edge-case traps & tradeoffs ending with an adversarial 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2-3 sharp '### ...?' misconception/tradeoff headings with Answer-First prose & edge-case limits, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Advanced takeaway 1>", "<Advanced takeaway 2>", "<Advanced takeaway 3>"]
     }
   },
@@ -2777,7 +2777,7 @@ Rules:
 - Intelligently classify: Use "code" for algorithms/coding logic; use "qa" for definitions/theorems/concepts.
 - "image" is optional: include a direct image URL whenever a question or answer benefits from a diagram, chart, or graph.
 - "quote" is REQUIRED on every card. It powers the Pre-Answer Primer ("Review Related Content") and reference reading citations.
-- "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") is REQUIRED on every card (plus top-level "socratic_lesson" & "key_points" mirroring "medium"). Each level needs 2-3 concise second-person paragraphs (100-160 words, same language as the card, ending with "Ask yourself: ...") and 3-6 concrete one-line takeaways so Easy, Med, and Hard Socratic Lessons load instantaneously without calling the local LLM.
+- "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") is REQUIRED on every card (plus top-level "socratic_lesson" & "key_points" mirroring "medium"). Every lesson must follow Socratic Parsimony style (130-220 words, same language as the card, NO margin notes/definitions, NO LaTeX macros, NO index, NO pipe tables): open with '> **Core idea.** <1-2 sentence thesis>', write 2-3 '### ...?' student-question headings along one line of thought where the first words directly answer the heading (Yes./No./Because .../noun phrase, zero warm-up), give at most one source example per idea, pair contrasting terms in opposite halves of a sentence, state limits alongside benefits, end with '> **Think it through:** <one open apply/predict/design question, answered nowhere in the lesson>', and include 3-6 crisp non-spoiling key_points.
 - "back" on both types must be precise and comprehensive so the automated LLM grader can highlight any overlooked points.
 - Provide 2-4 realistic "test_cases" on every coding card so it can execute in the sandbox.
 
@@ -2808,15 +2808,15 @@ Output ONLY a JSON array where each element is an executable coding problem in t
   "locator": "<section or chapter>",
   "socratic_lessons": {
     "easy": {
-      "lesson": "<Plain-English intuition + small concrete trace ending with 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2 '### ...?' headings with Answer-First prose + one small source trace, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Foundational takeaway 1>", "<Foundational takeaway 2>", "<Foundational takeaway 3>"]
     },
     "medium": {
-      "lesson": "<2-3 concise second-person paragraphs teaching the mental model, invariants/edge cases, and ending with 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2-3 '### ...?' headings with Answer-First prose, invariants/choices & limits, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Core takeaway 1>", "<Core takeaway 2>", "<Core takeaway 3>"]
     },
     "hard": {
-      "lesson": "<Formal invariants, adversarial boundary/mutation traps & complexity tradeoffs ending with 'Ask yourself: ...'>",
+      "lesson": "<Socratic Parsimony markdown: '> **Core idea.** ...', 2-3 sharp '### ...?' misconception/mutation/complexity-tradeoff headings with Answer-First prose, ending with '> **Think it through:** ...?'>",
       "key_points": ["<Advanced takeaway 1>", "<Advanced takeaway 2>", "<Advanced takeaway 3>"]
     }
   },
@@ -2825,7 +2825,7 @@ Output ONLY a JSON array where each element is an executable coding problem in t
 }
 
 Rules:
-- "socratic_lessons" with ALL THREE levels ("easy", "medium", "hard") — each having 100-160 words (2-3 second-person paragraphs ending with "Ask yourself: ...") and 3-6 concrete one-line takeaways — plus top-level "socratic_lesson" & "key_points" mirroring "medium" are REQUIRED on every card.
+- "socratic_lessons" with ALL THREE levels ("easy", "medium", "hard") plus top-level "socratic_lesson" & "key_points" mirroring "medium" are REQUIRED on every card. Each lesson follows Socratic Parsimony style (130-220 words, plain Markdown, NO margin notes/definitions, NO LaTeX macros, NO pipe tables): '> **Core idea.** ...' thesis, 2-3 '### ...?' question headings with Answer-First prose, paired contrasts, stated limits, closing '> **Think it through:** ...?' open apply/predict/design question, and 3-6 concise non-spoiling key_points.
 - Include realistic "test_cases" covering normal and edge inputs.
 
 Generate coding problems from the material below:
@@ -2846,9 +2846,9 @@ Basic (question/answer):
   "source_title": "<title of the source material>",
   "tags": ["<topic>"],
   "socratic_lessons": {
-    "easy": { "lesson": "<Plain-English intuition + concrete example ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "medium": { "lesson": "<Balanced mental model + invariants/traps ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "hard": { "lesson": "<Formal invariants + adversarial edge cases ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+    "easy": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2 Answer-First '### ...?' headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings with paired contrasts/limits + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' misconception/tradeoff headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
   },
   "socratic_lesson": "<Same as medium lesson>",
   "key_points": ["<Same as medium key_points>"]
@@ -2865,9 +2865,9 @@ Cloze (fill-in-the-blank, for terms/definitions embedded in a sentence or 4+ ite
   "source_title": "<title of the source material>",
   "tags": ["<topic>"],
   "socratic_lessons": {
-    "easy": { "lesson": "<Plain-English intuition + concrete example ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "medium": { "lesson": "<Balanced mental model + invariants/traps ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "hard": { "lesson": "<Formal invariants + adversarial edge cases ending with 'Ask yourself: ...'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+    "easy": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2 Answer-First '### ...?' headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings with paired contrasts/limits + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' misconception/tradeoff headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
   },
   "socratic_lesson": "<Same as medium lesson>",
   "key_points": ["<Same as medium key_points>"]
@@ -2882,7 +2882,10 @@ Strict Cognitive Science & Formatting Rules:
    1. Qué es (What it is) -> 2. Dónde y Cuándo (Where & When) -> 3. Qué vemos (Visual Features) -> 4. Función / Significado (Significance / Function).
 6. ASCII CONTEXT ANCHORS: When testing a specific sub-branch, you may include a 2-3 level ASCII tree on the back marking [THIS CARD] to maintain spatial context.
 7. QUOTE IS MANDATORY: Every card MUST carry a verbatim 1-4 sentence excerpt in "quote" to power Ars Memoriae's Pre-Answer Primer reading mode. During review, any concepts the student overlooks are highlighted directly in this quote!
-8. PRE-GENERATED 3-TIER SOCRATIC LESSONS ARE MANDATORY: Every card MUST include "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard"), each containing "lesson" (2-3 concise second-person paragraphs, 100-160 words, same language as the card, ending with "Ask yourself: ...") and "key_points" (3-6 concrete one-line takeaways), plus top-level "socratic_lesson" and "key_points" matching "medium". Ground strictly in the source so Easy, Med, and Hard Socratic Lessons load instantaneously without calling the local LLM.
+8. PRE-GENERATED 3-TIER SOCRATIC LESSONS (SOCRATIC PARSIMONY STYLE): Every card MUST include "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") plus top-level "socratic_lesson" and "key_points" matching "medium", grounded strictly in the source. Each lesson (130-220 words, plain Markdown in the card's language — NO margin notes/definitions, NO LaTeX macros, NO index, NO pipe tables) must follow Socratic Parsimony:
+   - Start with '> **Core idea.** <1-2 sentence thesis>' (Spanish: '> **Idea central.** ...').
+   - Include 2-3 '### ...?' student-question headings along one line of thought; start every answer immediately (Yes./No./Because .../short noun phrase, zero warm-up), give at most one source example per idea, pair contrasting terms in one sentence, and state limits/costs alongside benefits.
+   - End with '> **Think it through:** <one open apply/predict/design question, answered nowhere in the lesson>' (Spanish: '> **Piénsalo:** ...'), plus 3-6 crisp non-spoiling "key_points".
 9. "image" is optional: include an image URL (https://... or /media/...) whenever a diagram, chart, or image helps test or clarify the concept.
 10. "front"/"cloze_text" must be answerable without seeing "back" first.
 11. Do not invent facts. If the source doesn't support a fact, drop the card.

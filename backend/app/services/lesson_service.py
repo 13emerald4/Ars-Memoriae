@@ -14,9 +14,9 @@ from app.services.rendering import render
 
 log = logging.getLogger(__name__)
 
-# Enough to teach one idea, short enough to read before answering. A lesson
-# longer than the passage it summarises is not a lesson.
-LESSON_MAX_WORDS = 160
+# Enough to teach one idea in Socratic Parsimony style (Core idea, 2-3 Q&As,
+# Think it through), short enough to read before answering.
+LESSON_MAX_WORDS = 220
 VALID_DIFFICULTIES = ("easy", "medium", "hard")
 
 
