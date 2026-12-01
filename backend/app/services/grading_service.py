@@ -39,6 +39,7 @@ from app.services.grading_profiles import (
     LEECH_PROMPT,
     LESSON_DIFFICULTY_GUIDES,
     LESSON_PROMPT,
+    POST_GRADE_DISCUSS_PROMPT,
     SOCRATIC_LINE_HINT_PROMPT,
     SOCRATIC_PROMPT,
     WEAKNESS_HINT_PROMPT,
@@ -1455,6 +1456,131 @@ class GradingService:
             "target_concept": target_concept,
             "line_number": clamped_line,
             "current_line_text": current_line_text,
+        }
+
+    @staticmethod
+    def _format_grade_summary_for_discuss(grade_summary: dict | None) -> str:
+        if not isinstance(grade_summary, dict) or not grade_summary:
+            return ""
+        parts: list[str] = []
+        if grade_summary.get("score") is not None:
+            grade_lbl = grade_summary.get("suggested_grade")
+            suffix = f" ({grade_lbl})" if grade_lbl else ""
+            parts.append(f"Overall Score: {grade_summary['score']}%{suffix}")
+        if grade_summary.get("reasoning"):
+            parts.append(f"Grader Reasoning: {str(grade_summary['reasoning']).strip()}")
+        if grade_summary.get("solution_score") is not None:
+            parts.append(f"Solution Score: {grade_summary['solution_score']}%")
+        if grade_summary.get("solution_reasoning"):
+            parts.append(f"Solution Reasoning: {str(grade_summary['solution_reasoning']).strip()}")
+        if grade_summary.get("tests_score") is not None:
+            parts.append(f"Tests Score: {grade_summary['tests_score']}%")
+        if grade_summary.get("tests_reasoning"):
+            parts.append(f"Tests Reasoning: {str(grade_summary['tests_reasoning']).strip()}")
+        for key, label in (
+            ("matched_points", "Matched Points"),
+            ("missed_points", "Missed Points"),
+            ("weaknesses", "Flagged Weaknesses"),
+        ):
+            items = grade_summary.get(key)
+            if isinstance(items, list) and items:
+                cleaned = [str(x).strip() for x in items[:8] if str(x).strip()]
+                if cleaned:
+                    parts.append(f"{label}: " + "; ".join(cleaned))
+        return "\n".join(parts)[:1950]
+
+    async def discuss_graded_answer(
+        self,
+        *,
+        front: str,
+        back: str,
+        user_answer: str,
+        question: str,
+        history: list[tuple[str, str]] | None = None,
+        reference_tests: str | None = None,
+        test_code: str | None = None,
+        execution_summary: str | None = None,
+        grade_summary: dict | None = None,
+        model: str | None = None,
+        allow_smaller_model: bool = False,
+    ) -> dict:
+        """Post-grading interactive Q&A about the student's submitted answer, tests, and score."""
+        ref_tests_clean = (reference_tests or "").strip()
+        reference_tests_section = (
+            f"\n<reference_tests>\n```\n{ref_tests_clean[:4000]}\n```\n</reference_tests>\n"
+            if ref_tests_clean
+            else ""
+        )
+        test_code_clean = (test_code or "").strip()
+        student_tests_section = (
+            f"\n<student_tests>\n```\n{test_code_clean[:4000]}\n```\n</student_tests>\n"
+            if test_code_clean
+            else ""
+        )
+        exec_clean = (execution_summary or "").strip()
+        execution_section = (
+            f"\n<execution_results>\n{exec_clean[:2500]}\n</execution_results>\n"
+            if exec_clean
+            else ""
+        )
+        grade_text = self._format_grade_summary_for_discuss(grade_summary)
+        grade_section = (
+            f"\n<grader_assessment>\n{grade_text}\n</grader_assessment>\n"
+            if grade_text
+            else ""
+        )
+        convo = "\n".join(
+            f"{'Instructor' if role == 'assistant' else 'Student'}: {text}"
+            for role, text in (history or [])[-12:]
+        )
+        card_lang = _detect_card_language(front, back)
+        lang_directive = (
+            "\n\nIMPORTANT: This flashcard is in Spanish (español). "
+            "Write your entire response 100% in Spanish (español) — never in English."
+            if card_lang == "es"
+            else ""
+        )
+        discuss_prompt = (
+            POST_GRADE_DISCUSS_PROMPT.format(
+                front=front,
+                back=back,
+                reference_tests_section=reference_tests_section,
+                user_answer=(user_answer or "").strip() or "(no solution submitted)",
+                student_tests_section=student_tests_section,
+                execution_section=execution_section,
+                grade_section=grade_section,
+                history=convo or "(none yet)",
+                question=question.strip(),
+            )
+            + lang_directive
+        )
+        target_model = model or self.model
+        raw = await self._generate(
+            discuss_prompt,
+            target_model,
+            allow_smaller_model=allow_smaller_model,
+        )
+        reply = ""
+        try:
+            data = parse_json(raw)
+            if isinstance(data, dict) and isinstance(data.get("reply"), str):
+                reply = data["reply"].strip()
+        except GradingUnavailable:
+            reply = ""
+
+        if not reply:
+            cleaned = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S).strip()
+            fence = re.match(r"^```(?:json|markdown|md)?\s*\n(.*?)\n```$", cleaned, re.S)
+            if fence:
+                cleaned = fence.group(1).strip()
+            reply = cleaned
+
+        if not reply:
+            raise GradingUnavailable("empty discussion reply")
+
+        return {
+            "reply": reply,
+            "model_used": self.last_used_model or target_model,
         }
 
     # ── leech remediation (§3.2) ────────────────────────────────────────────

@@ -33,6 +33,8 @@ from app.routers.deps import (
     parse_uuid,
 )
 from app.schemas.review import (
+    AnswerDiscussRequest,
+    AnswerDiscussResponse,
     CodeScoreHistory,
     ConfirmReviewRequest,
     ConfirmReviewResponse,
@@ -72,6 +74,7 @@ from app.services.grading_service import (
     grade_for_score,
     heuristic_overlap,
 )
+from app.services.question_format_service import split_solution_and_reference_tests
 from app.services.rendering import render, select_grading_profile
 from app.services.sync_service import sync_manager
 
@@ -235,8 +238,9 @@ def _format_execution_summary(exec_res: dict) -> str:
         f"Verified Sandbox Test Execution: {status_text} ({passed}/{total} test cases passed).",
     ]
     if exec_res.get("error"):
-        lines.append(f"Sandbox error: {str(exec_res['error']).strip()[:400]}")
-    for tc in (exec_res.get("results") or [])[:4]:
+        lines.append(f"Sandbox error: {str(exec_res['error']).strip()[:500]}")
+    results = exec_res.get("results") or []
+    for tc in results[:4]:
         idx = tc.get("test_index")
         ok = "PASS" if tc.get("passed") else "FAIL"
         detail = f"Case {idx}: {ok}"
@@ -249,10 +253,18 @@ def _format_execution_summary(exec_res: dict) -> str:
                     f"actual={json.dumps(tc.get('actual'))[:120]})"
                 )
         lines.append(f"- {detail}")
+    if not results and exec_res.get("student_tests"):
+        for st in (exec_res.get("student_tests") or [])[:6]:
+            name = st.get("test_name") or "unnamed test"
+            if st.get("passed"):
+                lines.append(f"- PASS: {name}")
+            else:
+                err = str(st.get("error") or "failed").strip()[:180]
+                lines.append(f"- FAIL: {name} ({err})")
     if status_text == "Type Error":
         lines.append(
-            "The TypeScript type check FAILED (errors above), so the answer's types are wrong even where "
-            "the runtime tests pass. Ground the score and weaknesses in those type errors."
+            "The TypeScript type check FAILED (errors above), so the answer's types or syntax are wrong even where "
+            "the runtime tests pass. Ground the score and weaknesses in those errors."
         )
     elif status_text == "Accepted" and total > 0 and passed == total:
         lines.append(
@@ -287,12 +299,27 @@ def _unsubmitted_axis_result(what: str) -> dict:
 
 def _format_student_tests_execution_summary(exec_res: dict) -> str | None:
     st_total = int(exec_res.get("student_total_count") or 0)
-    if st_total <= 0 and not exec_res.get("student_tests"):
+    test_type_errors = exec_res.get("test_type_errors") or []
+    status_text = str(exec_res.get("status") or "Unknown")
+    err_text = str(exec_res.get("error") or "").strip()
+    has_compile_or_type_issue = status_text in ("Compile Error", "Type Error", "Runtime Error") and bool(
+        err_text or test_type_errors
+    )
+    if st_total <= 0 and not exec_res.get("student_tests") and not has_compile_or_type_issue:
         return None
     st_passed = int(exec_res.get("student_passed_count") or 0)
     lines = [
-        f"Student Unit Test Suite Execution: {st_passed}/{st_total} student tests passed against candidate code."
+        f"Student Unit Test Suite Verification (run against Reference Solution): "
+        f"{status_text}, {st_passed}/{st_total} student tests passed."
     ]
+    if err_text and status_text in ("Compile Error", "Runtime Error"):
+        lines.append(f"Test suite compile/runtime error: {err_text[:400]}")
+    for te in test_type_errors[:6]:
+        line_no = te.get("line")
+        msg = str(te.get("message") or "").strip()[:220]
+        snippet = str(te.get("text") or "").strip()[:120]
+        loc = f"Line {line_no}: " if line_no else ""
+        lines.append(f"- Type/Syntax Error ({loc}{msg})" + (f" in `{snippet}`" if snippet else ""))
     for st in (exec_res.get("student_tests") or [])[:6]:
         name = st.get("test_name") or "unnamed test"
         if st.get("passed"):
@@ -398,12 +425,23 @@ def _merge_separate_code_and_test_results(
 
 
 def _apply_execution_guardrails(result: dict, exec_res: dict) -> None:
+    if "score" not in result:
+        return
+    exec_status = exec_res.get("status")
     total = int(exec_res.get("total_count", 0))
-    if total <= 0 or "score" not in result:
+    score = int(result["score"])
+    if exec_status == "Compile Error":
+        score = min(score, 39)
+        result["score"] = score
+        result["grade"] = grade_for_score(score)
+        return
+    if total <= 0:
+        if exec_status == "Type Error":
+            score = min(score, TYPE_ERROR_SCORE_CAP)
+            result["score"] = score
+            result["grade"] = grade_for_score(score)
         return
     passed = int(exec_res.get("passed_count", 0))
-    exec_status = exec_res.get("status")
-    score = int(result["score"])
     if exec_status == "Accepted" and passed == total:
         score = max(score, 70)
     elif passed == 0:
@@ -501,34 +539,7 @@ async def submit_answer(
             )
         return cached_response
 
-    exec_res: dict | None = None
-    execution_summary: str | None = None
-    student_tests_summary: str | None = None
     test_cases = fv.get("test_cases") or []
-    # Grading a code card normally runs the answer against its test cases. A
-    # caller who may not execute code on the host still gets graded, just on
-    # the text alone.
-    may_execute = code_execution_block_reason(request) is None
-    if (
-        may_execute
-        and isinstance(test_cases, list)
-        and len(test_cases) > 0
-        and body.typed_answer.strip()
-    ):
-        code_lang = _infer_code_language(fv, body.typed_answer, body.language)
-        candidate_exec = await run_code(
-            code=body.typed_answer,
-            test_cases=test_cases,
-            language=code_lang,
-            test_code=body.test_code,
-            timeout_sec=4.0,
-            **_type_check_options(fv),
-        )
-        if not _is_harness_redeclaration_error(candidate_exec, bool(body.test_code)):
-            exec_res = candidate_exec
-            execution_summary = _format_execution_summary(candidate_exec)
-            student_tests_summary = _format_student_tests_execution_summary(candidate_exec)
-
     profile = select_grading_profile(note.note_type.grading_profile, note.note_type.template_kind)
     raw_answer = body.typed_answer.strip()
     raw_tests = (body.test_code or "").strip()
@@ -552,6 +563,138 @@ async def submit_answer(
     tests_apply = is_code_card and bool(raw_tests or is_pure_test_task or has_test_suite)
     tests_skipped_reason: str | None = "not_applicable" if is_code_card and not tests_apply else None
 
+    raw_ref_tests_field = str(fv.get("reference_tests") or "").strip() or None
+    if is_code_card:
+        sol_back, ref_tests_str = split_solution_and_reference_tests(
+            back, raw_ref_tests_field, is_code=True
+        )
+        if not sol_back.strip():
+            sol_back = back
+    else:
+        sol_back, ref_tests_str = back, raw_ref_tests_field
+
+    exec_res: dict | None = None
+    execution_summary: str | None = None
+    student_tests_summary: str | None = None
+    # Grading a code card normally runs the solution and student tests separately in
+    # the sandbox. A caller who may not execute code on the host still gets graded on text.
+    may_execute = code_execution_block_reason(request) is None
+    code_lang = _infer_code_language(fv, body.typed_answer or raw_tests or sol_back, body.language)
+
+    if may_execute and is_code_card and solution_applies and raw_answer:
+        if isinstance(test_cases, list) and len(test_cases) > 0:
+            candidate_exec = await run_code(
+                code=body.typed_answer,
+                test_cases=test_cases,
+                language=code_lang,
+                test_code=None,
+                timeout_sec=4.0,
+                **_type_check_options(fv),
+            )
+            if not _is_harness_redeclaration_error(candidate_exec, False):
+                exec_res = candidate_exec
+                execution_summary = _format_execution_summary(candidate_exec)
+        elif ref_tests_str and code_lang in ("typescript", "javascript", "python"):
+            tc_opts = _type_check_options(fv)
+            run_type_check = bool(tc_opts.get("type_check"))
+            candidate_exec = await run_code(
+                code=body.typed_answer,
+                test_cases=[],
+                language=code_lang,
+                test_code=ref_tests_str,
+                timeout_sec=4.0,
+                type_check=run_type_check,
+                type_tests=tc_opts.get("type_tests"),
+            )
+            if candidate_exec.get("status") == "Accepted":
+                exec_res = candidate_exec
+                execution_summary = _format_execution_summary(candidate_exec)
+            else:
+                ref_baseline = await run_code(
+                    code=sol_back,
+                    test_cases=[],
+                    language=code_lang,
+                    test_code=ref_tests_str,
+                    timeout_sec=4.0,
+                    type_check=False,
+                )
+                if ref_baseline.get("status") == "Accepted":
+                    exec_res = candidate_exec
+                    execution_summary = _format_execution_summary(candidate_exec)
+                elif code_lang == "typescript":
+                    syntax_check = await run_code(
+                        code=body.typed_answer,
+                        test_cases=[],
+                        language="typescript",
+                        test_code=None,
+                        timeout_sec=4.0,
+                        type_check=run_type_check,
+                        type_tests=tc_opts.get("type_tests"),
+                    )
+                    err_str = str(syntax_check.get("error") or "")
+                    if (
+                        syntax_check.get("status") in ("Compile Error", "Type Error", "Runtime Error")
+                        and "Cannot find module" not in err_str
+                        and "Cannot find name" not in err_str
+                        and "is not defined" not in err_str
+                    ):
+                        exec_res = syntax_check
+                        execution_summary = _format_execution_summary(syntax_check)
+        elif code_lang == "typescript":
+            tc_opts = _type_check_options(fv)
+            run_type_check = bool(tc_opts.get("type_check"))
+            syntax_check = await run_code(
+                code=body.typed_answer,
+                test_cases=[],
+                language="typescript",
+                test_code=None,
+                timeout_sec=4.0,
+                type_check=run_type_check,
+                type_tests=tc_opts.get("type_tests"),
+            )
+            err_str = str(syntax_check.get("error") or "")
+            if (
+                syntax_check.get("status") in ("Compile Error", "Type Error", "Runtime Error")
+                and "Cannot find module" not in err_str
+                and "Cannot find name" not in err_str
+                and "is not defined" not in err_str
+            ):
+                exec_res = syntax_check
+                execution_summary = _format_execution_summary(syntax_check)
+
+    if may_execute and is_code_card and tests_apply and raw_tests:
+        has_runnable_sol = (
+            bool(sol_back.strip())
+            and "Implementation is provided unmodified" not in sol_back
+            and code_lang in ("typescript", "javascript", "python")
+        )
+        if has_runnable_sol:
+            student_tests_exec = await run_code(
+                code=sol_back,
+                test_cases=[],
+                language=code_lang,
+                test_code=raw_tests,
+                timeout_sec=4.0,
+                type_check=(code_lang == "typescript"),
+                type_check_tests=(code_lang == "typescript"),
+            )
+            err_str = str(student_tests_exec.get("error") or "")
+            sol_type_errs = student_tests_exec.get("type_errors") or []
+            skip_student_exec = bool(sol_type_errs) or ("Cannot find module" in err_str)
+            if not skip_student_exec and student_tests_exec.get("status") == "Compile Error":
+                sol_only = await run_code(
+                    code=sol_back,
+                    test_cases=[],
+                    language=code_lang,
+                    test_code=None,
+                    timeout_sec=4.0,
+                    type_check=False,
+                )
+                if sol_only.get("status") != "Accepted":
+                    skip_student_exec = True
+            if not skip_student_exec:
+                student_tests_summary = _format_student_tests_execution_summary(student_tests_exec)
+
     force_escalate = await _disputed_recently(db, card.id)
     try:
         sol_result: dict | None = None
@@ -562,7 +705,7 @@ async def submit_answer(
         elif solution_applies:
             grade_kwargs: dict = {
                 "front": front,
-                "back": back,
+                "back": sol_back,
                 "user_answer": body.typed_answer,
                 "profile": profile,
                 "card_type": note.note_type.template_kind,
@@ -583,10 +726,9 @@ async def submit_answer(
         if tests_apply and not raw_tests:
             tests_result = _unsubmitted_axis_result("unit tests")
         elif tests_apply:
-            ref_tests_str = str(fv.get("reference_tests") or "").strip() or None
             test_kwargs: dict = {
                 "front": front,
-                "back": ref_tests_str or back,
+                "back": ref_tests_str or "",
                 "user_answer": raw_tests,
                 "profile": profile,
                 "card_type": note.note_type.template_kind,
@@ -858,6 +1000,72 @@ async def socratic_guide(
         message=result["message"],
         on_track=result["on_track"],
         model_used=service.last_used_model or target_model,
+    )
+
+
+@router.post("/{card_id}/discuss", response_model=AnswerDiscussResponse)
+async def discuss_answer(
+    card_id: str,
+    body: AnswerDiscussRequest,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AnswerDiscussResponse:
+    """Post-grading interactive Q&A about a student's submitted answer, unit tests, and score."""
+    card = await _owned_card(db, user, parse_uuid(card_id))
+    note = card.note
+    fv = note.field_values or {}
+    front, back = render(
+        note.note_type.template_kind, fv, card.template_slot
+    )
+
+    if not user.llm_grading_consent:
+        return AnswerDiscussResponse(reply="", degraded=True, degraded_reason="consent_not_given")
+
+    profile = select_grading_profile(note.note_type.grading_profile, note.note_type.template_kind)
+    test_cases = fv.get("test_cases") or []
+    is_code_card = bool(
+        profile == "math_code"
+        or fv.get("starter_code")
+        or fv.get("starter_tests")
+        or fv.get("reference_tests")
+        or (isinstance(test_cases, list) and len(test_cases) > 0)
+        or (body.test_code or "").strip()
+    )
+    raw_ref_tests = str(fv.get("reference_tests") or "").strip() or None
+    if is_code_card:
+        sol_back, ref_tests_str = split_solution_and_reference_tests(
+            back, raw_ref_tests, is_code=True
+        )
+        if not sol_back.strip():
+            sol_back = back
+    else:
+        sol_back, ref_tests_str = back, raw_ref_tests
+
+    service = GradingService.for_user(user, body.model)
+    target_model = service.model
+    try:
+        res = await service.discuss_graded_answer(
+            front=front,
+            back=sol_back,
+            user_answer=body.user_answer,
+            question=body.question,
+            history=[(t.role, t.text) for t in body.history],
+            reference_tests=ref_tests_str,
+            test_code=body.test_code,
+            execution_summary=body.execution_summary,
+            grade_summary=body.grade_summary,
+            model=target_model,
+            allow_smaller_model=body.allow_smaller_model,
+        )
+    except (GradingUnavailable, VramExhaustedError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=getattr(exc, "message", str(exc)),
+        ) from exc
+
+    return AnswerDiscussResponse(
+        reply=res["reply"],
+        model_used=res["model_used"],
     )
 
 

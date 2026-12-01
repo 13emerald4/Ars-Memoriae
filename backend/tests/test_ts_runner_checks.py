@@ -19,8 +19,12 @@ from app.routers.review import (
 )
 from app.services.code_runner_service import run_code
 
-FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
-HAS_TSC = (FRONTEND / "node_modules" / "typescript" / "package.json").exists()
+ROOT = Path(__file__).resolve().parents[2]
+FRONTEND = ROOT / "frontend"
+HAS_TSC = (
+    (FRONTEND / "node_modules" / "typescript" / "package.json").exists()
+    or (ROOT / "node_modules" / "typescript" / "package.json").exists()
+)
 needs_tsc = pytest.mark.skipif(not HAS_TSC, reason="TypeScript not installed (npm ci in frontend/)")
 
 
@@ -322,3 +326,64 @@ async def test_imported_type_checked_card_runs_with_its_type_tests(auth_client):
         f"/api/review/{card_id}/run-code", json={"code": PLUCK_RIGHT, "language": "typescript"}
     )
     assert run.json()["status"] == "Accepted"
+
+
+@pytest.mark.asyncio
+async def test_student_tests_strip_imports_and_run_cpsc210_toolkit():
+    code = "export function percentage(points: number, total: number): number { return (points * 100) / total; }"
+    test_code = (
+        'import { checkExpect, test } from "@ubccpsc/210-toolkit";\n'
+        'import { percentage } from "../src/index";\n'
+        'test("zero points", checkExpect(() => percentage(0, 20), 0));\n'
+        'test("swapped params", checkExpect(() => percentage(35, 50), 70));\n'
+    )
+    res = await run_code(code, [], language="typescript", test_code=test_code)
+    assert res["status"] == "Accepted", res
+    assert res["student_passed_count"] == 2
+    assert res["student_total_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_malformed_test_missing_callback_fails():
+    code = "export function percentage(points: number, total: number): number { return (points * 100) / total; }"
+    test_code = (
+        'import { checkExpect, test } from "@ubccpsc/210-toolkit";\n'
+        'test("broken test"), checkExpect(() => percentage(20, 20), 100);\n'
+    )
+    res = await run_code(code, [], language="typescript", test_code=test_code)
+    assert res["status"] == "Wrong Answer", res
+    assert res["student_passed_count"] == 0
+    assert res["student_total_count"] >= 1
+    assert any("has no check to run" in (st.get("error") or "") for st in res["student_tests"])
+
+
+@pytest.mark.asyncio
+async def test_check_expect_catches_ieee754_drift():
+    drifty = "export function percentage(points: number, total: number): number { return (points / total) * 100; }"
+    exact = "export function percentage(points: number, total: number): number { return (points * 100) / total; }"
+    test_code = 'test("11/20 drift", checkExpect(() => percentage(11, 20), 55));\n'
+
+    bad_res = await run_code(drifty, [], language="typescript", test_code=test_code)
+    assert bad_res["status"] == "Wrong Answer", bad_res
+    assert bad_res["student_passed_count"] == 0
+
+    good_res = await run_code(exact, [], language="typescript", test_code=test_code)
+    assert good_res["status"] == "Accepted", good_res
+    assert good_res["student_passed_count"] == 1
+
+
+@pytest.mark.asyncio
+@needs_tsc
+async def test_type_check_tests_catches_wrong_arity():
+    code = "export function percentage(points: number, total: number): number { return (points * 100) / total; }"
+    bad_tests = (
+        'import { checkExpect, test } from "@ubccpsc/210-toolkit";\n'
+        'import { percentage } from "../src/index";\n'
+        'test("ok", checkExpect(() => percentage(0, 20), 0));\n'
+        'test("bad parens"), checkExpect(() => percentage(21, 21, 100));\n'
+    )
+    res = await run_code(code, [], language="typescript", test_code=bad_tests, type_check_tests=True)
+    assert res["test_type_check"] == "failed", res
+    assert res["status"] in ("Type Error", "Wrong Answer"), res
+    msgs = " | ".join(e["message"] for e in res.get("test_type_errors", []))
+    assert "Expected 2 arguments, but got 1" in msgs or "Expected 2 arguments, but got 3" in msgs

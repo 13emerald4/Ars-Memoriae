@@ -373,9 +373,10 @@ async def test_editing_tests_invalidates_cache_and_regrades_both_axes(auth_clien
         reference_tests="test('boundary', checkExpect(() => clamp(0, 0, 10), 0));",
     )
 
+    sol_code = "export function clamp(v: number, lo: number, hi: number): number { return v; }"
     r1 = await auth_client.post(
         f"/api/review/{card_id}/answer",
-        json={"typed_answer": "sol", "test_code": "test('v1', () => {});", "latency_ms": 800},
+        json={"typed_answer": sol_code, "test_code": "test('v1', () => {});", "latency_ms": 800},
     )
     assert r1.status_code == 200
     assert r1.json()["tests_score"] == 40
@@ -384,7 +385,7 @@ async def test_editing_tests_invalidates_cache_and_regrades_both_axes(auth_clien
     # Updating test_code with same typed_answer must NOT hit stale cache
     r2 = await auth_client.post(
         f"/api/review/{card_id}/answer",
-        json={"typed_answer": "sol", "test_code": "test('boundary', () => {});", "latency_ms": 800},
+        json={"typed_answer": sol_code, "test_code": "test('boundary', () => {});", "latency_ms": 800},
     )
     assert r2.status_code == 200
     assert r2.json()["cached"] is False
@@ -397,7 +398,7 @@ async def test_editing_tests_invalidates_cache_and_regrades_both_axes(auth_clien
     r3 = await auth_client.post(
         f"/api/review/{card_id}/answer",
         json={
-            "typed_answer": "sol",
+            "typed_answer": sol_code,
             "test_code": "test('boundary', () => {});",
             "latency_ms": 800,
             "grade_target": "tests",
@@ -554,3 +555,118 @@ async def test_plain_cards_have_no_code_score_history(auth_client, monkeypatch):
     assert res.json()["code_score_history"] is None
     analytics = (await auth_client.get(f"/api/cards/{card_id}/analytics")).json()
     assert analytics["code_score_history"] is None
+
+
+def test_build_prompt_uses_xml_delimiters_and_never_puts_solution_in_reference_tests():
+    sol_prompt = build_prompt(
+        "math_code",
+        front="Implement percentage(points, total)",
+        back="export function percentage(points: number, total: number): number { return (points * 100) / total; }",
+        user_answer="export function percentage(points: number, total: number): number\n  return (points * 100 / 100);",
+        card_type="basic",
+        grade_scope="solution",
+    )
+    assert "<problem_spec>" in sol_prompt
+    assert "<reference_solution>" in sol_prompt
+    assert "<student_solution>" in sol_prompt
+    assert "PRECONDITION" in sol_prompt.upper()
+    assert "latency" not in sol_prompt.lower()
+    assert "response time" not in sol_prompt.lower()
+
+    tests_prompt_no_ref = build_prompt(
+        "math_code",
+        front="Implement percentage(points, total)",
+        back="SECRET_IMPLEMENTATION_CODE_MARKER",
+        user_answer="test('zero', checkExpect(() => percentage(0, 20), 0));",
+        card_type="basic",
+        test_code="test('zero', checkExpect(() => percentage(0, 20), 0));",
+        grade_scope="tests",
+        reference_tests=None,
+    )
+    assert "<reference_tests>" in tests_prompt_no_ref
+    assert "<student_tests>" in tests_prompt_no_ref
+    assert "SECRET_IMPLEMENTATION_CODE_MARKER" not in tests_prompt_no_ref
+    assert "No separate reference test suite was provided" in tests_prompt_no_ref
+
+
+@pytest.mark.asyncio
+async def test_decoupled_execution_catches_broken_solution_and_broken_tests_without_cross_contamination(
+    auth_client, monkeypatch
+):
+    calls: list[dict] = []
+
+    async def fake_grade(self, **kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("grade_scope") == "tests":
+            return {
+                "score": 30,
+                "grade": "again",
+                "confidence": 0.9,
+                "matched_points": ["zero points"],
+                "missed_points": ["swapped params"],
+                "reasoning": "Test suite has syntax/arity errors.",
+                "model_used": "qwen2.5-coder:7b",
+                "escalated": False,
+            }
+        return {
+            # Deliberately optimistic score to verify compile-error guardrail caps <= 39
+            "score": 85,
+            "grade": "good",
+            "confidence": 0.9,
+            "matched_points": [],
+            "missed_points": ["Missing braces and wrong denominator"],
+            "reasoning": "Broken syntax and logic.",
+            "model_used": "qwen2.5-coder:7b",
+            "escalated": False,
+        }
+
+    monkeypatch.setattr(review_router.GradingService, "grade_with_escalation", fake_grade, raising=True)
+
+    card_id = await _create_code_card(
+        auth_client,
+        back="export function percentage(points: number, total: number): number { return (points * 100) / total; }",
+        starter_code="export function percentage(points: number, total: number): number { return NaN; }",
+        starter_tests='import { checkExpect, test } from "@ubccpsc/210-toolkit";\n',
+        reference_tests=(
+            'import { checkExpect, test } from "@ubccpsc/210-toolkit";\n'
+            'import { percentage } from "../src/index";\n'
+            'test("zero", checkExpect(() => percentage(0, 20), 0));\n'
+            'test("swapped", checkExpect(() => percentage(35, 50), 70));\n'
+            'test("drift", checkExpect(() => percentage(11, 20), 55));\n'
+        ),
+        test_cases=[],
+    )
+
+    broken_solution = (
+        "export function percentage(points: number, total: number): number\n"
+        "    return (points * 100 / 100);"
+    )
+    broken_tests = (
+        'import { checkExpect, test } from "@ubccpsc/210-toolkit";\n'
+        'import { percentage } from "../src/index";\n'
+        'test("zero", checkExpect(() => percentage(0, 20), 0));\n'
+        'test("full"), checkExpect(() => percentage(21, 21, 100));\n'
+    )
+
+    resp = await auth_client.post(
+        f"/api/review/{card_id}/answer",
+        json={
+            "typed_answer": broken_solution,
+            "test_code": broken_tests,
+            "language": "typescript",
+            "latency_ms": 1500,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+
+    assert [c.get("grade_scope") for c in calls] == ["solution", "tests"]
+    # Solution execution saw Compile Error (not poisoned by student tests) and capped 85 -> 39
+    assert "Compile Error" in (calls[0].get("execution_summary") or "")
+    assert data["solution_score"] <= 39
+    assert data["solution_grade"] == "again"
+    # Tests execution ran student tests against sol_back (not broken_solution) and caught the 1 PASS + broken test
+    tst_exec = calls[1].get("execution_summary") or ""
+    assert "Reference Solution" in tst_exec
+    assert "PASS: zero" in tst_exec
+    assert "FAIL: full" in tst_exec

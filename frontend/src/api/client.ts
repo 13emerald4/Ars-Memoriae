@@ -1,5 +1,7 @@
 import type {
   AcceptDeckResponse,
+  AnswerDiscussRequest,
+  AnswerDiscussResponse,
   AtomicityLintResult,
   Bank,
   Card,
@@ -400,6 +402,16 @@ export const api = {
     body: { code: string; test_code?: string; custom_test_cases?: any[]; language?: string },
   ) =>
     post<RunCodeResponse>(`/api/review/${cardId}/run-code`, body),
+  discussAnswer: (
+    cardId: string,
+    body: AnswerDiscussRequest & { signal?: AbortSignal },
+  ) => {
+    const { signal, ...payload } = body
+    return post<AnswerDiscussResponse>(`/api/review/${cardId}/discuss`, payload, {
+      ...(signal ? { signal } : {}),
+      trace: { operation: 'Discuss Answer', model: payload.model ?? null },
+    })
+  },
   confirmReview: (
     cardId: string,
     final_grade: Grade,

@@ -25,7 +25,7 @@ BIAS_LEARNING_RATE = 0.1
 
 # Bumped whenever the shape of a code card's graded result changes, so older
 # cache entries (graded under different rules) are never served again.
-CODE_GRADING_CACHE_VERSION = "code-v2"
+CODE_GRADING_CACHE_VERSION = "code-v3"
 
 
 def is_code_card(card: Card, test_code: str | None = None) -> bool:

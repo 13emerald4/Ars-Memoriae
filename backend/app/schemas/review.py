@@ -302,6 +302,38 @@ class SocraticLineHintResponse(BaseModel):
     degraded_reason: str | None = None
 
 
+class AnswerDiscussTurn(BaseModel):
+    role: Literal["student", "assistant"]
+    text: str = Field(max_length=4000)
+
+
+class AnswerDiscussRequest(BaseModel):
+    """Post-grading interactive Q&A about a submitted answer, tests, and score."""
+
+    question: str = Field(min_length=1, max_length=2000)
+    history: list[AnswerDiscussTurn] = Field(default_factory=list, max_length=24)
+    user_answer: str = Field(default="", max_length=12000)
+    test_code: str | None = Field(default=None, max_length=12000)
+    execution_summary: str | None = Field(default=None, max_length=4000)
+    grade_summary: dict | None = None
+    model: str | None = None
+    allow_smaller_model: bool = False
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: str | None) -> str | None:
+        from app.services.grading_service import validate_grading_model_name
+
+        return validate_grading_model_name(v)
+
+
+class AnswerDiscussResponse(BaseModel):
+    reply: str
+    model_used: str | None = None
+    degraded: bool = False
+    degraded_reason: str | None = None
+
+
 class ConfirmReviewRequest(BaseModel):
     final_grade: Grade
     overridden: bool = False

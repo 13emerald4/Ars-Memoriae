@@ -339,17 +339,24 @@ async def run_node_code(
     *,
     type_check: bool = False,
     type_tests: str | None = None,
+    type_check_tests: bool = False,
 ) -> dict[str, Any]:
     """Executes TypeScript / JavaScript code against test cases using isolated Node.js worker.
 
     With ``type_check`` the worker also runs the TypeScript compiler (strict)
     over the code plus ``type_tests``, and reports a "Type Error" status when
-    it fails. Loading the compiler takes a moment, so the timeout grows.
+    it fails. ``type_check_tests`` type-checks ``test_code`` against the code
+    and test harness globals. Loading the compiler takes a moment, so the
+    timeout grows.
     """
     node_bin = shutil.which("node") or shutil.which("node.exe") or r"C:\Program Files\nodejs\node.EXE"
-    extra: dict[str, Any] | None = None
+    extra: dict[str, Any] = {}
     if type_check:
-        extra = {"type_check": True, "type_tests": type_tests or ""}
+        extra["type_check"] = True
+        extra["type_tests"] = type_tests or ""
+    if type_check_tests:
+        extra["type_check_tests"] = True
+    if type_check or type_check_tests:
         timeout_sec += TYPE_CHECK_EXTRA_SECONDS
     return await _run_worker(
         # V8 reserves far more address space than it uses, so Node gets a
@@ -362,7 +369,7 @@ async def run_node_code(
         timeout_sec,
         spawn_error="Failed to spawn Node execution worker (is Node.js installed?)",
         invalid_output_error="Node execution worker returned invalid output.",
-        extra_payload=extra,
+        extra_payload=extra or None,
     )
 
 
@@ -376,10 +383,11 @@ async def run_code(
     *,
     type_check: bool = False,
     type_tests: str | None = None,
+    type_check_tests: bool = False,
 ) -> dict[str, Any]:
     """Universal sandbox runner supporting Python, TypeScript, and JavaScript.
 
-    ``type_check`` / ``type_tests`` apply to TypeScript and JavaScript only.
+    ``type_check`` / ``type_tests`` / ``type_check_tests`` apply to TypeScript and JavaScript only.
     """
     lang = (language or "python").lower().strip()
     if lang in ("typescript", "javascript", "ts", "js"):
@@ -391,6 +399,7 @@ async def run_code(
             timeout_sec=timeout_sec,
             type_check=type_check,
             type_tests=type_tests,
+            type_check_tests=type_check_tests,
         )
     return await run_python_code(
         code=code,

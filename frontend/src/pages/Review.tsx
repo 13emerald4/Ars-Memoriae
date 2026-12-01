@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, newReviewAttemptId } from '../api/client'
 import type {
+  AnswerDiscussTurn,
   Deck,
   DeckDocMessage,
   Grade,
@@ -67,6 +68,7 @@ import { LiveGradingStatusStrip, LlmErrorDiagnosticBanner } from './review/LlmAc
 import { LlmDiagnosticsModal } from '../components/LlmDiagnosticsModal'
 import { useLlmTraces } from '../utils/llmDiagnostics'
 import { GradeReasoning, OverlookedAnalysisCard } from './review/Feedback'
+import { AnswerDiscussion } from './review/AnswerDiscussion'
 import { SessionHeader } from './review/SessionHeader'
 import { useReviewDeckViewer } from './review/useReviewDeckViewer'
 import {
@@ -636,6 +638,13 @@ export default function Review() {
   // an answer, which is the only way out of the loop that earns a grade.
   const [guideOnTrack, setGuideOnTrack] = useState(false)
 
+  // Post-grading interactive Q&A about the graded answer, tests, and score.
+  const [discussHistory, setDiscussHistory] = useState<AnswerDiscussTurn[]>([])
+  const [discussInput, setDiscussInput] = useState('')
+  const [discussLoading, setDiscussLoading] = useState(false)
+  const [discussError, setDiscussError] = useState<string | null>(null)
+  const discussAbortRef = useRef<AbortController | null>(null)
+
   // Longitudinal Weakness Memory Hint
   const [weaknessHint, setWeaknessHint] = useState<string | null>(null)
   const [weaknessHintError, setWeaknessHintError] = useState<string | null>(null)
@@ -942,6 +951,14 @@ export default function Review() {
     setGuideInput('')
     setGuideDegraded(null)
     setGuideOnTrack(false)
+    if (discussAbortRef.current) {
+      discussAbortRef.current.abort()
+      discussAbortRef.current = null
+    }
+    setDiscussHistory([])
+    setDiscussInput('')
+    setDiscussLoading(false)
+    setDiscussError(null)
     setCodeRunResult(null)
     setCodeRunning(false)
     setWeaknessHint(null)
@@ -1526,6 +1543,14 @@ export default function Review() {
     if (gradingAbortRef.current) {
       gradingAbortRef.current.abort()
     }
+    if (discussAbortRef.current) {
+      discussAbortRef.current.abort()
+      discussAbortRef.current = null
+    }
+    setDiscussHistory([])
+    setDiscussInput('')
+    setDiscussLoading(false)
+    setDiscussError(null)
     const abortController = new AbortController()
     gradingAbortRef.current = abortController
 
@@ -1625,6 +1650,65 @@ export default function Review() {
   function openGuide() {
     setGuideOpen(true)
     if (guideHistory.length === 0) void askGuide('')
+  }
+
+  async function askAboutAnswer(questionText: string) {
+    if (!item || item.kind !== 'card') return
+    const trimmed = questionText.trim()
+    if (!trimmed) return
+
+    if (discussAbortRef.current) {
+      discussAbortRef.current.abort()
+    }
+    const controller = new AbortController()
+    discussAbortRef.current = controller
+
+    const priorHistory = discussHistory
+    setDiscussHistory([...priorHistory, { role: 'student', text: trimmed }])
+    if (discussInput.trim() === trimmed) {
+      setDiscussInput('')
+    }
+    setDiscussLoading(true)
+    setDiscussError(null)
+
+    try {
+      const resp = await api.discussAnswer(item.id, {
+        question: trimmed,
+        history: priorHistory,
+        user_answer: answer,
+        test_code: isCurrentCodeCard && testCode.trim() ? testCode : undefined,
+        execution_summary: isCurrentCodeCard ? formatExecutionSummary(codeRunResult) ?? undefined : undefined,
+        grade_summary: result
+          ? {
+              score: result.score,
+              suggested_grade: result.suggested_grade,
+              reasoning: result.reasoning,
+              solution_score: result.solution_score,
+              solution_reasoning: result.solution_reasoning,
+              tests_score: result.tests_score,
+              tests_reasoning: result.tests_reasoning,
+              matched_points: result.matched_points,
+              missed_points: result.missed_points,
+              weaknesses: result.weaknesses,
+            }
+          : undefined,
+        model: activeModel || result?.model_used || user?.grading_model || undefined,
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      if (resp.degraded) {
+        setDiscussError(resp.degraded_reason || 'Answer discussion is unavailable.')
+        return
+      }
+      setDiscussHistory((prev) => [...prev, { role: 'assistant', text: resp.reply }])
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'AbortError') return
+      setDiscussError(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (!controller.signal.aborted) {
+        setDiscussLoading(false)
+      }
+    }
   }
 
   const handleRequestLineHint = useCallback(
@@ -5010,6 +5094,26 @@ export default function Review() {
                     />
                   )}
 
+                  {result && !result.degraded_to_manual && llmEnabled && (
+                    <AnswerDiscussion
+                      history={discussHistory}
+                      input={discussInput}
+                      loading={discussLoading}
+                      error={discussError}
+                      modelName={activeModel || result.model_used}
+                      isCodeCard={isCurrentCodeCard}
+                      result={result}
+                      hasTestCode={Boolean(testCode.trim())}
+                      codeLanguage={codeLanguage}
+                      onInputChange={setDiscussInput}
+                      onAsk={(q) => void askAboutAnswer(q)}
+                      onClear={() => {
+                        setDiscussHistory([])
+                        setDiscussError(null)
+                      }}
+                    />
+                  )}
+
                   {result?.vram_constrained && !vramDismissed ? (
                     <VramConstraintPrompt
                       result={result}
@@ -7100,6 +7204,26 @@ export default function Review() {
                     hasAnswer={Boolean(answer.trim() || (isCodeCard && testCode.trim()))}
                     onSelectModel={(m) => void handleSwitchModel(m)}
                     onGradeWithModel={(m) => void handleGradeWithModel(m)}
+                  />
+                )}
+
+                {result && !result.degraded_to_manual && llmEnabled && (
+                  <AnswerDiscussion
+                    history={discussHistory}
+                    input={discussInput}
+                    loading={discussLoading}
+                    error={discussError}
+                    modelName={activeModel || result.model_used}
+                    isCodeCard={isCurrentCodeCard}
+                    result={result}
+                    hasTestCode={Boolean(testCode.trim())}
+                    codeLanguage={codeLanguage}
+                    onInputChange={setDiscussInput}
+                    onAsk={(q) => void askAboutAnswer(q)}
+                    onClear={() => {
+                      setDiscussHistory([])
+                      setDiscussError(null)
+                    }}
                   />
                 )}
 

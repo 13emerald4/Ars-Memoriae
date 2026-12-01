@@ -50,13 +50,47 @@ declare function queueMicrotask(callback: () => void): void;
 declare function structuredClone<T>(value: T): T;
 `;
 
-function typeCheck(code, typeTests) {
+const TEST_HARNESS_DECLS = `
+declare function describe(groupName: string, fn: () => any): any;
+declare function test(testName: string, fn: () => any): any;
+declare const it: typeof test;
+declare function checkExpect(actualThunk: (() => any) | any, expected: any): () => Promise<void>;
+declare function checkExpectExact(actualThunk: (() => any) | any, expected: any): () => Promise<void>;
+declare function checkError(thunk: () => any): () => Promise<void>;
+declare function checkErrorExact(thunk: () => any, expectedError?: string): () => Promise<void>;
+declare function assertOk<T = any>(result: any, message?: string): T;
+declare function assertErr(result: any, message?: string): any;
+declare function assertEquals<T>(expected: T, actual: T, message?: string): void;
+declare function assertNotEquals<T>(unexpected: T, actual: T, message?: string): void;
+declare function assertTrue(condition: boolean, message?: string): void;
+declare function assertFalse(condition: boolean, message?: string): void;
+declare function assertNull(value: unknown, message?: string): void;
+declare function assertNotNull(value: unknown, message?: string): void;
+declare function assertThrows(fn: () => any, expectedError?: string, message?: string): any;
+declare function fail(message?: string): never;
+declare function expect(actual: any): any;
+`;
+
+function typeCheck(code, typeTests, cleanedTestCode = '', includeTestHarness = false) {
   const ts = loadTypeScript();
-  if (!ts) return { available: false, errors: [] };
+  if (!ts) return { available: false, errors: [], testErrors: [] };
 
   const codeLines = code.split('\n').length;
-  const source = typeTests ? `${code}\n${typeTests}` : code;
+  const parts = [code];
+  let typeTestEndLine = codeLines;
+  if (typeTests) {
+    parts.push(typeTests);
+    typeTestEndLine = codeLines + typeTests.split('\n').length;
+  }
+  const testStartLine = parts.join('\n').split('\n').length;
+  if (includeTestHarness && cleanedTestCode) {
+    parts.push(cleanedTestCode);
+  }
+  const source = parts.join('\n');
   const files = { 'solution.ts': source, 'runner-globals.d.ts': RUNNER_GLOBALS };
+  if (includeTestHarness) {
+    files['test-harness.d.ts'] = TEST_HARNESS_DECLS;
+  }
   const options = {
     strict: true,
     noEmit: true,
@@ -80,57 +114,98 @@ function typeCheck(code, typeTests) {
 
   const program = ts.createProgram(Object.keys(files), options, host);
   const sourceLines = source.split('\n');
-  const errors = ts
-    .getPreEmitDiagnostics(program)
-    .filter((d) => d.category === ts.DiagnosticCategory.Error)
-    .map((d) => {
-      const message = ts.flattenDiagnosticMessageText(d.messageText, ' ');
-      if (!d.file || d.file.fileName !== 'solution.ts' || d.start === undefined) {
-        return { where: 'code', line: null, message, text: '' };
-      }
-      const line = d.file.getLineAndCharacterOfPosition(d.start).line;
-      if (line < codeLines) {
-        return { where: 'code', line: line + 1, message, text: sourceLines[line].trim() };
-      }
+  const errors = [];
+  const testErrors = [];
+  for (const d of ts.getPreEmitDiagnostics(program)) {
+    if (d.category !== ts.DiagnosticCategory.Error) continue;
+    const message = ts.flattenDiagnosticMessageText(d.messageText, ' ');
+    if (!d.file || d.file.fileName !== 'solution.ts' || d.start === undefined) {
+      errors.push({ where: 'code', line: null, message, text: '' });
+      continue;
+    }
+    const line = d.file.getLineAndCharacterOfPosition(d.start).line;
+    if (line < codeLines) {
+      errors.push({ where: 'code', line: line + 1, message, text: sourceLines[line].trim() });
+      continue;
+    }
+    if (includeTestHarness && cleanedTestCode && line >= testStartLine) {
+      testErrors.push({
+        where: 'test_code',
+        line: line - testStartLine + 1,
+        message,
+        text: sourceLines[line].trim(),
+      });
+      continue;
+    }
+    if (typeTests && line < typeTestEndLine) {
       // An unused @ts-expect-error means the answer accepts a call it should
       // reject; show that call, and the directive's reason, not the bare TS text.
       const text = sourceLines[line].trim();
       if (/@ts-expect-error/.test(text) && /Unused '@ts-expect-error'/.test(message)) {
         const reason = text.replace(/^\/\/\s*@ts-expect-error:?\s*/, '');
         const call = (sourceLines[line + 1] || '').trim();
-        return {
+        errors.push({
           where: 'type_test',
           line: null,
           message: `Your types accept \`${call}\`, which should be a type error${reason ? ` (${reason})` : ''}.`,
           text: call,
-        };
+        });
+      } else {
+        errors.push({ where: 'type_test', line: null, message: `${message} In: \`${text}\``, text });
       }
-      return { where: 'type_test', line: null, message: `${message} In: \`${text}\``, text };
-    });
-  return { available: true, errors };
+    }
+  }
+  return { available: true, errors, testErrors };
 }
 
-function formatTypeErrors(errors) {
+function formatTypeErrors(errors, label = 'TypeScript type check failed') {
   const lines = errors.slice(0, 8).map((e) =>
-    e.where === 'code' && e.line ? `Line ${e.line}: ${e.message}` : e.message
+    (e.where === 'code' || e.where === 'test_code') && e.line ? `Line ${e.line}: ${e.message}` : e.message
   );
   if (errors.length > 8) lines.push(`…and ${errors.length - 8} more`);
-  return `TypeScript type check failed:\n${lines.join('\n')}`;
+  return `${label}:\n${lines.join('\n')}`;
 }
 
 // Applies the type-check verdict to a finished run. Runtime results stay, so
 // the learner still sees which tests passed, but the run is not "Accepted".
-function withTypeResult(summary, typeResult) {
+function withTypeResult(summary, typeResult, checkCode = true, checkTests = false) {
   if (!typeResult) return summary;
-  if (!typeResult.available) return { ...summary, type_check: 'unavailable' };
-  if (typeResult.errors.length === 0) return { ...summary, type_check: 'passed' };
-  return {
-    ...summary,
-    type_check: 'failed',
-    type_errors: typeResult.errors,
-    status: summary.status === 'Compile Error' ? summary.status : 'Type Error',
-    error: summary.status === 'Compile Error' ? summary.error : formatTypeErrors(typeResult.errors),
-  };
+  let out = { ...summary };
+  if (!typeResult.available) {
+    if (checkCode) out.type_check = 'unavailable';
+    if (checkTests) out.test_type_check = 'unavailable';
+    return out;
+  }
+  if (checkCode) {
+    if (typeResult.errors.length === 0) {
+      out.type_check = 'passed';
+    } else {
+      out = {
+        ...out,
+        type_check: 'failed',
+        type_errors: typeResult.errors,
+        status: out.status === 'Compile Error' ? out.status : 'Type Error',
+        error: out.status === 'Compile Error' ? out.error : formatTypeErrors(typeResult.errors),
+      };
+    }
+  }
+  if (checkTests) {
+    const tErrors = typeResult.testErrors || [];
+    if (tErrors.length === 0) {
+      out.test_type_check = 'passed';
+    } else {
+      const formattedTestErrs = formatTypeErrors(tErrors, 'Unit tests TypeScript check failed');
+      out = {
+        ...out,
+        test_type_check: 'failed',
+        test_type_errors: tErrors,
+        test_error: formattedTestErrs,
+        status: out.status === 'Compile Error' ? out.status : 'Type Error',
+        error: out.error || formattedTestErrs,
+      };
+    }
+  }
+  return out;
 }
 
 // A static import declaration on its own line(s): `import x from "m";`,
@@ -205,9 +280,15 @@ async function main() {
 
   const code = payload.code || '';
   const testCode = payload.test_code || '';
+  const studentTests = splitTestImports(testCode);
+  const cleanedTestCode = studentTests.body;
   const testCases = payload.test_cases || [];
   const customEntrypoint = payload.custom_entrypoint;
-  const typeResult = payload.type_check === true ? typeCheck(code, payload.type_tests || '') : null;
+  const checkCodeTypes = payload.type_check === true;
+  const checkTestTypes = payload.type_check_tests === true && Boolean(cleanedTestCode.trim());
+  const typeResult = (checkCodeTypes || checkTestTypes)
+    ? typeCheck(code, payload.type_tests || '', cleanedTestCode, checkTestTypes)
+    : null;
 
   // Intercept stdout / console
   let stdoutLogs = [];
@@ -271,7 +352,7 @@ async function main() {
         error: runtimeErr,
         runtime_ms: Math.round(elapsed * 100) / 100
       }]
-    }, typeResult)));
+    }, typeResult, checkCodeTypes, checkTestTypes)));
     return;
   }
 
@@ -281,9 +362,7 @@ async function main() {
 // Extract candidate function names from user code ahead of time
   const candidateFunctionNames = [...code.matchAll(/(?:function|const|let|var)\s+([a-zA-Z0-9_$]+)/g)]
     .map(m => m[1])
-    .filter(name => !['Solution', '__deepEqual', 'describe', 'test', 'it', 'checkExpect', 'checkError', 'checkExpectExact', 'checkErrorExact', 'assertOk', 'assertErr', 'assertEquals', 'assertNotEquals', 'assertTrue', 'assertFalse', 'assertNull', 'assertNotNull', 'assertThrows', 'fail', 'expect'].includes(name));
-
-  const studentTests = splitTestImports(testCode);
+    .filter(name => !['Solution', '__deepEqual', '__exactEqual', 'describe', 'test', 'it', 'checkExpect', 'checkError', 'checkExpectExact', 'checkErrorExact', 'assertOk', 'assertErr', 'assertEquals', 'assertNotEquals', 'assertTrue', 'assertFalse', 'assertNull', 'assertNotNull', 'assertThrows', 'fail', 'expect'].includes(name));
 
   const harnessCode = `
 import { deepStrictEqual } from 'node:assert';
@@ -295,6 +374,19 @@ function __deepEqual(a, b) {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number') {
     return Math.abs(a - b) < 1e-5;
+  }
+  try {
+    deepStrictEqual(a, b);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function __exactEqual(a, b) {
+  if (a === b) return true;
+  if (typeof a === 'number' && typeof b === 'number') {
+    return Number.isNaN(a) && Number.isNaN(b);
   }
   try {
     deepStrictEqual(a, b);
@@ -324,17 +416,18 @@ function describe(groupName, fn) {
 
 function test(testName, fn) {
   const fullName = __currentGroup ? (__currentGroup + ' > ' + testName) : testName;
+  if (typeof fn !== 'function') {
+    __studentResults.push({
+      test_name: fullName,
+      passed: false,
+      error: 'test("' + testName + '") has no check to run: pass a function as the second argument, e.g. test(name, checkExpect(() => f(x), expected)). Check for a ")" closing test( too early.',
+      runtime_ms: 0
+    });
+    return Promise.resolve();
+  }
   const p = (async () => {
     const t0 = performance.now();
     try {
-      // A test with nothing to run checks nothing, so it must not pass (Jest
-      // rejects it too). Usually a stray ")" closed test( before its checkExpect.
-      if (typeof fn !== 'function') {
-        throw new Error(
-          'test("' + testName + '") has no check to run: pass a function as the second argument, ' +
-          'e.g. test(name, checkExpect(() => f(x), expected)). Check for a ")" closing test( too early.'
-        );
-      }
       await fn();
       const t1 = performance.now();
       __studentResults.push({
@@ -398,6 +491,9 @@ function assertNotNull(value, message) {
 }
 
 function checkExpect(actualThunk, expected) {
+  if (arguments.length < 2) {
+    throw new Error('checkExpect requires 2 arguments: (thunk, expected)');
+  }
   return async () => {
     let actual;
     if (typeof actualThunk === 'function') {
@@ -418,7 +514,7 @@ function checkExpect(actualThunk, expected) {
       return;
     }
 
-    if (!__deepEqual(actual, expected)) {
+    if (!__exactEqual(actual, expected)) {
       throw new Error(
         'checkExpect failed: expected ' + JSON.stringify(expected) + ', but got ' + JSON.stringify(actual)
       );
@@ -427,6 +523,9 @@ function checkExpect(actualThunk, expected) {
 }
 
 function checkExpectExact(actualThunk, expected) {
+  if (arguments.length < 2) {
+    throw new Error('checkExpectExact requires 2 arguments: (thunk, expected)');
+  }
   return async () => {
     let actual;
     if (typeof actualThunk === 'function') {
@@ -434,7 +533,7 @@ function checkExpectExact(actualThunk, expected) {
     } else {
       actual = actualThunk;
     }
-    if (!__deepEqual(actual, expected)) {
+    if (!__exactEqual(actual, expected)) {
       throw new Error(
         'checkExpectExact failed: expected ' + JSON.stringify(expected) + ', but got ' + JSON.stringify(actual)
       );
@@ -724,12 +823,11 @@ for (let __i = 0; __i < __testCases.length; __i++) {
 }
 
 // Execute student-authored test suite if provided
-${testCode ? `
+${studentTests.body.trim() ? `
 try {
   const __initialCount = __studentResults.length;
   ${studentTests.body}
-  await Promise.all(__testPromises);
-  if (__studentResults.length === __initialCount) {
+  if (__studentResults.length === __initialCount && __testPromises.length === 0) {
     __studentResults.push({
       test_name: 'Top-Level Assertions',
       passed: true,
@@ -745,6 +843,8 @@ try {
     error: msg,
     runtime_ms: 1.0
   });
+} finally {
+  await Promise.allSettled(__testPromises);
 }
 ` : ''}
 
@@ -787,7 +887,7 @@ process.stdout.write(JSON.stringify(__summary));
     try {
       summary = JSON.parse(output);
     } catch {}
-    process.stdout.write(summary ? JSON.stringify(withTypeResult(summary, typeResult)) : output);
+    process.stdout.write(summary ? JSON.stringify(withTypeResult(summary, typeResult, checkCodeTypes, checkTestTypes)) : output);
   } catch (err) {
     const errorMsg = err.stderr ? err.stderr.toString() : err.message;
     process.stdout.write(JSON.stringify(withTypeResult({
@@ -806,7 +906,7 @@ process.stdout.write(JSON.stringify(__summary));
         error: errorMsg.split('\n')[0] || 'Error',
         runtime_ms: 0
       }))
-    }, typeResult)));
+    }, typeResult, checkCodeTypes, checkTestTypes)));
   } finally {
     try {
       if (fs.existsSync(tempRunnerFile)) fs.unlinkSync(tempRunnerFile);

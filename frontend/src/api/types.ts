@@ -368,6 +368,29 @@ export interface ConfirmReviewResponse {
   automaticity_exceeded?: boolean
 }
 
+export interface AnswerDiscussTurn {
+  role: 'student' | 'assistant'
+  text: string
+}
+
+export interface AnswerDiscussRequest {
+  question: string
+  history?: AnswerDiscussTurn[]
+  user_answer?: string
+  test_code?: string
+  execution_summary?: string
+  grade_summary?: Record<string, unknown>
+  model?: string
+  allow_smaller_model?: boolean
+}
+
+export interface AnswerDiscussResponse {
+  reply: string
+  model_used?: string | null
+  degraded: boolean
+  degraded_reason?: string | null
+}
+
 export interface User {
   id: string
   email: string

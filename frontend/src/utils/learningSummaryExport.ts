@@ -1,4 +1,5 @@
 import type { QueueItem, SubmitAnswerResponse, RunCodeResponse } from '../api/types'
+import { isCodeCard } from './codeUtils'
 
 export interface LearningSummaryData {
   item: QueueItem
@@ -25,7 +26,7 @@ export function buildLearningSummaryMarkdown(data: LearningSummaryData): string 
   const { item, answer, result, codeLanguage = 'typescript', codeRunResult } = data
 
   const title = item.title || item.front || 'Untitled Problem'
-  const isCode = Boolean(item.starter_code || item.test_cases?.length || codeRunResult || item.time_complexity)
+  const isCode = isCodeCard(item) || Boolean(codeRunResult || data.testCode?.trim())
 
   const lines: string[] = []
 
@@ -74,6 +75,7 @@ export function buildLearningSummaryMarkdown(data: LearningSummaryData): string 
     if (isCode) {
       lines.push('```' + codeLanguage)
       lines.push(answer.trim())
+      lines.push('```')
     } else {
       lines.push(answer.trim())
     }
@@ -128,6 +130,12 @@ export function buildLearningSummaryMarkdown(data: LearningSummaryData): string 
       if (result.score !== null && result.score !== undefined) {
         lines.push(`- **Score:** ${Math.round(result.score)}%`)
       }
+      if (result.solution_score !== null && result.solution_score !== undefined) {
+        lines.push(`- **Solution Score:** ${Math.round(result.solution_score)}%`)
+      }
+      if (result.tests_score !== null && result.tests_score !== undefined) {
+        lines.push(`- **Tests Score:** ${Math.round(result.tests_score)}%`)
+      }
       lines.push(`- **Confidence:** ${Math.round(result.confidence * 100)}%`)
       if (result.model_used) {
         lines.push(`- **Model:** \`${result.model_used}\``)
@@ -172,18 +180,28 @@ export function buildLearningSummaryMarkdown(data: LearningSummaryData): string 
 
   // 5. Reference Solution
   const refSolution = result?.reference_answer || item.back
-  if (refSolution && refSolution.trim()) {
+  const refTests = item.reference_tests?.trim()
+  if ((refSolution && refSolution.trim()) || refTests) {
     lines.push('---')
     lines.push('')
     lines.push('## Reference')
-    if (isCode) {
-      lines.push('```' + codeLanguage)
-      lines.push(refSolution.trim())
-      lines.push('```')
-    } else {
-      lines.push(refSolution.trim())
+    if (refSolution && refSolution.trim()) {
+      if (isCode) {
+        lines.push('```' + codeLanguage)
+        lines.push(refSolution.trim())
+        lines.push('```')
+      } else {
+        lines.push(refSolution.trim())
+      }
+      lines.push('')
     }
-    lines.push('')
+    if (refTests) {
+      lines.push('### Reference Unit Tests')
+      lines.push('```' + codeLanguage)
+      lines.push(refTests)
+      lines.push('```')
+      lines.push('')
+    }
   }
 
   return lines.join('\n')

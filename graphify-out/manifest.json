@@ -240,9 +240,9 @@
     "semantic_hash": ""
   },
   "backend/app/models/__init__.py": {
-    "mtime": 1795932098.0369663,
-    "seen": 1795932745.5011308,
-    "ast_hash": "8248fe9b3eec78238c70b39ceae4b559",
+    "mtime": 1796145559.763293,
+    "seen": 1796146000.6040885,
+    "ast_hash": "7fe8cd00884229a705f2aa5d6d3c7b63",
     "semantic_hash": ""
   },
   "backend/app/routers/__init__.py": {
@@ -264,9 +264,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/decks.py": {
-    "mtime": 1795980115.1122265,
-    "seen": 1795980265.7561357,
-    "ast_hash": "720c5aea7527d59f3b9ddfa11bbea8ee",
+    "mtime": 1796145559.764301,
+    "seen": 1796146000.6040885,
+    "ast_hash": "4a1932cbb3b3f5d83ff1da0145f82bed",
     "semantic_hash": ""
   },
   "backend/app/routers/deps.py": {
@@ -282,9 +282,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/export.py": {
-    "mtime": 1795612658.2649508,
-    "seen": 1795613813.343434,
-    "ast_hash": "d897b9cf45c05dd4808da4f5c60a50c2",
+    "mtime": 1796145559.7653046,
+    "seen": 1796146000.6040885,
+    "ast_hash": "3fc43449432746a1f99366b55aa821ae",
     "semantic_hash": ""
   },
   "backend/app/routers/graph.py": {
@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/review.py": {
-    "mtime": 1795978324.131324,
-    "seen": 1795978550.8391376,
-    "ast_hash": "2b222ea1f73b7ef2581c84250f348e03",
+    "mtime": 1796145912.0574965,
+    "seen": 1796146000.6040885,
+    "ast_hash": "151cd625ce3a2d1963b28b4e1578db8d",
     "semantic_hash": ""
   },
   "backend/app/routers/sessions.py": {
@@ -396,9 +396,9 @@
     "semantic_hash": ""
   },
   "backend/app/schemas/core.py": {
-    "mtime": 1795980111.5121925,
-    "seen": 1795980265.7561357,
-    "ast_hash": "dc56e131fe153a3152bb4c1055821d21",
+    "mtime": 1796145559.766305,
+    "seen": 1796146000.6040885,
+    "ast_hash": "3829843c69694a4c60a615c3a53a829d",
     "semantic_hash": ""
   },
   "backend/app/schemas/documents.py": {
@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "backend/app/schemas/review.py": {
-    "mtime": 1795978317.7680502,
-    "seen": 1795978550.8391376,
-    "ast_hash": "2f3eb78fa10bfca412e0f759ea3c281b",
+    "mtime": 1796145559.9274788,
+    "seen": 1796146000.6040885,
+    "ast_hash": "ff09e5a5af45247d89135e11ba783d80",
     "semantic_hash": ""
   },
   "backend/app/schemas/sessions.py": {
@@ -456,9 +456,9 @@
     "semantic_hash": ""
   },
   "backend/app/services/code_runner_service.py": {
-    "mtime": 1795612658.2816,
-    "seen": 1795613813.343434,
-    "ast_hash": "93276f534aa3f22009caae0262a3f5e4",
+    "mtime": 1796145559.9284885,
+    "seen": 1796146000.6040885,
+    "ast_hash": "697f2b2f62a6ed050bd2dbb912692fbb",
     "semantic_hash": ""
   },
   "backend/app/services/code_sandbox_worker.py": {
@@ -486,15 +486,15 @@
     "semantic_hash": ""
   },
   "backend/app/services/grading_profiles.py": {
-    "mtime": 1795978289.0111115,
-    "seen": 1795978550.8391376,
-    "ast_hash": "8d3542878739333df2851f815157206f",
+    "mtime": 1796145559.9294798,
+    "seen": 1796146000.6040885,
+    "ast_hash": "7a48c5b1a5ca600caf81573a5b079616",
     "semantic_hash": ""
   },
   "backend/app/services/grading_service.py": {
-    "mtime": 1795978291.4485757,
-    "seen": 1795978550.8391376,
-    "ast_hash": "313e13a9543698a14c7a96bc85ac0de7",
+    "mtime": 1796145559.9304795,
+    "seen": 1796146000.6040885,
+    "ast_hash": "86f7600bf235d8174510d41e88f47510",
     "semantic_hash": ""
   },
   "backend/app/services/graph_service.py": {
@@ -618,9 +618,9 @@
     "semantic_hash": ""
   },
   "backend/app/services/ts_sandbox_worker.mjs": {
-    "mtime": 1795612658.297598,
-    "seen": 1795613813.343434,
-    "ast_hash": "565967c9e93157264e0dfb161aaf31d2",
+    "mtime": 1796145910.2870653,
+    "seen": 1796146000.6040885,
+    "ast_hash": "e05e07a656a25e2ef340ad5ae70a3225",
     "semantic_hash": ""
   },
   "backend/audit_script.py": {
@@ -906,9 +906,9 @@
     "semantic_hash": ""
   },
   "backend/tests/test_code_practice.py": {
-    "mtime": 1795612658.3265982,
-    "seen": 1795613813.343434,
-    "ast_hash": "0a1a9a1c7942ca145d5624b56809c202",
+    "mtime": 1796145559.7713015,
+    "seen": 1796146000.6040885,
+    "ast_hash": "1aabc24cadd5e0ae0f2d8be52b5cbd26",
     "semantic_hash": ""
   },
   "backend/tests/test_deck_documentation.py": {
@@ -1188,15 +1188,15 @@
     "semantic_hash": ""
   },
   "frontend/src/api/client.ts": {
-    "mtime": 1795978353.706037,
-    "seen": 1795978550.8391376,
-    "ast_hash": "dfa31d22d6849b001aefa0ca27be4b26",
+    "mtime": 1796145559.9354794,
+    "seen": 1796146000.6040885,
+    "ast_hash": "acd6388541de68dcb5aa86ddf5467a2a",
     "semantic_hash": ""
   },
   "frontend/src/api/types.ts": {
-    "mtime": 1795980117.152742,
-    "seen": 1795980265.7561357,
-    "ast_hash": "3f20f26ca8e8e48502dd7abb1d69b360",
+    "mtime": 1796145559.9354794,
+    "seen": 1796146000.6040885,
+    "ast_hash": "e0cf3facc764f82a3c38cc0b2db6c7ea",
     "semantic_hash": ""
   },
   "frontend/src/components/AddToDefinitionsPrompt.tsx": {
@@ -1212,15 +1212,15 @@
     "semantic_hash": ""
   },
   "frontend/src/components/CardAnalyticsModal.tsx": {
-    "mtime": 1795612658.395041,
-    "seen": 1795613813.343434,
-    "ast_hash": "fc9d7c895f3663007431b7d4b3f54e71",
+    "mtime": 1796145559.7941225,
+    "seen": 1796146000.6040885,
+    "ast_hash": "801d53213ba783eb855b538b2afe323b",
     "semantic_hash": ""
   },
   "frontend/src/components/CodeEditor.tsx": {
-    "mtime": 1796081425.9602127,
-    "seen": 1796081644.573833,
-    "ast_hash": "a63e5af300e930acc6d4a873776578e9",
+    "mtime": 1796145559.795156,
+    "seen": 1796146000.6040885,
+    "ast_hash": "ba93ae38861a0089946a80972001c9e4",
     "semantic_hash": ""
   },
   "frontend/src/components/CodeSocraticTutor.tsx": {
@@ -1296,9 +1296,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/MarginLexiconPanel.tsx": {
-    "mtime": 1796080766.7184074,
-    "seen": 1796081138.3860865,
-    "ast_hash": "f26ece295c33969e8eedbb3e95a78135",
+    "mtime": 1796145559.7962196,
+    "seen": 1796146000.6040885,
+    "ast_hash": "eca7e9b36734e6a1fd38e59dc886d947",
     "semantic_hash": ""
   },
   "frontend/src/components/Occlusion.tsx": {
@@ -1332,9 +1332,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/TiledEditorPane.tsx": {
-    "mtime": 1796081425.0560217,
-    "seen": 1796081644.573833,
-    "ast_hash": "ecf92394331abfff5f5e3b384042bb5b",
+    "mtime": 1796145559.797813,
+    "seen": 1796146000.6040885,
+    "ast_hash": "00a453d72a7864f494fe900a862f265a",
     "semantic_hash": ""
   },
   "frontend/src/components/ui.tsx": {
@@ -1350,9 +1350,9 @@
     "semantic_hash": ""
   },
   "frontend/src/hooks/useWorkbenchLayout.ts": {
-    "mtime": 1796080718.3862777,
-    "seen": 1796081138.3860865,
-    "ast_hash": "fe35be204465914b5a6c028293513338",
+    "mtime": 1796145559.7983308,
+    "seen": 1796146000.6040885,
+    "ast_hash": "98f678a3e3638115bf201c6b3c8d1863",
     "semantic_hash": ""
   },
   "frontend/src/main.tsx": {
@@ -1392,9 +1392,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796081560.5968008,
-    "seen": 1796081644.573833,
-    "ast_hash": "a080cd1a2661f3846d6073ec866771b5",
+    "mtime": 1796145631.183091,
+    "seen": 1796146000.6040885,
+    "ast_hash": "ce1fc0004e3dd2e1e4b28826fcb051da",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
@@ -1458,9 +1458,9 @@
     "semantic_hash": ""
   },
   "frontend/src/utils/learningSummaryExport.ts": {
-    "mtime": 1795612658.4329543,
-    "seen": 1795613813.343434,
-    "ast_hash": "0ac7e28bf6634a0136db8aac2926d9e9",
+    "mtime": 1796145559.9408185,
+    "seen": 1796146000.6040885,
+    "ast_hash": "b2aea0e50652ec86c8196cafd779dbde",
     "semantic_hash": ""
   },
   "frontend/src/utils/lexiconExtractor.ts": {
@@ -1902,9 +1902,9 @@
     "semantic_hash": ""
   },
   "backend/app/services/review_service.py": {
-    "mtime": 1795612658.2945974,
-    "seen": 1795613813.343434,
-    "ast_hash": "5a9687e96b9f324dace1c153bfb3eb06",
+    "mtime": 1796145685.0990562,
+    "seen": 1796146000.6040885,
+    "ast_hash": "3d23c79efe8269f242c96237c75ec06c",
     "semantic_hash": ""
   },
   "backend/scripts/rebuild_js_ts_deck.py": {
@@ -1932,9 +1932,9 @@
     "semantic_hash": ""
   },
   "backend/tests/test_ts_runner_checks.py": {
-    "mtime": 1795612658.343012,
-    "seen": 1795613813.343434,
-    "ast_hash": "2a582f9a1ede92f7df88bbcbd7dee104",
+    "mtime": 1796145911.198135,
+    "seen": 1796146000.6040885,
+    "ast_hash": "d92a6de5b18729e0fb68e5c269bd2808",
     "semantic_hash": ""
   },
   "frontend/eslint.config.js": {
@@ -1986,9 +1986,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/review/Feedback.tsx": {
-    "mtime": 1796081428.8334267,
-    "seen": 1796081644.573833,
-    "ast_hash": "14b6511b604448ff16024cf401a172f9",
+    "mtime": 1796145559.8009212,
+    "seen": 1796146000.6040885,
+    "ast_hash": "e73a6ab73b0e4e3666be0b779f55b824",
     "semantic_hash": ""
   },
   "frontend/src/pages/review/LessonGate.tsx": {
@@ -2580,9 +2580,9 @@
     "semantic_hash": ""
   },
   "backend/tests/test_separate_code_test_grading.py": {
-    "mtime": 1795978440.557921,
-    "seen": 1795978550.8391376,
-    "ast_hash": "77453b292bbc9e3d427dba6ff45cae83",
+    "mtime": 1796145913.0094283,
+    "seen": 1796146000.6040885,
+    "ast_hash": "6004330e97ef3a0ebc12ef6aea2524a6",
     "semantic_hash": ""
   },
   "backend/tests/test_list_cards_direct_only.py": {
@@ -2592,15 +2592,15 @@
     "semantic_hash": ""
   },
   "frontend/src/__tests__/useWorkbenchLayout.test.ts": {
-    "mtime": 1796080966.777234,
-    "seen": 1796081138.3860865,
-    "ast_hash": "e4a720619826b8da0e7e26a38fde7278",
+    "mtime": 1796145559.7916973,
+    "seen": 1796146000.6040885,
+    "ast_hash": "bb682c28425f70a8ba102a6748e9ac5f",
     "semantic_hash": ""
   },
   "frontend/src/components/PanelEdgeHandles.tsx": {
-    "mtime": 1796080750.3127747,
-    "seen": 1796081138.3860865,
-    "ast_hash": "f7fcc1235c80e5a1ea414c1aa106f6be",
+    "mtime": 1796145559.796739,
+    "seen": 1796146000.6040885,
+    "ast_hash": "54a67a218ba929d19da4c40d00bbcc1f",
     "semantic_hash": ""
   },
   "frontend/src/hooks/useSplitPaneLayout.ts": {
@@ -2609,22 +2609,46 @@
     "ast_hash": "297c8098459ef491c9389466e7be5f3a",
     "semantic_hash": ""
   },
-  "frontend/src/__tests__/gradeScope.test.ts": {
-    "mtime": 1796081553.264845,
-    "seen": 1796081644.573833,
-    "ast_hash": "2a11714fdb29120963958d057774c474",
+  "backend/alembic/versions/0029_review_log_code_axes.py": {
+    "mtime": 1796145559.7627654,
+    "seen": 1796146000.6040885,
+    "ast_hash": "ef803858fe69700dbcb39abd5355923f",
     "semantic_hash": ""
   },
-  "frontend/src/pages/review/GradeScopeModal.tsx": {
-    "mtime": 1796081392.4190266,
-    "seen": 1796081644.573833,
-    "ast_hash": "f82993e40258aa56c7a12123106b770f",
+  "backend/alembic/versions/0030_code_grade_attempts.py": {
+    "mtime": 1796145559.7627654,
+    "seen": 1796146000.6040885,
+    "ast_hash": "80a8a624a7b669c49a00e9d9c2d9646a",
     "semantic_hash": ""
   },
-  "frontend/src/pages/review/gradeScope.ts": {
-    "mtime": 1796081369.180423,
-    "seen": 1796081644.573833,
-    "ast_hash": "feef73131cdeaed8cb8b6c15ef3028a6",
+  "backend/app/services/code_score_service.py": {
+    "mtime": 1796145559.7683043,
+    "seen": 1796146000.6040885,
+    "ast_hash": "3a1439492ed712e9bac0049fea994050",
+    "semantic_hash": ""
+  },
+  "backend/tests/test_answer_discuss.py": {
+    "mtime": 1796145559.9324796,
+    "seen": 1796146000.6040885,
+    "ast_hash": "8ce77d81ac6f29d43c6152fbf7de6295",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/CodeScoreTracker.tsx": {
+    "mtime": 1796145559.7956927,
+    "seen": 1796146000.6040885,
+    "ast_hash": "8f849152597a782f4e52557ad901d263",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/review/AnswerDiscussion.tsx": {
+    "mtime": 1796145559.9401493,
+    "seen": 1796146000.6040885,
+    "ast_hash": "9b4f7e125f03f418abac1be094b484d7",
+    "semantic_hash": ""
+  },
+  "scripts/register_chrome_link.ps1": {
+    "mtime": 1796145559.8030336,
+    "seen": 1796146000.6040885,
+    "ast_hash": "58aa62ecf27707b7712459339f69d809",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {

@@ -66,10 +66,13 @@ MATH_CODE_RUBRIC = """Rubric (math / code / TDD):
 - Treat the reference answer as ONE worked solution or algorithmic implementation, not a strict string match.
 - Check two things separately: (a) is the logic/code correct, (b) is the method and complexity optimal. A correct brute-force solution where an optimal algorithm exists scores 50-70.
 - Accept different-but-equivalent variable names, helper data structures, language idioms, and alternative algorithms with comparable or better asymptotic complexity.
+- Syntax & Exact Logic Rule: Check exact syntax (braces `{{ }}`, parentheses, return statements, types), parameter usage, operators, and arithmetic order (including IEEE 754 floating-point order sensitivity when specified).
+- Strict Evidence Rule: ONLY list expressions, lines, or behaviors in matched_points that LITERALLY appear in the student's code — NEVER copy expressions from the reference solution into matched_points if the student wrote something different (e.g., `/ 100` vs `/ total`).
+- Precondition Alignment Rule: Do NOT penalize for omitting runtime checks on stated preconditions or extra guards that the reference solution itself does not perform (especially when the prompt states preconditions are assumed or forbids `if` statements).
 - Specific algorithmic evaluation:
   * Time & Space Complexity: Verify whether the user's implementation matches optimal complexity (e.g. O(n) vs O(n^2)). Note any complexity shortfalls in missed_points.
   * Overlooked Edge Cases: Check boundary conditions (empty input, single element, negative numbers, duplicates, large bounds). State any unhandled edge cases in missed_points and overlooked_phrases.
-  * Omitted Concepts: List missing helper logic, base cases, or invariant checks in overlooked_phrases.
+  * Omitted Concepts: List missing helper logic, base cases, or invariant checks in overlooked_phrases (except stated preconditions omitted by the reference solution).
 - Unit Testing / TDD Evaluation:
   * Solution implementation code and Unit Tests are always graded SEPARATELY with independent scores — NEVER average or penalize Solution correctness based on missing unit tests (or vice versa).
   * When evaluating implementation code alone, judge ONLY algorithmic logic, types, complexity, and edge-case handling.
@@ -78,13 +81,98 @@ MATH_CODE_RUBRIC = """Rubric (math / code / TDD):
 
 TEST_SUITE_RUBRIC = """Rubric (Unit Testing Suite ONLY):
 - Grade ONLY the student's unit test suite against the problem specification and reference test suite.
+- Inspect EVERY `test(...)` / `it(...)` / assertion inside `<student_tests>` first; NEVER claim "all test cases are missing" or "no unit tests were provided" when test calls are present.
+- Check test syntax and assertion validity carefully (misplaced parentheses/commas, wrong argument counts passed to the function under test, wrong expected values, missing `checkExpect` callback).
+- Strict Evidence Rule: NEVER credit `<student_tests>` for test cases that appear only in `<reference_tests>`.
 - Do NOT penalize or adjust the test suite score for bugs in or absence of the implementation code.
 - Evaluate test quality across these criteria:
   * Equivalence Partition Coverage: Do the tests cover all distinct valid and invalid input/output branches described in the spec?
   * Boundary & Threshold Testing: Do tests probe both sides of exact boundaries (< vs <=, > vs >=), 0, negative values, empty inputs, and single-element inputs?
-  * Precondition, Error & Invariant Checks: Are expected errors (`checkError`, `toThrow`, `assertErr`), precondition violations, and aliasing/immutability/stateful invariants verified when required?
+  * Precondition Alignment: Only require error/precondition tests (`checkError`, `toThrow`, `assertErr`) when `<problem_spec>` or `<reference_tests>` explicitly requires testing errors or invalid inputs.
   * Mutant-Catching Independence: Are assertions specific, independent, and informative (able to catch subtle bugs like swapped parameters, off-by-one thresholds, or leaked mutable references)?
-- Award matched_points for strong boundary/partition/error tests already present, and list missing test cases, partitions, or assertions in missed_points.
+- Award matched_points ONLY for valid boundary/partition/error tests actually written in `<student_tests>`, and list missing test cases, syntax bugs, or broken assertions in missed_points.
+"""
+
+CODE_SOLUTION_PROMPT = """You are grading a student's code implementation against the problem specification and reference solution.
+Grade ONLY the code inside `<student_solution>`. Ignore unit tests (they are graded separately).
+You are not given how long the user took to respond, and must not guess at or factor in response speed, confidence of phrasing, or hedging language — score the substance only.
+
+<problem_spec>
+{front}
+</problem_spec>
+
+<reference_solution>
+```
+{back}
+```
+</reference_solution>
+
+<student_solution>
+```
+{user_answer}
+```
+</student_solution>
+{execution_section}
+Card type: {card_type}
+
+Score the implementation from 0 to 100:
+- 0-39: syntax/compile error, wrong formula/algorithm, or missing the core logic
+- 40-69: the key concept is present but with a notable logic, edge-case, type, or precision bug
+- 70-89: correct with at most a minor omission or non-optimal approach
+- 90-100: syntactically valid, logically correct, and matches all requirements
+
+Execution Ground-Truth Rule:
+- If `<execution_results>` is present and shows Compile Error, Type Error, Runtime Error, or Wrong Answer (failed tests), treat those results as ground truth, cite the exact compiler/type error or failing case in `weaknesses` and `reasoning`, and do NOT score 90-100.
+
+{rubric}
+{previous_weaknesses_section}
+Respond with ONLY a JSON object of this shape, no prose and no code fences:
+{{"score": 100, "confidence": 1.0,
+  "matched_points": ["..."], "missed_points": ["..."], "overlooked_phrases": ["exact behaviors or requirements omitted"],
+  "weaknesses": ["specific conceptual, syntactic, or algorithmic flaws in this answer"],
+  "improvements": ["weaknesses from previous attempts that the user successfully resolved in this answer"],
+  "persistent_weaknesses": ["weaknesses from previous attempts that the user still struggled with or omitted in this answer"],
+  "reasoning": "one or two sentences"}}
+"""
+
+UNIT_TEST_SUITE_PROMPT = """You are grading a student's unit test suite against the problem specification and reference test suite.
+Grade ONLY the unit tests inside `<student_tests>`. Never grade implementation code.
+You are not given how long the user took to respond, and must not guess at or factor in response speed, confidence of phrasing, or hedging language — score the substance only.
+
+<problem_spec>
+{front}
+</problem_spec>
+
+<reference_tests>
+{ref_tests_block}
+</reference_tests>
+
+<student_tests>
+```
+{student_tests_body}
+```
+</student_tests>
+{execution_section}
+Card type: {card_type}
+
+Score the unit test suite from 0 to 100:
+- 0-39: empty, completely off-topic, or mostly broken/invalid assertions
+- 40-69: some valid tests present, but major syntax/arity bugs or missing key cases
+- 70-89: mostly valid and covers most cases, with minor omissions
+- 90-100: valid syntax and covers all required cases and edge cases
+
+Execution Ground-Truth Rule:
+- If `<execution_results>` is present and shows Compile Error, Type Error, syntax errors, or failing assertions against the reference solution, treat those results as ground truth, cite the exact error or failing test in `weaknesses` and `reasoning`, and do NOT score 90-100.
+
+{rubric}
+{previous_weaknesses_section}
+Respond with ONLY a JSON object of this shape, no prose and no code fences:
+{{"score": 100, "confidence": 1.0,
+  "matched_points": ["..."], "missed_points": ["..."], "overlooked_phrases": ["missing test cases or assertions"],
+  "weaknesses": ["specific syntactic, arity, or coverage flaws in the submitted tests"],
+  "improvements": ["weaknesses from previous attempts that the user successfully resolved in this answer"],
+  "persistent_weaknesses": ["weaknesses from previous attempts that the user still struggled with or omitted in this answer"],
+  "reasoning": "one or two sentences"}}
 """
 
 PROFILES: dict[str, str] = {
@@ -111,35 +199,6 @@ def build_prompt(
     grade_scope: str = "default",
     reference_tests: str | None = None,
 ) -> str:
-    if grade_scope == "tests":
-        rubric = TEST_SUITE_RUBRIC
-        ref_target = (reference_tests or "").strip() or back
-        student_tests_body = (test_code or user_answer or "").strip()
-        submission = f"Student Unit Test Suite:\n{student_tests_body}"
-        if execution_summary and execution_summary.strip():
-            submission = f"{submission}\n\n{execution_summary.strip()}"
-        prompt_back = ref_target
-        prompt_card_type = f"{card_type} (Unit Test Suite ONLY — do NOT grade implementation code)"
-    elif grade_scope == "solution":
-        rubric = PROFILES.get(profile, PROFILES[DEFAULT_PROFILE])
-        submission = (
-            f"Student Implementation Code (grade ONLY this implementation — ignore unit tests):\n"
-            f"{user_answer}"
-        )
-        if execution_summary and execution_summary.strip():
-            submission = f"{submission}\n\n{execution_summary.strip()}"
-        prompt_back = back
-        prompt_card_type = f"{card_type} (Solution Implementation ONLY — score separately from Unit Tests)"
-    else:
-        rubric = PROFILES.get(profile, PROFILES[DEFAULT_PROFILE])
-        submission = user_answer
-        if test_code and test_code.strip():
-            submission = f"Implementation Code:\n{user_answer}\n\nAuthored Unit Test Suite:\n{test_code}"
-        if execution_summary and execution_summary.strip():
-            submission = f"{submission}\n\n{execution_summary.strip()}"
-        prompt_back = back
-        prompt_card_type = card_type
-
     if previous_weaknesses:
         formatted_prev = "\n".join(f"- {w}" for w in previous_weaknesses)
         previous_weaknesses_section = (
@@ -155,11 +214,56 @@ def build_prompt(
             "\nIn 'weaknesses', list any specific conceptual, syntactic, or algorithmic flaws present in this answer (or an empty list if none).\n"
             "Set 'improvements' to [] and 'persistent_weaknesses' to [] since there are no previous recorded weaknesses.\n"
         )
+
+    execution_section = (
+        f"\n<execution_results>\n{execution_summary.strip()}\n</execution_results>\n"
+        if execution_summary and execution_summary.strip()
+        else ""
+    )
+
+    if grade_scope == "tests":
+        ref_clean = (reference_tests or "").strip()
+        ref_tests_block = (
+            f"```\n{ref_clean}\n```"
+            if ref_clean
+            else "(No separate reference test suite was provided; evaluate strictly against <problem_spec>.)"
+        )
+        student_tests_body = (test_code or user_answer or "").strip()
+        prompt_card_type = f"{card_type} (Unit Test Suite ONLY — do NOT grade implementation code)"
+        return UNIT_TEST_SUITE_PROMPT.format(
+            front=front,
+            ref_tests_block=ref_tests_block,
+            student_tests_body=student_tests_body,
+            execution_section=execution_section,
+            card_type=prompt_card_type,
+            rubric=TEST_SUITE_RUBRIC,
+            previous_weaknesses_section=previous_weaknesses_section,
+        )
+
+    if grade_scope == "solution":
+        rubric = PROFILES.get(profile, PROFILES[DEFAULT_PROFILE])
+        prompt_card_type = f"{card_type} (Solution Implementation ONLY — score separately from Unit Tests)"
+        return CODE_SOLUTION_PROMPT.format(
+            front=front,
+            back=back,
+            user_answer=user_answer,
+            execution_section=execution_section,
+            card_type=prompt_card_type,
+            rubric=rubric,
+            previous_weaknesses_section=previous_weaknesses_section,
+        )
+
+    rubric = PROFILES.get(profile, PROFILES[DEFAULT_PROFILE])
+    submission = user_answer
+    if test_code and test_code.strip():
+        submission = f"Implementation Code:\n{user_answer}\n\nAuthored Unit Test Suite:\n{test_code}"
+    if execution_summary and execution_summary.strip():
+        submission = f"{submission}\n\n{execution_summary.strip()}"
     return BASE_PROMPT.format(
         front=front,
-        back=prompt_back,
+        back=back,
         user_answer=submission,
-        card_type=prompt_card_type,
+        card_type=card_type,
         rubric=rubric,
         previous_weaknesses_section=previous_weaknesses_section,
     )
@@ -550,5 +654,39 @@ Respond with ONLY a JSON object, no prose and no code fences:
   "question_style": "predict|explain_why|spot_flaw|apply|connect|code|devils_advocate",
   "reply": "Your direct reaction + ONE question (ending immediately after the question)"
 }}
+"""
+
+
+POST_GRADE_DISCUSS_PROMPT = """You are a patient, knowledgeable instructor helping a student understand their graded flashcard submission.
+The card has already been revealed and graded, so you may openly reference the problem specification, the reference answer, reference unit tests, the student's submission, and the grader's assessment.
+
+<problem_spec>
+{front}
+</problem_spec>
+
+<reference_answer>
+{back}
+</reference_answer>
+{reference_tests_section}
+<student_answer>
+{user_answer}
+</student_answer>
+{student_tests_section}{execution_section}{grade_section}
+<conversation_history>
+{history}
+</conversation_history>
+
+<student_question>
+{question}
+</student_question>
+
+Instructions:
+1. Answer `<student_question>` directly, concisely, and concretely, citing exact lines, expressions, or concepts from `<student_answer>` / `<student_tests>` and `<reference_answer>`.
+2. HONEST CALIBRATION RULE: Independently verify `<student_answer>` and `<student_tests>` against `<problem_spec>` and `<reference_answer>`.
+   - If the prior grader made a mistake or was overly strict (e.g., missed tests that are actually present, or demanded precondition checks that the spec omits), acknowledge that clearly and explain what is actually right vs wrong.
+   - If `<student_answer>` or `<student_tests>` has a real defect (syntax error, misplaced parenthesis, wrong argument count, wrong formula, missing edge case), pinpoint the exact line/expression and walk through a concrete failing example or fix.
+3. Keep the explanation focused and digestible (2-6 sentences or concise bullet points, with a short code snippet only if directly helpful).
+4. Write in the same language as the card.
+5. Respond directly in clear, natural Markdown prose (no JSON wrapper, no Python dict, and no XML tags).
 """
 
