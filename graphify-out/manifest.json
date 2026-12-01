@@ -1296,9 +1296,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/MarginLexiconPanel.tsx": {
-    "mtime": 1796145559.7962196,
-    "seen": 1796146000.6040885,
-    "ast_hash": "eca7e9b36734e6a1fd38e59dc886d947",
+    "mtime": 1796166072.5333476,
+    "seen": 1796166169.4721627,
+    "ast_hash": "e043621f77e3d412014d6953d15db968",
     "semantic_hash": ""
   },
   "frontend/src/components/Occlusion.tsx": {
@@ -1392,9 +1392,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796163454.2757473,
-    "seen": 1796163560.898136,
-    "ast_hash": "fe5e1ec15831ca8f21ad29bbfe60e057",
+    "mtime": 1796166073.7267468,
+    "seen": 1796166169.4721627,
+    "ast_hash": "137b5a74ef9b0efc8d7dc06a1372e21c",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
@@ -2598,9 +2598,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/PanelEdgeHandles.tsx": {
-    "mtime": 1796163161.4696746,
-    "seen": 1796163560.898136,
-    "ast_hash": "884a99f4ce6f553f9c27f7faa9518ce0",
+    "mtime": 1796166074.85527,
+    "seen": 1796166169.4721627,
+    "ast_hash": "0cac6b6e504e8aaf29867e23298e7756",
     "semantic_hash": ""
   },
   "frontend/src/hooks/useSplitPaneLayout.ts": {
@@ -2661,6 +2661,12 @@
     "mtime": 1796147891.4463522,
     "seen": 1796147987.738567,
     "ast_hash": "f37ee033c9dd5b08a014cb26f8423c97",
+    "semantic_hash": ""
+  },
+  "frontend/src/__tests__/MarginLexiconPanel.test.ts": {
+    "mtime": 1796166091.288524,
+    "seen": 1796166169.4721627,
+    "ast_hash": "767b578ced24490250424e28e3214ff4",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {

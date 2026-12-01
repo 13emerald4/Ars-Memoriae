@@ -30,6 +30,45 @@ function renderInlineBackticks(text?: string | null) {
   })
 }
 
+export const MARGIN_LEXICON_COLLAPSED_KEY = 'memorization.marginLexiconCollapsed'
+
+/** Respect an explicit persisted collapse even when the card has pinned glosses. */
+export function resolveInitialLexiconCollapsed(storedValue: string | null | undefined): boolean {
+  return storedValue === 'true'
+}
+
+/** Decide whether incoming card glosses should auto-expand the panel. */
+export function shouldAutoExpandForGlosses(
+  storedValue: string | null | undefined,
+  nextGlossCount: number,
+  prevGlossCount: number,
+  cardChanged: boolean,
+): boolean {
+  if (storedValue === 'true') {
+    return false
+  }
+  if (cardChanged) {
+    return nextGlossCount > 0
+  }
+  return nextGlossCount > 0 && prevGlossCount === 0
+}
+
+function readStoredLexiconCollapsed(): string | null {
+  try {
+    return storage.get(MARGIN_LEXICON_COLLAPSED_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeStoredLexiconCollapsed(collapsed: boolean): void {
+  try {
+    storage.set(MARGIN_LEXICON_COLLAPSED_KEY, String(collapsed))
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export interface MarginLexiconPanelProps {
   cardId?: string | null
   deckId?: string | null
@@ -95,16 +134,9 @@ export function MarginLexiconPanel({
 
   // UI tabs & collapse state
   const [activeTab, setActiveTab] = useState<'card_glosses' | 'lookup' | 'recent'>('card_glosses')
-  const [collapsed, setCollapsed] = useState(() => {
-    if ((initialGlosses || []).length > 0) {
-      return false
-    }
-    try {
-      return storage.get('memorization.marginLexiconCollapsed') === 'true'
-    } catch {
-      return false
-    }
-  })
+  const [collapsed, setCollapsed] = useState(() =>
+    resolveInitialLexiconCollapsed(readStoredLexiconCollapsed()),
+  )
 
   useEffect(() => {
     onCollapseChange?.(collapsed)
@@ -113,18 +145,14 @@ export function MarginLexiconPanel({
   useEffect(() => {
     if (forceExpandSignal > 0) {
       setCollapsed(false)
-      try {
-        storage.set('memorization.marginLexiconCollapsed', 'false')
-      } catch {}
+      writeStoredLexiconCollapsed(false)
     }
   }, [forceExpandSignal])
 
   useEffect(() => {
     if (forceCollapseSignal > 0) {
       setCollapsed(true)
-      try {
-        storage.set('memorization.marginLexiconCollapsed', 'true')
-      } catch {}
+      writeStoredLexiconCollapsed(true)
     }
   }, [forceCollapseSignal])
 
@@ -134,31 +162,29 @@ export function MarginLexiconPanel({
   useEffect(() => {
     const cardChanged = cardId !== prevCardIdRef.current
     const glossesChanged = initialGlosses !== prevInitialGlossesRef.current
+    if (!cardChanged && !glossesChanged) return
+
+    prevCardIdRef.current = cardId
+    prevInitialGlossesRef.current = initialGlosses
+    const next = initialGlosses || []
+    const prevCount = glossesRef.current.length
+    setGlosses(next)
+    syncCardGlosses(cardId, next)
+
     if (cardChanged) {
-      prevCardIdRef.current = cardId
-      prevInitialGlossesRef.current = initialGlosses
-      const next = initialGlosses || []
-      setGlosses(next)
-      syncCardGlosses(cardId, next)
       setActiveEntry(null)
       setActiveConcordance(null)
       setQuery('')
       setLookupError(null)
       setSavedNotice(null)
       setDismissedPromptKey(null)
-      if (next.length > 0) {
-        setActiveTab('card_glosses')
-        setCollapsed(false)
-      }
-    } else if (glossesChanged) {
-      prevInitialGlossesRef.current = initialGlosses
-      const next = initialGlosses || []
-      setGlosses(next)
-      syncCardGlosses(cardId, next)
-      if (next.length > 0 && glossesRef.current.length === 0) {
-        setActiveTab('card_glosses')
-        setCollapsed(false)
-      }
+    }
+
+    if (next.length > 0 && (cardChanged || prevCount === 0)) {
+      setActiveTab('card_glosses')
+    }
+    if (shouldAutoExpandForGlosses(readStoredLexiconCollapsed(), next.length, prevCount, cardChanged)) {
+      setCollapsed(false)
     }
   }, [cardId, initialGlosses, syncCardGlosses])
 
@@ -245,6 +271,7 @@ export function MarginLexiconPanel({
     return registerMarginListener((term, ctx) => {
       onLookupTriggeredRef.current?.()
       setCollapsed(false)
+      writeStoredLexiconCollapsed(false)
       setQuery(term)
       if (term.trim()) {
         void handleLookup(term, ctx)
@@ -264,6 +291,7 @@ export function MarginLexiconPanel({
 
       onLookupTriggeredRef.current?.()
       setCollapsed(false)
+      writeStoredLexiconCollapsed(false)
       if (serverUpdatedGlosses && serverUpdatedGlosses.length > 0) {
         const prevCount = glossesRef.current.length
         setGlosses(serverUpdatedGlosses)
@@ -423,9 +451,7 @@ export function MarginLexiconPanel({
   const toggleCollapse = () => {
     const next = !collapsed
     setCollapsed(next)
-    try {
-      storage.set('memorization.marginLexiconCollapsed', String(next))
-    } catch {}
+    writeStoredLexiconCollapsed(next)
   }
 
   if (collapsedRailOnDesktop && collapsed) {
@@ -471,16 +497,16 @@ export function MarginLexiconPanel({
     )
   }
 
-  const hasFixedHeight = embedded || typeof heightPx === 'number'
+  const hasFixedHeight = embedded || (!collapsed && typeof heightPx === 'number')
 
   return (
     <div
-      style={!embedded && typeof heightPx === 'number' ? { height: `${heightPx}px` } : undefined}
+      style={!embedded && !collapsed && typeof heightPx === 'number' ? { height: `${heightPx}px` } : undefined}
       className={
         embedded
           ? '@container w-full h-full flex flex-col min-h-0 rounded-none border-0 bg-[#111318] text-slate-100 font-sans overflow-hidden'
           : `@container w-full rounded-2xl border border-sky-500/25 bg-[#0b101b]/95 shadow-xl backdrop-blur-md text-slate-100 font-sans overflow-hidden transition-colors duration-200 ${
-              typeof heightPx === 'number' ? 'flex flex-col min-h-0' : ''
+              !collapsed && typeof heightPx === 'number' ? 'flex flex-col min-h-0' : ''
             }`
       }
     >
@@ -519,7 +545,8 @@ export function MarginLexiconPanel({
           <button
             type="button"
             onClick={toggleCollapse}
-            className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 text-xs transition cursor-pointer"
+            aria-label={collapsed ? 'Expand Concordance & Lexicon' : 'Collapse Concordance & Lexicon'}
+            className="relative z-30 p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 text-xs transition cursor-pointer"
             title={collapsed ? 'Expand panel' : 'Collapse panel'}
           >
             {collapsed ? '▼' : '▲'}

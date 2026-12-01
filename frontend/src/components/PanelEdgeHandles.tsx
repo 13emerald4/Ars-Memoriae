@@ -183,12 +183,12 @@ export function PanelEdgeHandle({
           : edge === 'bottom'
             ? 'resize-edge-hit-y left-3 right-3 -bottom-1.5 cursor-row-resize touch-pan-x flex items-center justify-center'
             : edge === 'top-left'
-              ? 'resize-corner-hit -top-0.5 -left-0.5 cursor-nwse-resize touch-none flex items-start justify-start p-0.5'
+              ? 'resize-corner-hit -top-2 -left-2 cursor-nwse-resize touch-none flex items-start justify-start p-0.5'
               : edge === 'top-right'
-                ? 'resize-corner-hit -top-0.5 -right-0.5 cursor-nesw-resize touch-none flex items-start justify-end p-0.5'
+                ? 'resize-corner-hit -top-2 -right-2 cursor-nesw-resize touch-none flex items-start justify-end p-0.5'
                 : edge === 'bottom-right'
-                  ? 'resize-corner-hit -bottom-0.5 -right-0.5 cursor-nwse-resize touch-none flex items-end justify-end p-0.5'
-                  : 'resize-corner-hit -bottom-0.5 -left-0.5 cursor-nesw-resize touch-none flex items-end justify-start p-0.5'
+                  ? 'resize-corner-hit -bottom-2 -right-2 cursor-nwse-resize touch-none flex items-end justify-end p-0.5'
+                  : 'resize-corner-hit -bottom-2 -left-2 cursor-nesw-resize touch-none flex items-end justify-start p-0.5'
 
   const ariaOrientation = isSide ? 'vertical' : 'horizontal'
 

@@ -5553,58 +5553,8 @@ export default function Review() {
               </button>
             )}
             {!isIdePoppedOut && !workbenchLayout.lexiconHidden && (
-              workbenchMarginCollapsed ? (
-                <aside className="relative shrink-0 xl:sticky xl:top-16 w-full xl:w-12 xl:ml-3">
-                  <MarginLexiconPanel
-                    cardId={item.id}
-                    deckId={item.kind === 'card' ? item.deck_or_source_id : null}
-                    deckName={item.deck_name}
-                    thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
-                    cardFront={item.front}
-                    cardBack={item.back}
-                    initialGlosses={item.lexicon_glosses}
-                    collapsedRailOnDesktop={true}
-                    onCollapseChange={setWorkbenchMarginCollapsed}
-                    codeLanguage={codeLanguage}
-                    forceExpandSignal={lexiconExpandSignal}
-                    onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
-                  />
-                  <PanelEdgeHandle
-                    edge="right"
-                    className="hidden xl:flex"
-                    ariaLabel="Drag right to hide the lexicon panel"
-                    tooltip="Drag right to hide the lexicon (bring it back with the tab on the right edge)"
-                    onResizeStart={() => {
-                      lexiconEdgeDragRef.current = { startWidth: 0, totalDx: 0, done: false }
-                    }}
-                    onResize={(dx) => {
-                      const drag = lexiconEdgeDragRef.current
-                      drag.totalDx += dx
-                      if (!drag.done && drag.totalDx >= LEXICON_HIDE_DRAG_PX) {
-                        drag.done = true
-                        workbenchLayout.setLexiconHidden(true)
-                      }
-                    }}
-                  />
-                  <PanelEdgeHandle
-                    edge="left"
-                    className="hidden xl:flex"
-                    ariaLabel="Drag left to expand and resize lexicon panel"
-                    liveReadout={`${workbenchLayout.lexiconWidth}px`}
-                    onResize={(dx) => {
-                      if (dx < 0) {
-                        setLexiconExpandSignal((s) => s + 1)
-                        workbenchLayout.handleLexiconWidthResize(dx, 'right')
-                      }
-                    }}
-                    onDoubleClick={() => {
-                      setLexiconExpandSignal((s) => s + 1)
-                      workbenchLayout.resetLexiconWidth()
-                    }}
-                  />
-                </aside>
-              ) : (
-                <>
+              <>
+                {!workbenchMarginCollapsed && (
                   <div className="hidden xl:flex items-stretch self-stretch mx-1">
                     <ResizableSplitter
                       direction="horizontal"
@@ -5618,26 +5568,72 @@ export default function Review() {
                       collapseTooltip="Drag to resize Lexicon width (Double-click to reset)"
                     />
                   </div>
-                  <aside
-                    ref={lexiconPanelRef}
-                    style={{ ['--lexicon-w' as string]: `${workbenchLayout.lexiconWidth}px` } as React.CSSProperties}
-                    className="relative shrink-0 transition-colors duration-200 xl:sticky xl:top-16 w-full xl:basis-[var(--lexicon-w)] xl:shrink-0 xl:grow-0"
-                  >
-                    <MarginLexiconPanel
-                      cardId={item.id}
-                      deckId={item.kind === 'card' ? item.deck_or_source_id : null}
-                      deckName={item.deck_name}
-                      thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
-                      cardFront={item.front}
-                      cardBack={item.back}
-                      initialGlosses={item.lexicon_glosses}
-                      collapsedRailOnDesktop={true}
-                      onCollapseChange={setWorkbenchMarginCollapsed}
-                      codeLanguage={codeLanguage}
-                      heightPx={workbenchLayout.lexiconHeight}
-                      forceExpandSignal={lexiconExpandSignal}
-                      onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
-                    />
+                )}
+                <aside
+                  ref={lexiconPanelRef}
+                  style={
+                    workbenchMarginCollapsed
+                      ? undefined
+                      : ({ ['--lexicon-w' as string]: `${workbenchLayout.lexiconWidth}px` } as React.CSSProperties)
+                  }
+                  className={
+                    workbenchMarginCollapsed
+                      ? 'relative shrink-0 xl:sticky xl:top-16 w-full xl:w-12 xl:ml-3'
+                      : 'relative shrink-0 transition-colors duration-200 xl:sticky xl:top-16 w-full xl:basis-[var(--lexicon-w)] xl:shrink-0 xl:grow-0'
+                  }
+                >
+                  <MarginLexiconPanel
+                    cardId={item.id}
+                    deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                    deckName={item.deck_name}
+                    thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
+                    cardFront={item.front}
+                    cardBack={item.back}
+                    initialGlosses={item.lexicon_glosses}
+                    collapsedRailOnDesktop={true}
+                    onCollapseChange={setWorkbenchMarginCollapsed}
+                    codeLanguage={codeLanguage}
+                    heightPx={workbenchMarginCollapsed ? undefined : workbenchLayout.lexiconHeight}
+                    forceExpandSignal={lexiconExpandSignal}
+                    onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
+                  />
+                  {workbenchMarginCollapsed ? (
+                    <>
+                      <PanelEdgeHandle
+                        edge="right"
+                        className="hidden xl:flex"
+                        ariaLabel="Drag right to hide the lexicon panel"
+                        tooltip="Drag right to hide the lexicon (bring it back with the tab on the right edge)"
+                        onResizeStart={() => {
+                          lexiconEdgeDragRef.current = { startWidth: 0, totalDx: 0, done: false }
+                        }}
+                        onResize={(dx) => {
+                          const drag = lexiconEdgeDragRef.current
+                          drag.totalDx += dx
+                          if (!drag.done && drag.totalDx >= LEXICON_HIDE_DRAG_PX) {
+                            drag.done = true
+                            workbenchLayout.setLexiconHidden(true)
+                          }
+                        }}
+                      />
+                      <PanelEdgeHandle
+                        edge="left"
+                        className="hidden xl:flex"
+                        ariaLabel="Drag left to expand and resize lexicon panel"
+                        liveReadout={`${workbenchLayout.lexiconWidth}px`}
+                        onResize={(dx) => {
+                          if (dx < 0) {
+                            setLexiconExpandSignal((s) => s + 1)
+                            workbenchLayout.handleLexiconWidthResize(dx, 'right')
+                          }
+                        }}
+                        onDoubleClick={() => {
+                          setLexiconExpandSignal((s) => s + 1)
+                          workbenchLayout.resetLexiconWidth()
+                        }}
+                      />
+                    </>
+                  ) : (
                     <AllSidesResizeHandles
                       label="lexicon panel"
                       sideClassName="hidden xl:flex"
@@ -5656,9 +5652,9 @@ export default function Review() {
                       onResetWidth={workbenchLayout.resetLexiconWidth}
                       onResetHeight={workbenchLayout.resetLexiconHeight}
                     />
-                  </aside>
-                </>
-              )
+                  )}
+                </aside>
+              </>
             )}
           </div>
         ) : (
