@@ -486,15 +486,15 @@
     "semantic_hash": ""
   },
   "backend/app/services/grading_profiles.py": {
-    "mtime": 1796169107.1228223,
-    "seen": 1796169524.9617863,
-    "ast_hash": "dfd4f38f0174db1ab16c47dafe2e82b3",
+    "mtime": 1796171334.0317051,
+    "seen": 1796224470.7155674,
+    "ast_hash": "92b59e383b9e98e88606beaf9b76a751",
     "semantic_hash": ""
   },
   "backend/app/services/grading_service.py": {
-    "mtime": 1796169076.93326,
-    "seen": 1796169524.9617863,
-    "ast_hash": "923dad6a128bd0a94d74300607a494b3",
+    "mtime": 1796171298.253635,
+    "seen": 1796224470.7155674,
+    "ast_hash": "5610e1aeb3b033f0bbbba3e237fb2470",
     "semantic_hash": ""
   },
   "backend/app/services/graph_service.py": {
@@ -534,9 +534,9 @@
     "semantic_hash": ""
   },
   "backend/app/services/lesson_service.py": {
-    "mtime": 1796169075.8453386,
-    "seen": 1796169524.9617863,
-    "ast_hash": "7de1d41f671fe508b3f5055862e8d9c0",
+    "mtime": 1796171297.2362068,
+    "seen": 1796224470.7155674,
+    "ast_hash": "193550e212afff06bb2c13163ea03016",
     "semantic_hash": ""
   },
   "backend/app/services/lexicon_service.py": {
@@ -978,9 +978,9 @@
     "semantic_hash": ""
   },
   "backend/tests/test_lessons.py": {
-    "mtime": 1796169108.1887722,
-    "seen": 1796169524.9623134,
-    "ast_hash": "e1adc5b19a515a88af3a2a2c293a7c68",
+    "mtime": 1796171299.2303643,
+    "seen": 1796224470.7155674,
+    "ast_hash": "695a39b7528c56bf216959d8f4092144",
     "semantic_hash": ""
   },
   "backend/tests/test_lexicon.py": {
@@ -1368,9 +1368,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Decks.tsx": {
-    "mtime": 1796169154.1202517,
-    "seen": 1796169524.9623134,
-    "ast_hash": "34405c0b4c2271df68dc63b5b77852c6",
+    "mtime": 1796171426.376161,
+    "seen": 1796224470.7160988,
+    "ast_hash": "9ea92cac9ac3e588a0d4559c3dedb57c",
     "semantic_hash": ""
   },
   "frontend/src/pages/FundamentalsStudio.tsx": {
@@ -1674,9 +1674,9 @@
     "semantic_hash": ""
   },
   "docs/llm-flashcard-json-prompt.md": {
-    "mtime": 1796169229.1948483,
-    "seen": 1796169524.9628587,
-    "ast_hash": "6aaea44a6e3640b659881ae8a2dd994e",
+    "mtime": 1796171388.961573,
+    "seen": 1796224470.7160988,
+    "ast_hash": "4b4d8402df5bb45f404537cb6a94ccce",
     "semantic_hash": ""
   },
   "frontend/index.html": {
@@ -2670,9 +2670,9 @@
     "semantic_hash": ""
   },
   "backend/scripts/update_cpsc210_la_socratic_lessons.py": {
-    "mtime": 1796169230.2594078,
-    "seen": 1796169524.9623134,
-    "ast_hash": "e36f919e692aaa689305e90fabb6c982",
+    "mtime": 1796171345.5611515,
+    "seen": 1796224470.7155674,
+    "ast_hash": "63c0efac0205138759d55a96f925549d",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {

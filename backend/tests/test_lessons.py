@@ -180,7 +180,7 @@ class TestLessonPrompt:
         from app.services.grading_profiles import LESSON_PROMPT
 
         prompt = LESSON_PROMPT.format(
-            front="q", back="a", passages="some source text", max_words=220
+            front="q", back="a", passages="some source text", max_words=380
         )
         lowered = prompt.lower()
         assert "only the source passage" in lowered
@@ -202,13 +202,14 @@ class TestLessonPrompt:
                 passage="Sample passage.", max_cards=3, locator="Ch. 1"
             ),
             LESSON_PROMPT.format(
-                front="q", back="a", passages="Sample passage.", max_words=220
+                front="q", back="a", passages="Sample passage.", max_words=380
             ),
         ]
         for prompt in formatted_prompts:
             assert "Core idea." in prompt
             assert "### ...?" in prompt
             assert "Answer first" in prompt
+            assert "45 prose words" in prompt
             assert "Think it through:" in prompt
             assert "NO margin notes" in prompt
             assert "NO margin definitions" in prompt
@@ -217,6 +218,7 @@ class TestLessonPrompt:
             guide = LESSON_DIFFICULTY_GUIDES[tier]
             assert "Core idea." in guide
             assert "Think it through:" in guide
+            assert "45+" in guide
 
     async def test_generate_lesson_refuses_with_no_passages(self):
         import pytest

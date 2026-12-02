@@ -1,7 +1,7 @@
-# Graph Report - Ars-Memoriae  (2026-12-01)
+# Graph Report - Ars-Memoriae  (2026-12-02)
 
 ## Corpus Check
-- 402 files · ~1,028,790 words
+- 402 files · ~1,029,271 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 44 file(s) not represented in the graph (top: .tex 13, .css 9, .bat 8)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ea13d66b`
+- Built from commit: `1ee705db`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1076,14 +1076,14 @@ Nodes (37): create_sequential_cloze(), decompose_card(), get_event_readiness(), 
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `GradingService` connect `GradingService` to `install.py`, `GradingUnavailable`, `routers/documents.py`, `test_socratic_guide.py`, `test_deck_documentation.py`, `test_grading.py`, `tutor_service.py`, `test_grading.py`, `routers/review.py`, `test_lexicon.py`, `test_antigravity_engine.py`, `models/__init__.py`, `.test_generate_ollama_evicts_other_loaded_models`, `test_code_practice.py`, `TestEscalation`, `test_vram_fallback.py`, `pytest`, `core.py`, `.test_generate_antigravity_retries_on_empty_conversation_id`, `GradingUnavailable`, `test_neuroscience.py`, `sources.py`, `grading_service.py`?**
-  _High betweenness centrality (0.032) - this node is a cross-community bridge._
+  _High betweenness centrality (0.031) - this node is a cross-community bridge._
 - **Are the 66 inferred relationships involving `GradingService` (e.g. with `generate_deck()` and `get_vram()`) actually correct?**
   _`GradingService` has 66 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `expo/tsconfig.base`, `memorization-backend` to the rest of the system?**
   _2 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Tree.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.06493506493506493 - nodes in this community are weakly interconnected._
-- **Why does `parse_uuid()` connect `decks.py` to `models/__init__.py`, `deps.py`, `schemas/graph.py`, `models/__init__.py`, `GradingUnavailable`, `tree_service.py`, `routers/documents.py`, `get`, `routers/code_practice.py`, `tutor_service.py`, `accept_leech_suggestion`, `User`, `sources.py`, `get_contrast_drill`, `core.py`, `routers/review.py`, `session`, `session_service.py`?**
+- **Why does `GradingUnavailable` connect `GradingUnavailable` to `test_neuroscience.py`, `GradingService`, `models/__init__.py`, `GradingUnavailable`, `decks.py`, `routers/documents.py`, `test_socratic_guide.py`, `routers/code_practice.py`, `tutor_service.py`, `test_grading.py`, `sources.py`, `get_contrast_drill`, `test_antigravity_engine.py`, `core.py`, `routers/lexicon.py`, `grading_service.py`, `TestEscalation`, `routers/review.py`?**
   _High betweenness centrality (0.015) - this node is a cross-community bridge._
 - **Are the 30 inferred relationships involving `GradingUnavailable` (e.g. with `query_deck_documents()` and `generate_deck()`) actually correct?**
   _`GradingUnavailable` has 30 INFERRED edges - model-reasoned connections that need verification._

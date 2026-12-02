@@ -43,7 +43,9 @@ WARMUP_OPENERS = (
 )
 
 
-def validate_lesson_tier(card_id: str, tier: str, entry: dict) -> list[str]:
+def validate_lesson_tier(
+    card_id: str, tier: str, entry: dict, *, require_code_block: bool = True
+) -> list[str]:
     """Return a list of Socratic Parsimony validation errors for one tier entry."""
     errs: list[str] = []
     if not isinstance(entry, dict):
@@ -60,26 +62,27 @@ def validate_lesson_tier(card_id: str, tier: str, entry: dict) -> list[str]:
 
     if not re.search(r"> \*\*Think it through:\*\*[^\n]*\?", body):
         errs.append(f"{card_id}[{tier}]: missing closing '> **Think it through:** ...?' question")
-    elif not body.rstrip().endswith("> **Think it through:**") and "> **Think it through:**" not in body.splitlines()[-1]:
-        # Allow multi-line blockquote only if Think it through is at the end
+    elif "> **Think it through:**" not in body.splitlines()[-1]:
         last_think_idx = body.rfind("> **Think it through:**")
         after_think = body[last_think_idx:]
         if "\n### " in after_think or "\n```" in after_think:
             errs.append(f"{card_id}[{tier}]: '> **Think it through:**' must be the closing block")
 
     headings = list(re.finditer(r"(?m)^###\s+(.+)$", body))
-    expected_min = 2
-    expected_max = 3 if tier != "easy" else 3
-    if not (expected_min <= len(headings) <= expected_max):
+    if not (2 <= len(headings) <= 3):
         errs.append(f"{card_id}[{tier}]: expected 2-3 '### ...?' headings, got {len(headings)}")
 
-    for m in headings:
+    for idx, m in enumerate(headings):
         heading_text = m.group(1).strip()
         if not heading_text.endswith("?"):
             errs.append(f"{card_id}[{tier}]: heading does not end in '?': {heading_text!r}")
 
-        after = body[m.end() :].lstrip("\r\n")
-        first_line = after.splitlines()[0].strip() if after else ""
+        sec_end = headings[idx + 1].start() if idx + 1 < len(headings) else body.rfind("> **Think it through:**")
+        if sec_end < m.end():
+            sec_end = len(body)
+        sec_text = body[m.end() : sec_end].strip()
+
+        first_line = sec_text.splitlines()[0].strip() if sec_text else ""
         if not first_line or first_line.startswith("###") or first_line.startswith("```") or first_line.startswith(">"):
             errs.append(f"{card_id}[{tier}]: missing direct answer line immediately after heading {heading_text!r}")
         else:
@@ -89,13 +92,32 @@ def validate_lesson_tier(card_id: str, tier: str, entry: dict) -> list[str]:
                     errs.append(f"{card_id}[{tier}]: warm-up opener {first_line[:40]!r} under heading {heading_text!r}")
                     break
 
+        sec_prose = re.sub(r"```[\s\S]*?```", "", sec_text).strip()
+        sec_prose_words = len(sec_prose.split())
+        if sec_prose_words < 45:
+            errs.append(
+                f"{card_id}[{tier}]: subsection {heading_text!r} has only {sec_prose_words} prose words (min 45)"
+            )
+
+    code_blocks = re.findall(r"```([a-zA-Z0-9_-]*)\n([\s\S]*?)```", body)
+    if require_code_block:
+        if len(code_blocks) != 1:
+            errs.append(f"{card_id}[{tier}]: expected 1 fenced code block, got {len(code_blocks)}")
+        else:
+            _lang, code_inner = code_blocks[0]
+            code_lines = [ln for ln in code_inner.splitlines() if ln.strip()]
+            if not (3 <= len(code_lines) <= 14):
+                errs.append(f"{card_id}[{tier}]: code block must be 3-14 non-empty lines, got {len(code_lines)}")
+            if "//" not in code_inner:
+                errs.append(f"{card_id}[{tier}]: code block must include inline '//' explanation comments")
+
     for pat in FORBIDDEN_PATTERNS:
         if re.search(pat, body):
             errs.append(f"{card_id}[{tier}]: forbidden pattern {pat!r}")
 
     words = len(body.split())
-    if words < 90 or words > 275:
-        errs.append(f"{card_id}[{tier}]: word count {words} outside [90, 275]")
+    if words < 215 or words > 420:
+        errs.append(f"{card_id}[{tier}]: word count {words} outside [215, 420]")
 
     if not isinstance(kps, list) or not (3 <= len(kps) <= 6):
         errs.append(f"{card_id}[{tier}]: key_points must have 3-6 items, got {0 if not isinstance(kps, list) else len(kps)}")
@@ -181,7 +203,7 @@ def run(db_path: Path, batches_dir: Path, backup_dir: Path, apply: bool) -> int:
             return 0
 
         backup_dir.mkdir(parents=True, exist_ok=True)
-        backup_path = backup_dir / "dev.db.backup_before_la_socratic_redo.db"
+        backup_path = backup_dir / "dev.db.backup_before_la_socratic_v2.db"
         bconn = sqlite3.connect(str(backup_path))
         try:
             conn.backup(bconn)

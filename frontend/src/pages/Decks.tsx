@@ -2777,7 +2777,7 @@ Rules:
 - Intelligently classify: Use "code" for algorithms/coding logic; use "qa" for definitions/theorems/concepts.
 - "image" is optional: include a direct image URL whenever a question or answer benefits from a diagram, chart, or graph.
 - "quote" is REQUIRED on every card. It powers the Pre-Answer Primer ("Review Related Content") and reference reading citations.
-- "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") is REQUIRED on every card (plus top-level "socratic_lesson" & "key_points" mirroring "medium"). Every lesson must follow Socratic Parsimony style (130-220 words, same language as the card, NO margin notes/definitions, NO LaTeX macros, NO index, NO pipe tables): open with '> **Core idea.** <1-2 sentence thesis>', write 2-3 '### ...?' student-question headings along one line of thought where the first words directly answer the heading (Yes./No./Because .../noun phrase, zero warm-up), give at most one source example per idea, pair contrasting terms in opposite halves of a sentence, state limits alongside benefits, end with '> **Think it through:** <one open apply/predict/design question, answered nowhere in the lesson>', and include 3-6 crisp non-spoiling key_points.
+- "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") is REQUIRED on every card (plus top-level "socratic_lesson" & "key_points" mirroring "medium"). Every lesson must follow Socratic Parsimony style (240-380 words, same language as the card — easy ~220-290w, medium ~260-350w, hard ~280-380w; NO margin notes/definitions, NO LaTeX macros, NO index, NO pipe tables): open with '> **Core idea.** <1-2 sentence thesis>', write 2-3 '### ...?' student-question headings along one line of thought where the first words directly answer the heading (Yes./No./Because .../noun phrase, zero warm-up) followed by 3-5 substantive sentences (>=45 prose words per subsection — never 1-sentence stubs), include ONE 3-12 line fenced code snippet with inline '//' comments on coding cards, pair contrasting terms in opposite halves of a sentence, state limits alongside benefits, end with '> **Think it through:** <one open apply/predict/design question, answered nowhere in the lesson>', and include 3-6 crisp non-spoiling key_points.
 - "back" on both types must be precise and comprehensive so the automated LLM grader can highlight any overlooked points.
 - Provide 2-4 realistic "test_cases" on every coding card so it can execute in the sandbox.
 
@@ -2825,7 +2825,7 @@ Output ONLY a JSON array where each element is an executable coding problem in t
 }
 
 Rules:
-- "socratic_lessons" with ALL THREE levels ("easy", "medium", "hard") plus top-level "socratic_lesson" & "key_points" mirroring "medium" are REQUIRED on every card. Each lesson follows Socratic Parsimony style (130-220 words, plain Markdown, NO margin notes/definitions, NO LaTeX macros, NO pipe tables): '> **Core idea.** ...' thesis, 2-3 '### ...?' question headings with Answer-First prose, paired contrasts, stated limits, closing '> **Think it through:** ...?' open apply/predict/design question, and 3-6 concise non-spoiling key_points.
+- "socratic_lessons" with ALL THREE levels ("easy", "medium", "hard") plus top-level "socratic_lesson" & "key_points" mirroring "medium" are REQUIRED on every card. Each lesson follows Socratic Parsimony style (240-380 words — easy ~220-290w, medium ~260-350w, hard ~280-380w; plain Markdown, NO margin notes/definitions, NO LaTeX macros, NO pipe tables): '> **Core idea.** ...' thesis, 2-3 '### ...?' question headings with Answer-First prose (>=3-5 sentences / >=45 prose words per subsection — never 1-sentence stubs), ONE 3-12 line fenced code snippet with inline '//' comments, paired contrasts, stated limits, closing '> **Think it through:** ...?' open apply/predict/design question, and 3-6 concise non-spoiling key_points.
 - Include realistic "test_cases" covering normal and edge inputs.
 
 Generate coding problems from the material below:
@@ -2846,9 +2846,9 @@ Basic (question/answer):
   "source_title": "<title of the source material>",
   "tags": ["<topic>"],
   "socratic_lessons": {
-    "easy": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2 Answer-First '### ...?' headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "medium": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings with paired contrasts/limits + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "hard": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' misconception/tradeoff headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+    "easy": { "lesson": "<Socratic Parsimony (~220-290w): '> **Core idea.** ...' + 2 Answer-First '### ...?' headings (>=45 prose words each) + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Socratic Parsimony (~260-350w): '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings (>=45 prose words each) with paired contrasts/limits + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Socratic Parsimony (~280-380w): '> **Core idea.** ...' + 2-3 Answer-First '### ...?' misconception/tradeoff headings (>=45 prose words each) + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
   },
   "socratic_lesson": "<Same as medium lesson>",
   "key_points": ["<Same as medium key_points>"]
@@ -2865,9 +2865,9 @@ Cloze (fill-in-the-blank, for terms/definitions embedded in a sentence or 4+ ite
   "source_title": "<title of the source material>",
   "tags": ["<topic>"],
   "socratic_lessons": {
-    "easy": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2 Answer-First '### ...?' headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "medium": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings with paired contrasts/limits + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
-    "hard": { "lesson": "<Socratic Parsimony: '> **Core idea.** ...' + 2-3 Answer-First '### ...?' misconception/tradeoff headings + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
+    "easy": { "lesson": "<Socratic Parsimony (~220-290w): '> **Core idea.** ...' + 2 Answer-First '### ...?' headings (>=45 prose words each) + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "medium": { "lesson": "<Socratic Parsimony (~260-350w): '> **Core idea.** ...' + 2-3 Answer-First '### ...?' headings (>=45 prose words each) with paired contrasts/limits + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] },
+    "hard": { "lesson": "<Socratic Parsimony (~280-380w): '> **Core idea.** ...' + 2-3 Answer-First '### ...?' misconception/tradeoff headings (>=45 prose words each) + '> **Think it through:** ...?'>", "key_points": ["<Takeaway 1>", "<Takeaway 2>", "<Takeaway 3>"] }
   },
   "socratic_lesson": "<Same as medium lesson>",
   "key_points": ["<Same as medium key_points>"]
@@ -2882,9 +2882,9 @@ Strict Cognitive Science & Formatting Rules:
    1. Qué es (What it is) -> 2. Dónde y Cuándo (Where & When) -> 3. Qué vemos (Visual Features) -> 4. Función / Significado (Significance / Function).
 6. ASCII CONTEXT ANCHORS: When testing a specific sub-branch, you may include a 2-3 level ASCII tree on the back marking [THIS CARD] to maintain spatial context.
 7. QUOTE IS MANDATORY: Every card MUST carry a verbatim 1-4 sentence excerpt in "quote" to power Ars Memoriae's Pre-Answer Primer reading mode. During review, any concepts the student overlooks are highlighted directly in this quote!
-8. PRE-GENERATED 3-TIER SOCRATIC LESSONS (SOCRATIC PARSIMONY STYLE): Every card MUST include "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") plus top-level "socratic_lesson" and "key_points" matching "medium", grounded strictly in the source. Each lesson (130-220 words, plain Markdown in the card's language — NO margin notes/definitions, NO LaTeX macros, NO index, NO pipe tables) must follow Socratic Parsimony:
+8. PRE-GENERATED 3-TIER SOCRATIC LESSONS (SOCRATIC PARSIMONY STYLE): Every card MUST include "socratic_lessons" with ALL THREE difficulty levels ("easy", "medium", "hard") plus top-level "socratic_lesson" and "key_points" matching "medium", grounded strictly in the source. Each lesson (240-380 words — easy ~220-290w, medium ~260-350w, hard ~280-380w — plain Markdown in the card's language; NO margin notes/definitions, NO LaTeX macros, NO index, NO pipe tables) must follow Socratic Parsimony:
    - Start with '> **Core idea.** <1-2 sentence thesis>' (Spanish: '> **Idea central.** ...').
-   - Include 2-3 '### ...?' student-question headings along one line of thought; start every answer immediately (Yes./No./Because .../short noun phrase, zero warm-up), give at most one source example per idea, pair contrasting terms in one sentence, and state limits/costs alongside benefits.
+   - Include 2-3 '### ...?' student-question headings along one line of thought; start every answer immediately (Yes./No./Because .../short noun phrase, zero warm-up), write 3-5 substantive sentences (>=45 prose words per subsection — never 1-sentence stubs), include ONE 3-12 line fenced code snippet with inline '//' comments on coding cards, pair contrasting terms in one sentence, and state limits/costs alongside benefits.
    - End with '> **Think it through:** <one open apply/predict/design question, answered nowhere in the lesson>' (Spanish: '> **Piénsalo:** ...'), plus 3-6 crisp non-spoiling "key_points".
 9. "image" is optional: include an image URL (https://... or /media/...) whenever a diagram, chart, or image helps test or clarify the concept.
 10. "front"/"cloze_text" must be answerable without seeing "back" first.

@@ -389,13 +389,14 @@ Respond with ONLY a JSON object, no prose and no code fences:
 """
 
 
-SOCRATIC_PARSIMONY_RULES = """Socratic Parsimony Style Rules (for every lesson):
+SOCRATIC_PARSIMONY_RULES = """Socratic Parsimony Style Rules (for every lesson, 240-380 words):
 - Format as clean Markdown using these 3 parts (NO margin notes, NO margin definitions/glosses, NO LaTeX macros, NO index of terms, NO Markdown pipe tables):
   1. Top thesis callout: Start with `> **Core idea.** <1-2 sentence thesis stating the central principle -- NOT a topic list.>`
   2. 2-3 `### ...?` question headings along a single line of thought (each question raised by the previous answer; Why / Misconception test / Choice between options / What-is in familiar terms). Every `###` heading MUST end in `?`.
   3. One closing open question: End with `> **Think it through:** <One open apply/predict/design question ending in '?' -- NOT recall, and answered nowhere in the lesson or key_points.>`
-- Answer first under EVERY `### ...?` heading: The very first words must directly answer the heading (`Yes.`, `No.`, `Because ...`, or a crisp noun phrase), followed by 2-4 sentences justifying the answer. Never restate the question or warm up.
-- Parsimony & precision: Say each thing once; zero filler, hedging, or closing recaps. Give at most one concrete example per idea from the source/card. Define contrasting terms in pairs across opposite halves of one sentence (e.g., static view / dynamic view; expected / unexpected error). State limits and costs alongside benefits.
+- Answer first + full subsection depth under EVERY `### ...?` heading: The very first words must directly answer the heading (`Yes.`, `No.`, `Because ...`, or a crisp noun phrase), followed by 3-5 substantive sentences (at least 45 prose words per subsection; NEVER a 1-sentence stub) explaining why it holds, walking through a concrete source trace, and stating limits/costs. Never restate the question or warm up.
+- Commented code example (required on coding/software-design cards): Include ONE short fenced code block (3-12 lines, e.g. ```ts ... ```) inside the relevant subsection with inline `//` comments pointing directly at the line carrying the idea (contrast a naive bug vs. invariant-preserving pattern or trace a concrete value without dumping the full verbatim solution).
+- Parsimony & precision: Say each thing once; zero filler, hedging, or closing recaps. Define contrasting terms in pairs across opposite halves of one sentence (e.g., static view / dynamic view; expected / unexpected error).
 - Use `**bold**` on key terms in body prose (no separate margin glosses) and backticks for identifiers/expressions. In the card's language (Spanish cards use `> **Idea central.**` and `> **Piénsalo:**`)."""
 
 CARD_GEN_PROMPT = (
@@ -435,10 +436,10 @@ Card Type Guidelines:
    - "test_cases": [ {{"input": {{ ... }}, "expected": ...}} ]
 4. PRE-GENERATED 3-TIER SOCRATIC LESSONS (REQUIRED ON EVERY CARD):
    - "socratic_lessons": An object with ALL THREE difficulty levels — "easy", "medium", and "hard" — each containing:
-     * "lesson": 130–220 words in the SAME language as the card, following the Socratic Parsimony Style Rules below:
-       - "easy": Plain-English Core idea; 2 student questions (familiar-terms what-is + why/how with one small concrete source example); gentle terminology; accessible predict/apply `Think it through` question.
-       - "medium": Core-mechanism Core idea; 2–3 questions (why / choice / misconception test); paired contrasts, invariants, and limits/costs; focused apply/predict `Think it through` question.
-       - "hard": Formal/design Core idea; 2–3 sharp questions targeting misconception tests, tradeoffs, limits, and mutation/boundary/aliasing failure modes with zero hand-holding; adversarial design/predict `Think it through` question.
+     * "lesson": 240–380 words (every `### ...?` subsection MUST have 3–5 sentences / >= 45 prose words; coding cards MUST include 1 short 3–12 line commented fenced code example) in the SAME language as the card, following the Socratic Parsimony Style Rules below:
+       - "easy" (~220–290 words): Plain-English Core idea; 2 student questions (familiar-terms what-is + why/how with a concrete step-by-step trace + 1 simple commented code snippet); gentle terminology; accessible predict/apply `Think it through` question.
+       - "medium" (~260–350 words): Core-mechanism Core idea; 2–3 questions (why / choice / misconception test); paired contrasts, invariants, limits/costs, and 1 commented contrast/invariant snippet; focused apply/predict `Think it through` question.
+       - "hard" (~280–380 words): Formal/design Core idea; 2–3 sharp questions targeting misconception tests, tradeoffs, limits, and 1 adversarial bug/mutant/aliasing snippet with zero hand-holding; adversarial design/predict `Think it through` question.
      * "key_points": 3 to 6 concrete, self-contained one-line takeaways matching that difficulty level in the same language (say each thing once; never spoil the `Think it through` question).
    - Also keep top-level "socratic_lesson" and "key_points" matching the "medium" tier for backward compatibility.
 
@@ -496,10 +497,10 @@ against the passage character by character and silently dropped if it does not
 appear there. If no span of the passage supports a card, do not emit that card.
 4. Every card MUST also pre-generate 3 difficulty tiers of its Learn & Practice Socratic lesson directly so the app serves Easy, Medium, and Hard without invoking the local LLM:
    - "socratic_lessons": Object with "easy", "medium", and "hard" keys, each containing:
-     * "lesson": 130–220 words in the SAME language as the card, grounded ONLY in this passage and following the Socratic Parsimony Style Rules below:
-       - "easy": Plain-English Core idea; 2 student questions (familiar-terms what-is + why/how with one small concrete passage example); gentle terminology; accessible predict/apply `Think it through` question.
-       - "medium": Core-mechanism Core idea; 2–3 questions (why / choice / misconception test); paired contrasts, invariants, and limits/costs; focused apply/predict `Think it through` question.
-       - "hard": Formal/design Core idea; 2–3 sharp questions targeting misconception tests, tradeoffs, limits, and mutation/boundary/aliasing failure modes with zero hand-holding; adversarial design/predict `Think it through` question.
+     * "lesson": 240–380 words (every `### ...?` subsection MUST have 3–5 sentences / >= 45 prose words; coding cards MUST include 1 short 3–12 line commented fenced code example) in the SAME language as the card, grounded ONLY in this passage and following the Socratic Parsimony Style Rules below:
+       - "easy" (~220–290 words): Plain-English Core idea; 2 student questions (familiar-terms what-is + why/how with a concrete trace + 1 simple commented code snippet); gentle terminology; accessible predict/apply `Think it through` question.
+       - "medium" (~260–350 words): Core-mechanism Core idea; 2–3 questions (why / choice / misconception test); paired contrasts, invariants, limits/costs, and 1 commented contrast/invariant snippet; focused apply/predict `Think it through` question.
+       - "hard" (~280–380 words): Formal/design Core idea; 2–3 sharp questions targeting misconception tests, tradeoffs, limits, and 1 adversarial bug/mutant/aliasing snippet with zero hand-holding; adversarial design/predict `Think it through` question.
      * "key_points": 3 to 6 concrete, self-contained one-line takeaways for that tier in the same language (say each thing once; never spoil the `Think it through` question).
    - Also keep top-level "socratic_lesson" and "key_points" matching the "medium" tier.
 
@@ -532,22 +533,22 @@ Respond with ONLY a JSON object, no prose and no code fences:
 
 LESSON_DIFFICULTY_GUIDES = {
     "easy": (
-        "TARGET DIFFICULTY: EASY (Accessible / Foundational, Socratic Parsimony).\n"
+        "TARGET DIFFICULTY: EASY (~220-290 words, Accessible / Foundational, Socratic Parsimony).\n"
         "- Open with a plain-English `> **Core idea.**` thesis (1-2 sentences).\n"
-        "- Use 2 `### ...?` headings (what-is in familiar terms, then why/how) with Answer-First openings and one small concrete source example.\n"
+        "- Use 2 `### ...?` headings (what-is in familiar terms, then why/how) with Answer-First openings, 3-5 sentences (45+ prose words each), one concrete small input/output trace, and 1 simple commented code snippet (if coding) without jargon walls.\n"
         "- Define technical terms gently in paired sentences; NO margin notes or glosses.\n"
         "- End with an accessible apply/predict `> **Think it through:** ...?` question (not answered in the lesson or key_points)."
     ),
     "medium": (
-        "TARGET DIFFICULTY: MEDIUM (Balanced Mental Model, Socratic Parsimony).\n"
+        "TARGET DIFFICULTY: MEDIUM (~260-350 words, Balanced Mental Model, Socratic Parsimony).\n"
         "- Open with a crisp `> **Core idea.**` thesis (1-2 sentences).\n"
-        "- Use 2-3 `### ...?` headings (why / choice between options / misconception test) with Answer-First openings, paired contrasts, invariants, and stated limits/costs.\n"
+        "- Use 2-3 `### ...?` headings (why / choice between options / misconception test) with Answer-First openings, 3-5 sentences (45+ prose words each), paired contrasts, invariants, stated limits/costs, and 1 commented contrast/invariant code snippet (if coding).\n"
         "- End with a focused apply/predict `> **Think it through:** ...?` question (not answered in the lesson or key_points)."
     ),
     "hard": (
-        "TARGET DIFFICULTY: HARD (Rigorous / Adversarial, Socratic Parsimony).\n"
+        "TARGET DIFFICULTY: HARD (~280-380 words, Rigorous / Adversarial, Socratic Parsimony).\n"
         "- Zero hand-holding: open with a formal/design `> **Core idea.**` thesis.\n"
-        "- Use 2-3 sharp `### ...?` headings targeting misconception tests, tradeoffs, limits, and subtle boundary/mutation/aliasing failure modes, always Answer-First.\n"
+        "- Use 2-3 sharp `### ...?` headings targeting misconception tests, tradeoffs, limits, and subtle boundary/mutation/aliasing failure modes, always Answer-First with 3-5 sentences (45+ prose words each) and 1 adversarial bug/mutant/aliasing code snippet (if coding).\n"
         "- End with an adversarial design/predict `> **Think it through:** ...?` question (not answered in the lesson or key_points)."
     ),
 }

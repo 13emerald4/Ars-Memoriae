@@ -14,9 +14,9 @@ from app.services.rendering import render
 
 log = logging.getLogger(__name__)
 
-# Enough to teach one idea in Socratic Parsimony style (Core idea, 2-3 Q&As,
-# Think it through), short enough to read before answering.
-LESSON_MAX_WORDS = 220
+# Enough to teach one idea in full Socratic Parsimony depth (Core idea, 2-3
+# 45+ word Answer-First subsections + commented code example, Think it through).
+LESSON_MAX_WORDS = 380
 VALID_DIFFICULTIES = ("easy", "medium", "hard")
 
 
