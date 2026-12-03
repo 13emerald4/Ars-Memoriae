@@ -410,3 +410,109 @@ class TestOllamaRepeatRecovery:
         assert calls[0]["json"]["options"]["num_predict"] == 450
         assert calls[1]["json"]["options"]["repeat_penalty"] == 1.0
         assert calls[1]["json"]["options"]["temperature"] >= 0.3
+
+    async def test_qwen25_coder_persists_to_cpu_fallback_after_gpu_repeat_aborts(self, monkeypatch):
+        import httpx
+        from app.services import grading_service
+
+        monkeypatch.setattr(grading_service, "_CPU_FALLBACK_UNTIL", {})
+        svc = GradingService("qwen2.5-coder:1.5b")
+
+        async def noop_evict(*args, **kwargs):
+            return None
+
+        monkeypatch.setattr(svc, "_evict_other_ollama_models", noop_evict)
+        calls: list[dict] = []
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                self.timeout = kwargs.get("timeout")
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def post(self, url, json=None, **kwargs):
+                calls.append({"url": url, "json": json, "timeout": self.timeout})
+                req = httpx.Request("POST", url)
+                # Unload calls succeed immediately
+                if json and json.get("keep_alive") == 0:
+                    return httpx.Response(200, request=req, json={"done": True})
+                opts = (json or {}).get("options") or {}
+                # Simulate Ollama CUDA bug: GPU calls always abort on token repeat limit,
+                # while CPU (`num_gpu=0`) succeeds cleanly.
+                if opts.get("num_gpu") != 0:
+                    return httpx.Response(
+                        500,
+                        request=req,
+                        json={"error": "prediction aborted, token repeat limit reached"},
+                    )
+                return httpx.Response(200, request=req, json={"response": '{"score": 92, "confidence": 0.9, "reasoning": "ok"}'})
+
+        monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+        # First call: tries GPU (attempts 0, 1, 2), then persists onto CPU (num_gpu=0) and succeeds.
+        out = await svc._generate_ollama("Grade this answer", "qwen2.5-coder:1.5b")
+        assert '"score": 92' in out
+        gen_calls = [c for c in calls if c["json"].get("keep_alive") != 0]
+        assert len(gen_calls) == 4
+        # Attempt 1 on non-Qwen3 keeps repeat_penalty > 1.0 instead of disabling it
+        assert gen_calls[1]["json"]["options"]["repeat_penalty"] > 1.0
+        # Attempt 2 switched to /api/chat on GPU
+        assert gen_calls[2]["url"].endswith("/api/chat")
+        # Attempt 3 fell back to CPU with extended timeout
+        assert gen_calls[3]["json"]["options"]["num_gpu"] == 0
+        assert gen_calls[3]["timeout"] >= 120.0
+
+        # Second call on the same model reuses the warm CPU fallback immediately (1 call, no GPU thrashing).
+        calls.clear()
+        out2 = await svc._generate_ollama("Grade next answer", "qwen2.5-coder:1.5b")
+        assert '"score": 92' in out2
+        assert len(calls) == 1
+        assert calls[0]["json"]["options"]["num_gpu"] == 0
+
+    async def test_cuda_illegal_memory_access_jumps_to_cpu_fallback(self, monkeypatch):
+        import httpx
+        from app.services import grading_service
+
+        monkeypatch.setattr(grading_service, "_CPU_FALLBACK_UNTIL", {})
+        svc = GradingService("qwen2.5-coder:1.5b")
+
+        async def noop_evict(*args, **kwargs):
+            return None
+
+        monkeypatch.setattr(svc, "_evict_other_ollama_models", noop_evict)
+        calls: list[dict] = []
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def post(self, url, json=None, **kwargs):
+                calls.append({"url": url, "json": json})
+                req = httpx.Request("POST", url)
+                if json and json.get("keep_alive") == 0:
+                    return httpx.Response(200, request=req, json={"done": True})
+                opts = (json or {}).get("options") or {}
+                if opts.get("num_gpu") != 0:
+                    return httpx.Response(
+                        500,
+                        request=req,
+                        json={"error": "an error was encountered while running the model: CUDA error: an illegal memory access was encountered"},
+                    )
+                return httpx.Response(200, request=req, json={"response": '{"score": 88}'})
+
+        monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+        out = await svc._generate_ollama("Grade this", "qwen2.5-coder:1.5b")
+        assert out == '{"score": 88}'
+        gen_calls = [c for c in calls if c["json"].get("keep_alive") != 0]
+        assert len(gen_calls) == 2
+        assert gen_calls[1]["json"]["options"]["num_gpu"] == 0

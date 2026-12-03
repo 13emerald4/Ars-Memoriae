@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import weakref
 from pathlib import Path
@@ -79,15 +80,12 @@ def _posix_limits(cpu_seconds: int, memory_bytes: int | None):
     return apply
 
 
-def _kill_tree(proc: asyncio.subprocess.Process) -> None:
-    """Kill the worker *and* anything it spawned; proc.kill() alone leaves
-    grandchildren running after a timeout."""
-    if proc.returncode is not None:
-        return
+def _kill_tree_pid(pid: int) -> None:
+    """Kill `pid` and all of its descendants."""
     try:
         if os.name == "nt":
             subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 check=False,
@@ -95,11 +93,96 @@ def _kill_tree(proc: asyncio.subprocess.Process) -> None:
         else:
             # The worker leads its own session (start_new_session), so its
             # process group is exactly the worker and its descendants.
-            os.killpg(proc.pid, signal.SIGKILL)
+            os.killpg(pid, signal.SIGKILL)
     except OSError:
         pass
+
+
+def _kill_tree(proc: asyncio.subprocess.Process) -> None:
+    """Kill the worker *and* anything it spawned; proc.kill() alone leaves
+    grandchildren running after a timeout."""
+    if proc.returncode is not None:
+        return
+    _kill_tree_pid(proc.pid)
     with contextlib.suppress(ProcessLookupError):
         proc.kill()
+
+
+def _communicate_sync(
+    cmd: list[str],
+    payload: bytes,
+    workdir: str,
+    timeout_sec: float,
+    posix: dict[str, Any],
+) -> tuple[bytes, bytes]:
+    """Thread-pool fallback when the active event loop cannot spawn subprocesses
+    (notably Windows ``SelectorEventLoop`` under ``uvicorn --reload``)."""
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=workdir,
+        env=_worker_env(),
+        **posix,
+    )
+    assert proc.stdin and proc.stdout and proc.stderr
+
+    out_buf = bytearray()
+    err_buf = bytearray()
+    overflow = threading.Event()
+
+    def _drain_capped(stream: Any, buf: bytearray) -> None:
+        try:
+            while True:
+                chunk = stream.read(65536)
+                if not chunk:
+                    break
+                if overflow.is_set():
+                    continue
+                buf += chunk
+                if len(buf) > MAX_OUTPUT_BYTES:
+                    overflow.set()
+                    _kill_tree_pid(proc.pid)
+                    with contextlib.suppress(OSError):
+                        proc.kill()
+        except OSError:
+            pass
+        finally:
+            with contextlib.suppress(OSError):
+                stream.close()
+
+    t_out = threading.Thread(target=_drain_capped, args=(proc.stdout, out_buf), daemon=True)
+    t_err = threading.Thread(target=_drain_capped, args=(proc.stderr, err_buf), daemon=True)
+    t_out.start()
+    t_err.start()
+
+    try:
+        proc.stdin.write(payload)
+        proc.stdin.flush()
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+
+    try:
+        proc.wait(timeout=timeout_sec)
+    except subprocess.TimeoutExpired as exc:
+        _kill_tree_pid(proc.pid)
+        with contextlib.suppress(OSError):
+            proc.kill()
+        with contextlib.suppress(Exception):
+            proc.wait(timeout=3)
+        t_out.join(timeout=2)
+        t_err.join(timeout=2)
+        raise TimeoutError from exc
+
+    t_out.join(timeout=3)
+    t_err.join(timeout=3)
+    if overflow.is_set():
+        raise _OutputLimitExceeded
+    return bytes(out_buf), bytes(err_buf)
 
 
 class _OutputLimitExceeded(Exception):
@@ -244,6 +327,8 @@ async def _run_worker_now(
                 "start_new_session": True,
                 "preexec_fn": _posix_limits(int(timeout_sec) + 1, memory_limit_bytes),
             }
+        proc: asyncio.subprocess.Process | None = None
+        use_sync_fallback = False
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -254,17 +339,33 @@ async def _run_worker_now(
                 env=_worker_env(),
                 **posix,
             )
+        except NotImplementedError:
+            # Windows SelectorEventLoop (e.g. `uvicorn --reload`) does not implement
+            # asyncio subprocess transports; run Popen in a worker thread instead.
+            use_sync_fallback = True
         except Exception as e:
             return _failure("Runtime Error", f"{spawn_error}: {e}", test_cases, 0.0)
 
         try:
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                _communicate(proc, payload),
-                timeout=timeout_sec,
-            )
+            if use_sync_fallback:
+                stdout_bytes, stderr_bytes = await asyncio.to_thread(
+                    _communicate_sync,
+                    cmd,
+                    payload,
+                    workdir,
+                    timeout_sec,
+                    posix,
+                )
+            else:
+                assert proc is not None
+                stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                    _communicate(proc, payload),
+                    timeout=timeout_sec,
+                )
         except _OutputLimitExceeded:
-            _kill_tree(proc)
-            await _reap(proc)
+            if proc is not None:
+                _kill_tree(proc)
+                await _reap(proc)
             return _failure(
                 "Output Limit Exceeded",
                 f"Output Limit Exceeded (> {MAX_OUTPUT_BYTES // (1024 * 1024)} MB)",
@@ -272,8 +373,9 @@ async def _run_worker_now(
                 round((time.perf_counter() - total_start) * 1000.0, 2),
             )
         except TimeoutError:
-            _kill_tree(proc)
-            await _reap(proc)
+            if proc is not None:
+                _kill_tree(proc)
+                await _reap(proc)
             return {
                 "status": "Time Limit Exceeded",
                 "passed_count": 0,
@@ -294,6 +396,8 @@ async def _run_worker_now(
                     for idx, tc in enumerate(test_cases)
                 ],
             }
+        except Exception as e:
+            return _failure("Runtime Error", f"{spawn_error}: {e}", test_cases, 0.0)
 
     try:
         return json.loads(stdout_bytes.decode("utf-8"))

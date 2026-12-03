@@ -983,3 +983,27 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
     assert ollama_calls == []
 
 
+@pytest.mark.asyncio
+async def test_antigravity_cli_falls_back_on_selector_event_loop(monkeypatch):
+    """Under Windows SelectorEventLoop (`uvicorn --reload`), asyncio.create_subprocess_exec
+    raises NotImplementedError; _run_cli_subprocess must transparently run via Popen in a thread."""
+    import asyncio
+    import sys
+    from app.services import grading_service
+
+    async def raise_not_impl(*args, **kwargs):
+        raise NotImplementedError
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", raise_not_impl)
+
+    rc, out, err = await grading_service._run_cli_subprocess(
+        [sys.executable, "-c", 'print("gemini-3.8-flash-low")'],
+        cwd=str(grading_service._antigravity_sandbox_dir()),
+        timeout=10.0,
+    )
+    assert rc == 0
+    assert out.decode("utf-8").strip() == "gemini-3.8-flash-low"
+    assert err == b""
+
+
+

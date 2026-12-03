@@ -670,3 +670,73 @@ async def test_decoupled_execution_catches_broken_solution_and_broken_tests_with
     assert "Reference Solution" in tst_exec
     assert "PASS: zero" in tst_exec
     assert "FAIL: full" in tst_exec
+
+
+@pytest.mark.asyncio
+async def test_code_runner_falls_back_to_sync_popen_on_selector_event_loop(monkeypatch):
+    """Under Windows SelectorEventLoop (`uvicorn --reload`), create_subprocess_exec
+    raises NotImplementedError; code_runner_service must transparently execute via
+    a worker thread instead of reporting a Node.js spawn Runtime Error."""
+    import asyncio
+    from app.services import code_runner_service
+
+    async def raise_not_impl(*args, **kwargs):
+        raise NotImplementedError
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", raise_not_impl)
+
+    res = await code_runner_service.run_code(
+        code="export function add(a: number, b: number): number { return a + b; }",
+        test_cases=[],
+        language="typescript",
+        type_check=True,
+    )
+    assert res["status"] == "Accepted", res
+    assert res.get("type_check") == "passed"
+
+
+@pytest.mark.asyncio
+async def test_worker_spawn_failure_never_penalizes_student_grade(auth_client, monkeypatch):
+    """If the host cannot spawn a worker at all (e.g. missing Node.js), review grading
+    must omit execution_summary and preserve the LLM grade instead of capping to 0/39."""
+    calls: list[dict] = []
+
+    async def fake_run_code(*args, **kwargs):
+        return {
+            "status": "Runtime Error",
+            "passed_count": 0,
+            "total_count": 0,
+            "runtime_ms": 0.0,
+            "error": "Failed to spawn Node execution worker (is Node.js installed?): FileNotFoundError",
+            "results": [],
+        }
+
+    monkeypatch.setattr(review_router, "run_code", fake_run_code, raising=True)
+    monkeypatch.setattr(
+        review_router.GradingService,
+        "grade_with_escalation",
+        _scoped_fake(calls, solution=(95, "easy", "Matches reference."), tests=(80, "good", "Solid tests.")),
+        raising=True,
+    )
+
+    card_id = await _create_code_card(
+        auth_client,
+        back="export function f(x: number): number { return x + 1; }",
+        reference_tests='test("inc", checkExpect(() => f(1), 2));',
+    )
+
+    resp = await auth_client.post(
+        f"/api/review/{card_id}/answer",
+        json={
+            "typed_answer": "export function f(x: number): number { return x + 1; }",
+            "test_code": 'test("inc", checkExpect(() => f(1), 2));',
+            "language": "typescript",
+            "latency_ms": 1000,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["solution_score"] == 95
+    assert data["tests_score"] == 80
+    assert calls[0].get("execution_summary") is None
+    assert calls[1].get("execution_summary") is None

@@ -433,8 +433,18 @@ def _merge_separate_code_and_test_results(
     }
 
 
+def _is_worker_spawn_error(exec_res: dict | None) -> bool:
+    """True when the host failed to spawn the execution worker (infrastructure fault).
+
+    Never treat a worker spawn failure as a student Runtime Error or penalize grades.
+    """
+    if not isinstance(exec_res, dict):
+        return False
+    return str(exec_res.get("error") or "").startswith("Failed to spawn ")
+
+
 def _apply_execution_guardrails(result: dict, exec_res: dict) -> None:
-    if "score" not in result:
+    if "score" not in result or _is_worker_spawn_error(exec_res):
         return
     exec_status = exec_res.get("status")
     total = int(exec_res.get("total_count", 0))
@@ -607,7 +617,7 @@ async def submit_answer(
                 timeout_sec=4.0,
                 **_type_check_options(fv),
             )
-            if not _is_harness_redeclaration_error(candidate_exec, False):
+            if not _is_harness_redeclaration_error(candidate_exec, False) and not _is_worker_spawn_error(candidate_exec):
                 exec_res = candidate_exec
                 execution_summary = _format_execution_summary(candidate_exec)
         elif ref_tests_str and code_lang in ("typescript", "javascript", "python"):
@@ -650,6 +660,7 @@ async def submit_answer(
                     err_str = str(syntax_check.get("error") or "")
                     if (
                         syntax_check.get("status") in ("Compile Error", "Type Error", "Runtime Error")
+                        and not _is_worker_spawn_error(syntax_check)
                         and "Cannot find module" not in err_str
                         and "Cannot find name" not in err_str
                         and "is not defined" not in err_str
@@ -671,6 +682,7 @@ async def submit_answer(
             err_str = str(syntax_check.get("error") or "")
             if (
                 syntax_check.get("status") in ("Compile Error", "Type Error", "Runtime Error")
+                and not _is_worker_spawn_error(syntax_check)
                 and "Cannot find module" not in err_str
                 and "Cannot find name" not in err_str
                 and "is not defined" not in err_str
@@ -696,7 +708,11 @@ async def submit_answer(
             )
             err_str = str(student_tests_exec.get("error") or "")
             sol_type_errs = student_tests_exec.get("type_errors") or []
-            skip_student_exec = bool(sol_type_errs) or ("Cannot find module" in err_str)
+            skip_student_exec = (
+                bool(sol_type_errs)
+                or ("Cannot find module" in err_str)
+                or _is_worker_spawn_error(student_tests_exec)
+            )
             if not skip_student_exec and student_tests_exec.get("status") == "Compile Error":
                 sol_only = await run_code(
                     code=sol_back,

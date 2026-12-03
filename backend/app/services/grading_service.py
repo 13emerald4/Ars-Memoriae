@@ -24,6 +24,7 @@ import json
 import logging
 import re
 import shutil
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -371,6 +372,60 @@ def _parse_agy_models_output(raw_stdout: str) -> list[str]:
     return models
 
 
+def _run_cli_subprocess_sync(
+    cmd: list[str],
+    cwd: str,
+    timeout: float,
+) -> tuple[int, bytes, bytes]:
+    """Thread-pool subprocess runner used when the active event loop cannot spawn
+    subprocesses (Windows ``SelectorEventLoop`` under ``uvicorn --reload``)."""
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        stdout_b, stderr_b = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        with contextlib.suppress(OSError):
+            proc.kill()
+        with contextlib.suppress(Exception):
+            proc.communicate(timeout=3)
+        raise TimeoutError from exc
+    return int(proc.returncode or 0), stdout_b or b"", stderr_b or b""
+
+
+async def _run_cli_subprocess(
+    cmd: list[str],
+    *,
+    cwd: str,
+    timeout: float,
+) -> tuple[int, bytes, bytes]:
+    """Run a non-interactive CLI command asynchronously with SelectorEventLoop fallback."""
+    proc: asyncio.subprocess.Process | None = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=cwd,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except NotImplementedError:
+        return await asyncio.to_thread(_run_cli_subprocess_sync, cmd, cwd, timeout)
+
+    try:
+        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        return int(proc.returncode or 0), stdout_b, stderr_b
+    except (asyncio.CancelledError, TimeoutError):
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError, OSError):
+                proc.kill()
+        raise
+
+
 async def discover_antigravity_models(
     force_refresh: bool = False,
 ) -> tuple[list[str], str | None, str | None]:
@@ -394,21 +449,16 @@ async def discover_antigravity_models(
             "Antigravity CLI ('agy') was not found on PATH or in AppData\\Local\\agy\\bin\\agy.exe.",
         )
 
-    proc: asyncio.subprocess.Process | None = None
     try:
-        proc = await asyncio.create_subprocess_exec(
-            cli_path,
-            "models",
+        returncode, stdout_b, stderr_b = await _run_cli_subprocess(
+            [cli_path, "models"],
             cwd=str(_antigravity_sandbox_dir()),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            timeout=15.0,
         )
-        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=15.0)
         stdout = stdout_b.decode("utf-8", errors="replace")
         stderr = stderr_b.decode("utf-8", errors="replace").strip()
-        if proc.returncode != 0:
-            msg = stderr or stdout.strip() or f"agy models exited with code {proc.returncode}"
+        if returncode != 0:
+            msg = stderr or stdout.strip() or f"agy models exited with code {returncode}"
             return [], cli_path, msg
         models = _parse_agy_models_output(stdout)
         if not models:
@@ -416,9 +466,6 @@ async def discover_antigravity_models(
         _AGY_MODELS_CACHE = (now, list(models), cli_path, None)
         return models, cli_path, None
     except TimeoutError:
-        if proc is not None:
-            with contextlib.suppress(ProcessLookupError, OSError):
-                proc.kill()
         return (
             [],
             cli_path,
@@ -527,6 +574,27 @@ def _normalize_ollama_tag(name: str) -> str:
     """Normalize an Ollama model name so implicit `:latest` tags compare equal."""
     n = name.strip().lower()
     return n if ":" in n else f"{n}:latest"
+
+
+# Models whose Ollama GPU runner repeatedly aborted with "token repeat limit reached"
+# and recovered on CPU (`num_gpu: 0`). Keyed by `(base_url, normalized_model)` ->
+# monotonic expiry timestamp so subsequent cards reuse the warm CPU runner instead of
+# thrashing GPU unload/reload cycles on every review.
+_CPU_FALLBACK_TTL_SECONDS = 15 * 60.0
+_CPU_FALLBACK_UNTIL: dict[tuple[str, str], float] = {}
+
+
+def _is_token_repeat_error(detail: str) -> bool:
+    low = (detail or "").lower()
+    return "token repeat" in low or "repeat limit reached" in low
+
+
+def _is_cuda_kernel_corruption_error(detail: str) -> bool:
+    """CUDA runtime/kernel faults (not VRAM OOM) that CPU fallback can bypass."""
+    low = (detail or "").lower()
+    if any(oom in low for oom in ("out of memory", "cudamalloc", "unable to allocate", "memory layout")):
+        return False
+    return "illegal memory access" in low or "cuda error: unknown error" in low
 
 
 class GradingService:
@@ -644,36 +712,99 @@ class GradingService:
         # to freeze, loop on tokens, or abort with "prediction aborted, token repeat limit reached".
         # All prompts already request JSON explicitly, and parse_json() extracts JSON tolerantly.
 
-        last_exc = None
+        last_exc: Exception | None = None
         saw_repeat_abort = False
-        for attempt in range(3):
+        think_dropped = False
+        cpu_cache_key = (self.base_url, _normalize_ollama_tag(model))
+        start_on_cpu = _CPU_FALLBACK_UNTIL.get(cpu_cache_key, 0.0) > time.monotonic()
+
+        # Recovery ladder when Ollama aborts with "prediction aborted, token repeat limit reached":
+        #   0: GPU /api/generate (greedy, deterministic) — or warm CPU if recently demoted
+        #   1: /api/generate with stochastic sampling (breaks genuine greedy loops)
+        #   2: unload runner (keep_alive=0) + /api/chat (clears stale KV cache / template state)
+        #   3: unload GPU runner + CPU /api/generate (num_gpu=0; bypasses CUDA/Flash-Attention logit corruption)
+        #   4: CPU /api/chat (num_gpu=0 + stochastic sampling; last-resort persistence on same model)
+        max_attempts = 5
+        attempt = 0
+        while attempt < max_attempts:
             try:
-                cur_payload = payload
+                cur_payload = json.loads(json.dumps(payload))
                 endpoint = f"{self.base_url}/api/generate"
-                if attempt > 0:
-                    cur_payload = json.loads(json.dumps(payload))
+                use_cpu_fallback = start_on_cpu
+                unload_before_call = False
+
+                if start_on_cpu:
+                    cur_payload["options"]["num_gpu"] = 0
+
+                if attempt == 1:
                     if saw_repeat_abort or is_qwen3:
-                        cur_payload["options"]["repeat_penalty"] = 1.0
-                        cur_payload["options"]["temperature"] = 0.4 if attempt == 1 else 0.6
+                        cur_payload["options"]["repeat_penalty"] = 1.0 if is_qwen3 else 1.15
+                        if not is_qwen3:
+                            cur_payload["options"]["repeat_last_n"] = 64
+                        cur_payload["options"]["temperature"] = 0.4
                         cur_payload["options"]["top_p"] = 0.9
                     else:
                         cur_payload["options"]["temperature"] = 0.2
                         cur_payload["options"]["repeat_penalty"] = 1.15
-                if attempt == 2 and saw_repeat_abort:
+                elif attempt == 2 and saw_repeat_abort:
+                    unload_before_call = True
                     endpoint = f"{self.base_url}/api/chat"
+                    chat_opts = cur_payload["options"]
+                    chat_opts["repeat_penalty"] = 1.0 if is_qwen3 else 1.15
+                    if not is_qwen3:
+                        chat_opts["repeat_last_n"] = 64
+                    chat_opts["temperature"] = 0.5
+                    chat_opts["top_p"] = 0.9
                     cur_payload = {
                         "model": model,
                         "messages": [{"role": "user", "content": clean_prompt}],
                         "stream": False,
                         "keep_alive": keep_alive,
-                        "think": payload.get("think", False),
-                        "options": cur_payload["options"],
+                        "options": chat_opts,
                     }
+                    if "think" in payload:
+                        cur_payload["think"] = payload["think"]
+                elif attempt == 3 and saw_repeat_abort:
+                    # Ollama's CUDA / Flash-Attention runner can corrupt logits on some
+                    # GPU/driver/model combinations (emitting 100+ identical characters from
+                    # token 0 until the repeat guard aborts). Running on CPU (num_gpu=0)
+                    # bypasses the broken GPU kernel while keeping the user's chosen model.
+                    use_cpu_fallback = True
+                    unload_before_call = not start_on_cpu
+                    cur_payload["options"]["num_gpu"] = 0
+                    cur_payload["options"]["temperature"] = 0
+                    cur_payload["options"]["repeat_penalty"] = 1.0 if is_qwen3 else 1.1
+                    log.warning(
+                        "Ollama model '%s' repeatedly hit token repeat limit on GPU; "
+                        "retrying on CPU (num_gpu=0) to complete generation.",
+                        model,
+                    )
+                elif attempt == 4 and saw_repeat_abort:
+                    use_cpu_fallback = True
+                    endpoint = f"{self.base_url}/api/chat"
+                    chat_opts = cur_payload["options"]
+                    chat_opts["num_gpu"] = 0
+                    chat_opts["repeat_penalty"] = 1.0 if is_qwen3 else 1.2
+                    if not is_qwen3:
+                        chat_opts["repeat_last_n"] = 64
+                    chat_opts["temperature"] = 0.45
+                    chat_opts["top_p"] = 0.9
+                    cur_payload = {
+                        "model": model,
+                        "messages": [{"role": "user", "content": clean_prompt}],
+                        "stream": False,
+                        "keep_alive": keep_alive,
+                        "options": chat_opts,
+                    }
+                    if "think" in payload:
+                        cur_payload["think"] = payload["think"]
+
+                client_timeout = 120.0 if use_cpu_fallback else 60.0
                 async with httpx.AsyncClient(
-                    timeout=60.0,
+                    timeout=client_timeout,
                     trust_env=ollama_trust_env(self.base_url),
                 ) as client:
-                    if attempt == 2 and saw_repeat_abort:
+                    if unload_before_call:
                         with contextlib.suppress(Exception):
                             await client.post(
                                 f"{self.base_url}/api/generate",
@@ -682,10 +813,20 @@ class GradingService:
                     resp = await client.post(endpoint, json=cur_payload)
                     resp.raise_for_status()
                     data = resp.json()
+                    text = (
+                        (data.get("message") or {}).get("content", "")
+                        if endpoint.endswith("/api/chat")
+                        else data.get("response", "")
+                    )
+                    if not text.strip() and saw_repeat_abort and attempt + 1 < max_attempts:
+                        last_exc = RuntimeError(f"Ollama returned empty output on recovery attempt {attempt}")
+                        attempt += 1
+                        await asyncio.sleep(0.25)
+                        continue
+                    if use_cpu_fallback and not start_on_cpu:
+                        _CPU_FALLBACK_UNTIL[cpu_cache_key] = time.monotonic() + _CPU_FALLBACK_TTL_SECONDS
                     self.last_used_model = model
-                    if endpoint.endswith("/api/chat"):
-                        return (data.get("message") or {}).get("content", "")
-                    return data.get("response", "")
+                    return text
             except httpx.ConnectError as exc:
                 raise GradingUnavailable(
                     f"Could not connect to Ollama at {self.base_url}. Make sure Ollama is running (`ollama run {model}`)."
@@ -702,15 +843,34 @@ class GradingService:
                 except Exception:
                     err_detail = exc.response.text
 
-                # If an older Ollama version or model rejects the `think` parameter, drop it and retry immediately
-                if exc.response.status_code == 400 and "think" in (err_detail or "").lower() and "think" in payload:
+                # If an older Ollama version or model rejects the `think` parameter,
+                # drop it and retry immediately without consuming the retry budget.
+                if (
+                    exc.response.status_code == 400
+                    and "think" in (err_detail or "").lower()
+                    and "think" in payload
+                    and not think_dropped
+                ):
                     payload.pop("think", None)
+                    think_dropped = True
                     last_exc = exc
                     continue
 
-                if "token repeat" in (err_detail or "").lower():
+                if _is_token_repeat_error(err_detail):
                     saw_repeat_abort = True
                     last_exc = exc
+                    attempt += 1
+                    if start_on_cpu and attempt == 3:
+                        attempt = 4
+                    await asyncio.sleep(0.25)
+                    continue
+
+                # Non-OOM CUDA kernel faults (e.g. illegal memory access during GPU
+                # prefill/recovery) can be bypassed immediately by jumping to CPU.
+                if _is_cuda_kernel_corruption_error(err_detail) and not use_cpu_fallback:
+                    saw_repeat_abort = True
+                    last_exc = exc
+                    attempt = max(attempt + 1, 3)
                     await asyncio.sleep(0.25)
                     continue
 
@@ -721,14 +881,19 @@ class GradingService:
                 last_exc = exc
                 if attempt >= 1 and not saw_repeat_abort:
                     break
-                await asyncio.sleep(0.5 * (attempt + 1))
+                attempt += 1
+                await asyncio.sleep(0.5 * attempt)
             except Exception as exc:
                 if is_memory_or_vram_error(exc):
                     raise
                 last_exc = exc
                 if attempt >= 1 and not saw_repeat_abort:
                     break
-                await asyncio.sleep(0.5 * (attempt + 1))
+                attempt += 1
+                await asyncio.sleep(0.5 * attempt)
+
+        if start_on_cpu:
+            _CPU_FALLBACK_UNTIL.pop(cpu_cache_key, None)
 
         if last_exc:
             detail = str(last_exc)
@@ -792,28 +957,13 @@ class GradingService:
 
         envelope: dict[str, Any] | None = None
         for attempt in range(2):
-            proc: asyncio.subprocess.Process | None = None
             try:
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
+                returncode, stdout_b, stderr_b = await _run_cli_subprocess(
+                    cmd,
                     cwd=str(_antigravity_sandbox_dir()),
-                    stdin=asyncio.subprocess.DEVNULL,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                stdout_b, stderr_b = await asyncio.wait_for(
-                    proc.communicate(),
                     timeout=timeout_sec + 10.0,
                 )
-            except asyncio.CancelledError:
-                if proc is not None and proc.returncode is None:
-                    with contextlib.suppress(ProcessLookupError, OSError):
-                        proc.kill()
-                raise
             except TimeoutError as exc:
-                if proc is not None and proc.returncode is None:
-                    with contextlib.suppress(ProcessLookupError, OSError):
-                        proc.kill()
                 raise GradingUnavailable(
                     f"Antigravity CLI timed out after {int(timeout_sec)}s on '{cli_slug}'."
                 ) from exc
@@ -844,12 +994,12 @@ class GradingService:
                 except json.JSONDecodeError:
                     envelope = None
 
-            if proc.returncode != 0 or (envelope is not None and envelope.get("status") != "SUCCESS"):
+            if returncode != 0 or (envelope is not None and envelope.get("status") != "SUCCESS"):
                 err_msg = (
                     (envelope.get("error") if isinstance(envelope, dict) else None)
                     or stderr
                     or stdout
-                    or f"agy exited with code {proc.returncode}"
+                    or f"agy exited with code {returncode}"
                 )
                 lowered = str(err_msg).lower()
                 if any(tok in lowered for tok in ("auth", "login", "sign in", "credential", "unauthenticated")):
