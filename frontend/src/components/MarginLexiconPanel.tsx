@@ -87,6 +87,8 @@ export interface MarginLexiconPanelProps {
   forceExpandSignal?: number
   // Bumped by the host to fold the panel into its rail (e.g. an edge drag).
   forceCollapseSignal?: number
+  // Removes the panel entirely (restored from the app header).
+  onRemove?: () => void
 }
 
 export function MarginLexiconPanel({
@@ -106,6 +108,7 @@ export function MarginLexiconPanel({
   heightPx = null,
   forceExpandSignal = 0,
   forceCollapseSignal = 0,
+  onRemove,
 }: MarginLexiconPanelProps) {
   const { registerMarginListener, registerPopulateListener, populateCardGlosses, syncCardGlosses } =
     useLexicon()
@@ -458,40 +461,65 @@ export function MarginLexiconPanel({
     return (
       <>
         {/* Desktop Slim Vertical Rail in Right Margin */}
-        <button
-          type="button"
-          onClick={toggleCollapse}
-          className="hidden xl:flex flex-col items-center py-4 px-2 w-12 rounded-2xl border border-sky-500/30 bg-[#0b101b]/95 hover:bg-sky-950/50 hover:border-sky-400/60 shadow-xl text-slate-200 transition-all cursor-pointer select-none group min-h-[220px]"
-          title="Expand Card Lexicon & Definitions margin panel"
-        >
-          <span className="flex h-2 w-2 rounded-full bg-sky-400 mb-3 animate-pulse" />
-          <div className="flex-1 flex items-center justify-center">
-            <span
-              className="text-[0.6875rem] font-bold tracking-wider uppercase text-sky-300 group-hover:text-white whitespace-nowrap"
-              style={{ writingMode: 'vertical-rl' }}
+        <div className="hidden xl:flex flex-col items-center gap-1.5 w-12">
+          <button
+            type="button"
+            onClick={toggleCollapse}
+            className="flex flex-col items-center py-4 px-2 w-12 rounded-2xl border border-sky-500/30 bg-[#0b101b]/95 hover:bg-sky-950/50 hover:border-sky-400/60 shadow-xl text-slate-200 transition-all cursor-pointer select-none group min-h-[220px]"
+            title="Expand Card Lexicon & Definitions margin panel"
+          >
+            <span className="flex h-2 w-2 rounded-full bg-sky-400 mb-3 animate-pulse" />
+            <div className="flex-1 flex items-center justify-center">
+              <span
+                className="text-[0.6875rem] font-bold tracking-wider uppercase text-sky-300 group-hover:text-white whitespace-nowrap"
+                style={{ writingMode: 'vertical-rl' }}
+              >
+                Lexicon {glosses.length > 0 ? `(${glosses.length})` : ''}
+              </span>
+            </div>
+            {glosses.length > 0 && (
+              <span className="mt-2 rounded-full bg-sky-500/25 border border-sky-400/50 px-1.5 py-0.5 text-[0.625rem] font-bold text-sky-200">
+                {glosses.length}
+              </span>
+            )}
+          </button>
+          {onRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              aria-label="Remove the Lexicon panel (restore it from the header)"
+              title="Remove the Lexicon panel — restore it from the header button next to Search"
+              className="relative z-30 flex h-7 w-7 items-center justify-center rounded-full border border-ink-line bg-[#0b101b]/95 text-xs text-slate-400 hover:border-rose-400/60 hover:text-rose-300 transition cursor-pointer"
             >
-              Lexicon {glosses.length > 0 ? `(${glosses.length})` : ''}
-            </span>
-          </div>
-          {glosses.length > 0 && (
-            <span className="mt-2 rounded-full bg-sky-500/25 border border-sky-400/50 px-1.5 py-0.5 text-[0.625rem] font-bold text-sky-200">
-              {glosses.length}
-            </span>
+              ✕
+            </button>
           )}
-        </button>
+        </div>
 
         {/* Mobile Horizontal Header */}
         <div className="xl:hidden w-full rounded-2xl border border-sky-500/25 bg-[#0b101b]/95 shadow-xl px-3.5 py-2.5 flex items-center justify-between">
           <span className="text-xs font-bold text-sky-200 uppercase">
             Concordance &amp; Lexicon {glosses.length > 0 ? `(${glosses.length})` : ''}
           </span>
-          <button
-            type="button"
-            onClick={toggleCollapse}
-            className="text-xs text-sky-300 hover:text-white px-2 py-0.5 rounded bg-sky-950/60 border border-sky-500/40"
-          >
-            ▼ Show
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleCollapse}
+              className="text-xs text-sky-300 hover:text-white px-2 py-0.5 rounded bg-sky-950/60 border border-sky-500/40"
+            >
+              ▼ Show
+            </button>
+            {onRemove && (
+              <button
+                type="button"
+                onClick={onRemove}
+                aria-label="Remove the Lexicon panel (restore it from the header)"
+                className="text-xs text-slate-400 hover:text-rose-300 px-2 py-0.5 rounded border border-ink-line"
+              >
+                ✕ Remove
+              </button>
+            )}
+          </div>
         </div>
       </>
     )
@@ -551,6 +579,17 @@ export function MarginLexiconPanel({
           >
             {collapsed ? '▼' : '▲'}
           </button>
+          {onRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              aria-label="Remove the Lexicon panel (restore it from the header)"
+              className="relative z-30 p-1 rounded text-slate-400 hover:text-rose-300 hover:bg-slate-800/60 text-xs transition cursor-pointer"
+              title="Remove panel — restore it from the header button next to Search"
+            >
+              ✕
+            </button>
+          )}
         </div>
       </div>
 

@@ -12,6 +12,7 @@ import { CodeSocraticTutor } from '../components/CodeSocraticTutor'
 import { CodeTestConsole } from '../components/CodeTestConsole'
 import { AllSidesResizeHandles } from '../components/PanelEdgeHandles'
 import { ResizableSplitter } from '../components/ResizableSplitter'
+import { hiddenPanels, useHiddenPanels } from '../hooks/useHiddenPanels'
 import { useSplitPaneLayout } from '../hooks/useSplitPaneLayout'
 import {
   ConcordanceReader,
@@ -81,6 +82,7 @@ export default function FundamentalsStudio() {
     editorHeight: 340,
     consoleHeight: 220,
   })
+  const { hidden: removedPanels } = useHiddenPanels()
   const splitContainerRef = useRef<HTMLDivElement>(null)
   const leftPaneRef = useRef<HTMLDivElement>(null)
 
@@ -954,45 +956,50 @@ export default function FundamentalsStudio() {
               />
             </div>
 
-            <div className="my-1.5">
-              <ResizableSplitter
-                direction="vertical"
-                ariaLabel="Resize editor and test console height"
-                valueNow={splitLayout.editorHeight}
-                valueMin={140}
-                valueMax={1600}
-                liveReadout={`Editor ${splitLayout.editorHeight}px`}
-                onResize={splitLayout.handleEditorHeightResize}
-                onDoubleClick={splitLayout.resetEditorHeight}
-                collapseTooltip="Drag to resize editor height (Double-click to reset)"
-              />
-            </div>
+            {!removedPanels.console && (
+              <>
+                <div className="my-1.5">
+                  <ResizableSplitter
+                    direction="vertical"
+                    ariaLabel="Resize editor and test console height"
+                    valueNow={splitLayout.editorHeight}
+                    valueMin={140}
+                    valueMax={1600}
+                    liveReadout={`Editor ${splitLayout.editorHeight}px`}
+                    onResize={splitLayout.handleEditorHeightResize}
+                    onDoubleClick={splitLayout.resetEditorHeight}
+                    collapseTooltip="Drag to resize editor height (Double-click to reset)"
+                  />
+                </div>
 
-            <div className="relative w-full">
-              <CodeTestConsole
-                testCases={drillDetail.test_cases}
-                runResult={runResult}
-                running={running}
-                onRun={handleRun}
-                onSubmit={handleSubmit}
-                submitting={submitting}
-                heightPx={splitLayout.consoleHeight}
-              />
-              <AllSidesResizeHandles
-                label="test console"
-                sideClassName="hidden lg:flex"
-                cornerClassName="hidden lg:flex"
-                widthReadout={`${Math.round(100 - splitLayout.leftWidthPercent)}%`}
-                heightReadout={`Console ${splitLayout.consoleHeight}px`}
-                onResizeWidth={(deltaW) => {
-                  const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
-                  splitLayout.handleHorizontalResize(-deltaW, width)
-                }}
-                onResizeHeight={(deltaH) => splitLayout.handleConsoleBottomResize(deltaH)}
-                onResetWidth={splitLayout.resetHorizontal}
-                onResetHeight={splitLayout.resetConsoleHeight}
-              />
-            </div>
+                <div className="relative w-full">
+                  <CodeTestConsole
+                    testCases={drillDetail.test_cases}
+                    runResult={runResult}
+                    running={running}
+                    onRun={handleRun}
+                    onSubmit={handleSubmit}
+                    submitting={submitting}
+                    heightPx={splitLayout.consoleHeight}
+                    onRemove={() => hiddenPanels.hide('console')}
+                  />
+                  <AllSidesResizeHandles
+                    label="test console"
+                    sideClassName="hidden lg:flex"
+                    cornerClassName="hidden lg:flex"
+                    widthReadout={`${Math.round(100 - splitLayout.leftWidthPercent)}%`}
+                    heightReadout={`Console ${splitLayout.consoleHeight}px`}
+                    onResizeWidth={(deltaW) => {
+                      const width = splitContainerRef.current?.getBoundingClientRect().width || 1100
+                      splitLayout.handleHorizontalResize(-deltaW, width)
+                    }}
+                    onResizeHeight={(deltaH) => splitLayout.handleConsoleBottomResize(deltaH)}
+                    onResetWidth={splitLayout.resetHorizontal}
+                    onResetHeight={splitLayout.resetConsoleHeight}
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -15,6 +15,11 @@ import { hexToRgb, DEFAULT_TARGET_HIGHLIGHT_COLOR } from '../utils/expectedCodeU
 import { useOptionalLexicon } from './LexiconContext'
 import { AddToDefinitionsPrompt } from './AddToDefinitionsPrompt'
 import { extractTermDefinitionsFromQA, isTermInGlosses } from '../utils/lexiconExtractor'
+import { storage } from '../utils/storage'
+
+const QA_DRAWER_HEIGHT_STORAGE_KEY = 'ars.codeEditor.qaDrawerHeight'
+const QA_DRAWER_MIN_HEIGHT = 170
+const QA_DRAWER_KEYBOARD_STEP = 28
 
 export interface LineHintData {
   hint: string
@@ -658,8 +663,151 @@ export function CodeEditor({
   const [activeQaSnippet, setActiveQaSnippet] = useState<string>('')
   const qaThreadEndRef = useRef<HTMLDivElement | null>(null)
   const qaInputRef = useRef<HTMLInputElement | null>(null)
+  const qaDrawerRef = useRef<HTMLDivElement | null>(null)
+  const qaResizeDragRef = useRef<{ startY: number; startHeight: number; pointerId: number } | null>(null)
+  const qaResizeAnnounceTimerRef = useRef<number | null>(null)
+  const [qaDrawerHeight, setQaDrawerHeight] = useState<number | null>(() => {
+    const raw = storage.get(QA_DRAWER_HEIGHT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) && parsed >= QA_DRAWER_MIN_HEIGHT ? Math.round(parsed) : null
+  })
+  const [isResizingQaDrawer, setIsResizingQaDrawer] = useState(false)
+  const [qaResizeAnnouncement, setQaResizeAnnouncement] = useState('')
   const [isPoppedOut, setIsPoppedOut] = useState(false)
   const popupWindowRef = useRef<Window | null>(null)
+
+  const getQaDrawerMaxHeight = useCallback(() => {
+    if (fillHeight && editorContainerRef.current) {
+      const containerHeight = editorContainerRef.current.getBoundingClientRect().height
+      if (containerHeight > 0) {
+        return Math.max(260, Math.round(containerHeight - 108))
+      }
+    }
+    if (typeof window === 'undefined') return 720
+    return Math.max(480, Math.round(window.innerHeight * 0.78))
+  }, [fillHeight])
+
+  const clampQaDrawerHeight = useCallback(
+    (value: number) => Math.round(Math.min(getQaDrawerMaxHeight(), Math.max(QA_DRAWER_MIN_HEIGHT, value))),
+    [getQaDrawerMaxHeight],
+  )
+
+  const announceQaResize = useCallback((msg: string) => {
+    setQaResizeAnnouncement(msg)
+    if (qaResizeAnnounceTimerRef.current !== null) {
+      window.clearTimeout(qaResizeAnnounceTimerRef.current)
+    }
+    qaResizeAnnounceTimerRef.current = window.setTimeout(() => {
+      setQaResizeAnnouncement('')
+      qaResizeAnnounceTimerRef.current = null
+    }, 1000)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (qaResizeAnnounceTimerRef.current !== null) {
+        window.clearTimeout(qaResizeAnnounceTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const onWinResize = () => {
+      setQaDrawerHeight((prev) => (prev === null ? null : clampQaDrawerHeight(prev)))
+    }
+    window.addEventListener('resize', onWinResize)
+    return () => window.removeEventListener('resize', onWinResize)
+  }, [clampQaDrawerHeight])
+
+  const commitQaDrawerHeight = useCallback(
+    (next: number | null, message?: string) => {
+      if (next === null) {
+        setQaDrawerHeight(null)
+        storage.remove(QA_DRAWER_HEIGHT_STORAGE_KEY)
+      } else {
+        const clamped = clampQaDrawerHeight(next)
+        setQaDrawerHeight(clamped)
+        storage.set(QA_DRAWER_HEIGHT_STORAGE_KEY, String(clamped))
+      }
+      if (message) announceQaResize(message)
+    },
+    [announceQaResize, clampQaDrawerHeight],
+  )
+
+  const handleQaResizePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      const currentHeight =
+        qaDrawerHeight !== null
+          ? clampQaDrawerHeight(qaDrawerHeight)
+          : qaDrawerRef.current?.getBoundingClientRect().height ?? 280
+      qaResizeDragRef.current = {
+        startY: e.clientY,
+        startHeight: currentHeight,
+        pointerId: e.pointerId,
+      }
+      setIsResizingQaDrawer(true)
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        // Fallback safely if pointer capture is unavailable
+      }
+    },
+    [clampQaDrawerHeight, qaDrawerHeight],
+  )
+
+  const handleQaResizePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      const state = qaResizeDragRef.current
+      if (!state || !e.currentTarget.hasPointerCapture(state.pointerId)) return
+      const nextHeight = clampQaDrawerHeight(state.startHeight + (state.startY - e.clientY))
+      setQaDrawerHeight(nextHeight)
+    },
+    [clampQaDrawerHeight],
+  )
+
+  const finishQaResize = useCallback(
+    (msg?: string) => {
+      if (!qaResizeDragRef.current) return
+      qaResizeDragRef.current = null
+      setIsResizingQaDrawer(false)
+      setQaDrawerHeight((current) => {
+        if (current !== null) {
+          const clamped = clampQaDrawerHeight(current)
+          storage.set(QA_DRAWER_HEIGHT_STORAGE_KEY, String(clamped))
+          return clamped
+        }
+        return current
+      })
+      if (msg) announceQaResize(msg)
+    },
+    [announceQaResize, clampQaDrawerHeight],
+  )
+
+  const handleQaResizeKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      const baseHeight =
+        qaDrawerHeight !== null
+          ? clampQaDrawerHeight(qaDrawerHeight)
+          : qaDrawerRef.current?.getBoundingClientRect().height ?? 280
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        commitQaDrawerHeight(baseHeight + QA_DRAWER_KEYBOARD_STEP, 'Ask Local LLM panel resized taller')
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        commitQaDrawerHeight(baseHeight - QA_DRAWER_KEYBOARD_STEP, 'Ask Local LLM panel resized shorter')
+      } else if (e.key === 'Home') {
+        e.preventDefault()
+        commitQaDrawerHeight(null, 'Ask Local LLM panel reset to default height')
+      } else if (e.key === 'End') {
+        e.preventDefault()
+        commitQaDrawerHeight(getQaDrawerMaxHeight(), 'Ask Local LLM panel expanded to maximum height')
+      }
+    },
+    [clampQaDrawerHeight, commitQaDrawerHeight, getQaDrawerMaxHeight, qaDrawerHeight],
+  )
 
   const promptSuggestions = useMemo(() => {
     const c = code.toLowerCase()
@@ -1755,15 +1903,41 @@ export function CodeEditor({
             )}
 
             {!inPopup ? (
-              <button
-                type="button"
-                onClick={handlePopOut}
-                title="Pop out to separate window for second monitor (Alt+W)"
-                className="h-6 rounded px-2 text-[0.6875rem] font-medium text-sky-300 hover:text-sky-100 hover:bg-sky-500/20 transition cursor-pointer flex items-center gap-1 border border-sky-500/30 whitespace-nowrap"
-              >
-                <span>⧉</span>
-                <span className="hidden sm:inline">Pop Out</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const maxH = getQaDrawerMaxHeight()
+                    const expanded = qaDrawerHeight !== null && qaDrawerHeight >= Math.min(440, maxH - 40)
+                    if (expanded) {
+                      commitQaDrawerHeight(null, 'Ask Local LLM panel restored to default height')
+                    } else {
+                      commitQaDrawerHeight(Math.round(maxH * 0.92), 'Ask Local LLM panel expanded')
+                    }
+                  }}
+                  title={
+                    qaDrawerHeight !== null && qaDrawerHeight >= Math.min(440, getQaDrawerMaxHeight() - 40)
+                      ? 'Restore default Ask Local LLM panel height'
+                      : 'Expand Ask Local LLM panel vertically for easier reading'
+                  }
+                  className="h-6 rounded px-2 text-[0.6875rem] font-medium text-emerald-300 hover:text-emerald-100 hover:bg-emerald-500/20 transition cursor-pointer flex items-center gap-1 border border-emerald-500/30 whitespace-nowrap"
+                >
+                  <span>
+                    {qaDrawerHeight !== null && qaDrawerHeight >= Math.min(440, getQaDrawerMaxHeight() - 40)
+                      ? 'Compact'
+                      : 'Expand'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePopOut}
+                  title="Pop out to separate window for second monitor (Alt+W)"
+                  className="h-6 rounded px-2 text-[0.6875rem] font-medium text-sky-300 hover:text-sky-100 hover:bg-sky-500/20 transition cursor-pointer flex items-center gap-1 border border-sky-500/30 whitespace-nowrap"
+                >
+                  <span>⧉</span>
+                  <span className="hidden sm:inline">Pop Out</span>
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -1816,7 +1990,10 @@ export function CodeEditor({
         )}
 
         {/* Single Scrollable Drawer Content Area */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-2.5 font-sans">
+        <div
+          style={{ scrollbarGutter: 'stable', overscrollBehavior: 'contain' }}
+          className="flex-1 min-h-0 min-w-0 overflow-y-auto px-3 py-2.5 space-y-2.5 font-sans"
+        >
           {isSearchingDocs ? (
             <div className="flex items-center gap-2 text-emerald-300/85 text-xs py-2">
               <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin shrink-0" />
@@ -2088,6 +2265,9 @@ export function CodeEditor({
         borderless ? 'bg-[#1a1a1a]' : 'rounded-xl border border-[#282828] bg-[#1a1a1a] shadow-2xl'
       } text-[#eff1f6] overflow-hidden`}
     >
+      <div className="sr-only" aria-live="polite">
+        {qaResizeAnnouncement}
+      </div>
       {/* Primary Header & Sub-Header */}
       {!hideHeader && (
         <>
@@ -2301,7 +2481,11 @@ export function CodeEditor({
       {/* Editor Body with LeetCode Colors and Line Numbers */}
       <div
         className={`relative flex font-mono text-sm bg-[#1a1a1a] ${
-          fillHeight ? 'flex-1 min-h-[140px]' : ''
+          fillHeight
+            ? !isPoppedOut && (isSearchingDocs || docSearchResult || docSearchError || isQaOpen)
+              ? 'flex-1 min-h-[72px]'
+              : 'flex-1 min-h-[140px]'
+            : ''
         }`}
         style={fillHeight ? undefined : { height: resolvedHeight }}
       >
@@ -2436,7 +2620,7 @@ export function CodeEditor({
                 position: 'absolute',
                 top: floatingPillPos.top,
                 left: floatingPillPos.left,
-                zIndex: 35,
+                zIndex: 15,
                 transform: 'translate(-50%, -100%)',
               }}
               className="animate-in fade-in zoom-in-95 duration-150 pointer-events-auto select-none flex flex-wrap justify-center max-w-[95%] items-center gap-1.5"
@@ -2579,10 +2763,48 @@ export function CodeEditor({
       {/* Inline Deck Documentation Search & Local LLM Q&A Callout Tray (when NOT popped out) */}
       {!isPoppedOut && (isSearchingDocs || docSearchResult || docSearchError || isQaOpen) && (
         <div
+          ref={qaDrawerRef}
+          style={
+            qaDrawerHeight !== null
+              ? { blockSize: `${clampQaDrawerHeight(qaDrawerHeight)}px` }
+              : undefined
+          }
           className={`border-t border-emerald-500/30 bg-[#0b1411] text-xs text-emerald-100 shadow-2xl animate-in fade-in duration-200 flex flex-col min-h-0 overflow-hidden shrink-0 ${
-            fillHeight ? 'max-h-[48%]' : 'max-h-[420px]'
+            qaDrawerHeight !== null
+              ? ''
+              : fillHeight
+                ? 'max-h-[58%]'
+                : 'max-h-[480px]'
           }`}
         >
+          <button
+            type="button"
+            style={{
+              cursor: 'row-resize',
+              touchAction: 'none',
+              WebkitUserSelect: 'none',
+              userSelect: 'none',
+            }}
+            aria-label="Resize Ask Local LLM panel. Drag vertically or use Up and Down arrow keys. Press Home to reset."
+            title="Drag up or down to resize Ask Local LLM panel · Double-click to reset height"
+            onPointerDown={handleQaResizePointerDown}
+            onPointerMove={handleQaResizePointerMove}
+            onPointerUp={() => finishQaResize('Ask Local LLM panel resized')}
+            onLostPointerCapture={() => finishQaResize()}
+            onDoubleClick={() => commitQaDrawerHeight(null, 'Ask Local LLM panel reset to default height')}
+            onKeyDown={handleQaResizeKeyDown}
+            className={`group shrink-0 flex h-3 w-full items-center justify-center border-b border-emerald-500/20 bg-[#08100d] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/70 transition ${
+              isResizingQaDrawer ? 'bg-emerald-500/20' : 'hover:bg-emerald-500/10'
+            }`}
+          >
+            <span
+              className={`h-1 w-14 rounded-full transition-colors ${
+                isResizingQaDrawer
+                  ? 'bg-emerald-400'
+                  : 'bg-emerald-400/35 group-hover:bg-emerald-400/80'
+              }`}
+            />
+          </button>
           {renderDrawerContent(false)}
         </div>
       )}

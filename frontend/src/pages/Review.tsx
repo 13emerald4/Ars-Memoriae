@@ -52,6 +52,7 @@ import {
   LEXICON_HIDE_DRAG_PX,
   useWorkbenchLayout,
 } from '../hooks/useWorkbenchLayout'
+import { hiddenPanels, useHiddenPanels } from '../hooks/useHiddenPanels'
 import { useBlitzSprint } from '../hooks/useBlitzSprint'
 import DeckCardsViewer from '../components/DeckCardsViewer'
 import SavedCardsDrawer from '../components/SavedCardsDrawer'
@@ -344,6 +345,10 @@ export default function Review() {
   }, [])
 
   const workbenchLayout = useWorkbenchLayout()
+  // Panels the user removed entirely; restored from the header button next to Search.
+  const { hidden: removedPanels } = useHiddenPanels()
+  const removeLexiconPanel = useCallback(() => hiddenPanels.hide('lexicon'), [])
+  const removeConsolePanel = useCallback(() => hiddenPanels.hide('console'), [])
   const workbenchContainerRef = useRef<HTMLDivElement>(null)
   const tiledContainerRef = useRef<HTMLDivElement>(null)
   const workbenchRowRef = useRef<HTMLDivElement>(null)
@@ -2760,55 +2765,60 @@ export default function Review() {
                 onResetHeight={workbenchLayout.resetClassicCardHeight}
               />
             </div>
-            <div className="hidden xl:flex items-stretch self-stretch">
-              <ResizableSplitter
-                direction="horizontal"
-                ariaLabel="Resize lexicon panel width"
-                valueNow={workbenchLayout.lexiconWidth}
-                valueMin={160}
-                valueMax={1400}
-                liveReadout={`${workbenchLayout.lexiconWidth}px`}
-                onResize={(delta) => workbenchLayout.handleLexiconWidthResize(delta, 'right')}
-                onDoubleClick={workbenchLayout.resetLexiconWidth}
-                collapseTooltip="Drag to resize Lexicon width (Double-click to reset)"
-              />
-            </div>
-            <aside
-              ref={lessonGateLexiconRef}
-              style={{ ['--lexicon-w' as string]: `${workbenchLayout.lexiconWidth}px` } as React.CSSProperties}
-              className="relative w-full xl:basis-[var(--lexicon-w)] xl:shrink-0 xl:grow-0 xl:sticky xl:top-16"
-            >
-              <MarginLexiconPanel
-                cardId={item.id}
-                deckId={item.kind === 'card' ? item.deck_or_source_id : null}
-                deckName={item.deck_name}
-                thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
-                cardFront={item.front}
-                cardBack={item.back}
-                initialGlosses={item.lexicon_glosses}
-                onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
-                codeLanguage={codeLanguage}
-                heightPx={workbenchLayout.lexiconHeight}
-              />
-              <AllSidesResizeHandles
-                label="lexicon panel"
-                sideClassName="hidden xl:flex"
-                cornerClassName="hidden xl:flex"
-                widthReadout={`${workbenchLayout.lexiconWidth}px`}
-                heightReadout={
-                  workbenchLayout.lexiconHeight !== null
-                    ? `${workbenchLayout.lexiconHeight}px`
-                    : 'Auto'
-                }
-                onResizeWidth={(deltaW) => workbenchLayout.handleLexiconWidthDelta(deltaW)}
-                onResizeHeight={(deltaH) => {
-                  const curH = lessonGateLexiconRef.current?.getBoundingClientRect().height || 480
-                  workbenchLayout.handleLexiconHeightResize(deltaH, curH)
-                }}
-                onResetWidth={workbenchLayout.resetLexiconWidth}
-                onResetHeight={workbenchLayout.resetLexiconHeight}
-              />
-            </aside>
+            {!removedPanels.lexicon && (
+              <>
+                <div className="hidden xl:flex items-stretch self-stretch">
+                  <ResizableSplitter
+                    direction="horizontal"
+                    ariaLabel="Resize lexicon panel width"
+                    valueNow={workbenchLayout.lexiconWidth}
+                    valueMin={160}
+                    valueMax={1400}
+                    liveReadout={`${workbenchLayout.lexiconWidth}px`}
+                    onResize={(delta) => workbenchLayout.handleLexiconWidthResize(delta, 'right')}
+                    onDoubleClick={workbenchLayout.resetLexiconWidth}
+                    collapseTooltip="Drag to resize Lexicon width (Double-click to reset)"
+                  />
+                </div>
+                <aside
+                  ref={lessonGateLexiconRef}
+                  style={{ ['--lexicon-w' as string]: `${workbenchLayout.lexiconWidth}px` } as React.CSSProperties}
+                  className="relative w-full xl:basis-[var(--lexicon-w)] xl:shrink-0 xl:grow-0 xl:sticky xl:top-16"
+                >
+                  <MarginLexiconPanel
+                    cardId={item.id}
+                    deckId={item.kind === 'card' ? item.deck_or_source_id : null}
+                    deckName={item.deck_name}
+                    thematicNature={item.card_thematic_nature || item.deck_thematic_nature}
+                    cardFront={item.front}
+                    cardBack={item.back}
+                    initialGlosses={item.lexicon_glosses}
+                    onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
+                    codeLanguage={codeLanguage}
+                    heightPx={workbenchLayout.lexiconHeight}
+                    onRemove={removeLexiconPanel}
+                  />
+                  <AllSidesResizeHandles
+                    label="lexicon panel"
+                    sideClassName="hidden xl:flex"
+                    cornerClassName="hidden xl:flex"
+                    widthReadout={`${workbenchLayout.lexiconWidth}px`}
+                    heightReadout={
+                      workbenchLayout.lexiconHeight !== null
+                        ? `${workbenchLayout.lexiconHeight}px`
+                        : 'Auto'
+                    }
+                    onResizeWidth={(deltaW) => workbenchLayout.handleLexiconWidthDelta(deltaW)}
+                    onResizeHeight={(deltaH) => {
+                      const curH = lessonGateLexiconRef.current?.getBoundingClientRect().height || 480
+                      workbenchLayout.handleLexiconHeightResize(deltaH, curH)
+                    }}
+                    onResetWidth={workbenchLayout.resetLexiconWidth}
+                    onResetHeight={workbenchLayout.resetLexiconHeight}
+                  />
+                </aside>
+              </>
+            )}
           </div>
         </div>
       )
@@ -3727,7 +3737,7 @@ export default function Review() {
             </div>
 
             {/* Splitter between Editor and Console */}
-            {!workbenchLayout.consoleCollapsed && (
+            {!workbenchLayout.consoleCollapsed && !removedPanels.console && (
               isRightDock ? (
                 <div className="hidden lg:flex items-stretch shrink-0">
                   <ResizableSplitter
@@ -3782,8 +3792,8 @@ export default function Review() {
               )
             )}
 
-            {/* Console Section (Docked Right vs Docked Bottom) */}
-            {isRightDock ? (
+            {/* Console Section (Docked Right vs Docked Bottom) — omitted entirely when removed */}
+            {removedPanels.console ? null : isRightDock ? (
               workbenchLayout.consoleCollapsed ? (
                 <div
                   onClick={workbenchLayout.toggleConsoleCollapsed}
@@ -3798,6 +3808,18 @@ export default function Review() {
                   <span className="text-[0.6875rem] font-mono [writing-mode:vertical-rl] tracking-wider font-semibold">
                     Testcases Console
                   </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      removeConsolePanel()
+                    }}
+                    aria-label="Remove the Testcases Console (restore it from the header)"
+                    title="Remove console — restore it from the header button next to Search"
+                    className="relative z-30 mt-auto rounded p-1 text-xs text-slate-500 hover:text-rose-300 hover:bg-[#2a2a2a] cursor-pointer"
+                  >
+                    ✕
+                  </button>
                   {codeRunResult && (
                     <span
                       className={`w-2 h-2 rounded-full ${
@@ -3829,6 +3851,7 @@ export default function Review() {
                     submitting={grading}
                     dockPosition="right"
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
+                    onRemove={removeConsolePanel}
                     flush={inPopout}
                   />
                   {!inPopout && (
@@ -3899,6 +3922,15 @@ export default function Review() {
                     >
                       Expand ▲
                     </button>
+                    <button
+                      type="button"
+                      onClick={removeConsolePanel}
+                      aria-label="Remove the Testcases Console (restore it from the header)"
+                      title="Remove console — restore it from the header button next to Search"
+                      className="relative z-30 rounded px-1.5 py-0.5 text-xs text-slate-500 hover:text-rose-300 hover:bg-[#2a2a2a] cursor-pointer"
+                    >
+                      ✕
+                    </button>
                   </div>
                 </div>
               ) : inPopout ? (
@@ -3912,6 +3944,7 @@ export default function Review() {
                     submitting={grading}
                     dockPosition="bottom"
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
+                    onRemove={removeConsolePanel}
                     flush={true}
                     heightPx={workbenchLayout.consoleHeight}
                   />
@@ -3928,6 +3961,7 @@ export default function Review() {
                     dockPosition="bottom"
                     heightPx={workbenchLayout.consoleHeight}
                     onToggleCollapse={workbenchLayout.toggleConsoleCollapsed}
+                    onRemove={removeConsolePanel}
                   />
                   <AllSidesResizeHandles
                     label="testcases console"
@@ -4331,17 +4365,42 @@ export default function Review() {
           </div>
 
           <div className="flex items-center gap-3 text-slate-400">
-            <button
-              type="button"
-              onClick={() => toggleReviewModule('lexiconMargin')}
-              className={`text-xs transition-colors whitespace-nowrap cursor-pointer ${
-                wsConfig.reviewModules.lexiconMargin
-                  ? 'text-sky-300 hover:text-sky-200'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {wsConfig.reviewModules.lexiconMargin ? 'Hide Lexicon Panel' : 'Show Lexicon Panel'}
-            </button>
+            {(() => {
+              const inSplitWorkbench = isCodeCard && layoutMode === 'split'
+              const lexiconPanelVisible = inSplitWorkbench
+                ? !removedPanels.lexicon
+                : wsConfig.reviewModules.lexiconMargin &&
+                  wsConfig.lexiconDockSide !== 'hidden' &&
+                  !removedPanels.lexicon
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (inSplitWorkbench) {
+                      if (removedPanels.lexicon) {
+                        hiddenPanels.show('lexicon')
+                      } else {
+                        hiddenPanels.hide('lexicon')
+                      }
+                    } else if (removedPanels.lexicon) {
+                      hiddenPanels.show('lexicon')
+                      if (!wsConfig.reviewModules.lexiconMargin) {
+                        toggleReviewModule('lexiconMargin')
+                      }
+                    } else {
+                      toggleReviewModule('lexiconMargin')
+                    }
+                  }}
+                  className={`text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                    lexiconPanelVisible
+                      ? 'text-sky-300 hover:text-sky-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {lexiconPanelVisible ? 'Hide Lexicon Panel' : 'Show Lexicon Panel'}
+                </button>
+              )
+            })()}
             <span aria-hidden="true" className="text-slate-700">·</span>
             <button
               type="button"
@@ -5146,6 +5205,7 @@ export default function Review() {
                       result={result}
                       hasTestCode={Boolean(testCode.trim())}
                       codeLanguage={codeLanguage}
+                      deckId={item.deck_or_source_id}
                       onInputChange={setDiscussInput}
                       onAsk={(q) => void askAboutAnswer(q)}
                       onClear={() => {
@@ -5541,18 +5601,7 @@ export default function Review() {
             </div>
 
             {/* Right Margin: Concordance, Lexicon & Persistent Card Memory */}
-            {!isIdePoppedOut && workbenchLayout.lexiconHidden && (
-              <button
-                type="button"
-                onClick={() => workbenchLayout.setLexiconHidden(false)}
-                className="fixed right-0 top-1/2 z-30 -translate-y-1/2 flex h-28 w-3 items-center justify-center rounded-l-md border border-r-0 border-sky-500/40 bg-sky-950/80 text-[0.5625rem] text-sky-300 shadow-lg transition-all hover:w-6 hover:bg-sky-900"
-                title="Show the lexicon panel"
-                aria-label="Show the lexicon panel"
-              >
-                <span aria-hidden="true">‹</span>
-              </button>
-            )}
-            {!isIdePoppedOut && !workbenchLayout.lexiconHidden && (
+            {!isIdePoppedOut && !removedPanels.lexicon && (
               <>
                 {!workbenchMarginCollapsed && (
                   <div className="hidden xl:flex items-stretch self-stretch mx-1">
@@ -5595,6 +5644,7 @@ export default function Review() {
                     codeLanguage={codeLanguage}
                     heightPx={workbenchMarginCollapsed ? undefined : workbenchLayout.lexiconHeight}
                     forceExpandSignal={lexiconExpandSignal}
+                    onRemove={removeLexiconPanel}
                     onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
                   />
                   {workbenchMarginCollapsed ? (
@@ -5603,7 +5653,7 @@ export default function Review() {
                         edge="right"
                         className="hidden xl:flex"
                         ariaLabel="Drag right to hide the lexicon panel"
-                        tooltip="Drag right to hide the lexicon (bring it back with the tab on the right edge)"
+                        tooltip="Drag right to remove the lexicon (bring it back with the header button next to Search)"
                         onResizeStart={() => {
                           lexiconEdgeDragRef.current = { startWidth: 0, totalDx: 0, done: false }
                         }}
@@ -5612,7 +5662,7 @@ export default function Review() {
                           drag.totalDx += dx
                           if (!drag.done && drag.totalDx >= LEXICON_HIDE_DRAG_PX) {
                             drag.done = true
-                            workbenchLayout.setLexiconHidden(true)
+                            removeLexiconPanel()
                           }
                         }}
                       />
@@ -5681,7 +5731,9 @@ export default function Review() {
                   ? ''
                   : getCanvasMaxWidthClass(
                       wsConfig.canvasWidth,
-                      wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden',
+                      wsConfig.reviewModules.lexiconMargin &&
+                        wsConfig.lexiconDockSide !== 'hidden' &&
+                        !removedPanels.lexicon,
                     )
               } ${
                 workbenchLayout.classicCardHeight !== null ? 'overflow-y-auto scroll-stable' : ''
@@ -5704,7 +5756,9 @@ export default function Review() {
                 onResizeWidth={(deltaW) => {
                   const curW = classicCardRef.current?.getBoundingClientRect().width || 820
                   const mult =
-                    wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden'
+                    wsConfig.reviewModules.lexiconMargin &&
+                    wsConfig.lexiconDockSide !== 'hidden' &&
+                    !removedPanels.lexicon
                       ? 1
                       : 2
                   workbenchLayout.handleClassicCardWidthResize(deltaW * mult, curW)
@@ -6886,14 +6940,17 @@ export default function Review() {
                         )
                       )}
                     </div>
-                    <CodeTestConsole
-                      testCases={item.test_cases || []}
-                      runResult={codeRunResult}
-                      running={codeRunning}
-                      onRun={handleRunReviewCode}
-                      onSubmit={() => requestCodeGrade()}
-                      submitting={grading}
-                    />
+                    {!removedPanels.console && (
+                      <CodeTestConsole
+                        testCases={item.test_cases || []}
+                        runResult={codeRunResult}
+                        running={codeRunning}
+                        onRun={handleRunReviewCode}
+                        onSubmit={() => requestCodeGrade()}
+                        submitting={grading}
+                        onRemove={removeConsolePanel}
+                      />
+                    )}
                   </div>
                 ) : (
                   <>
@@ -7165,6 +7222,7 @@ export default function Review() {
                     result={result}
                     hasTestCode={Boolean(testCode.trim())}
                     codeLanguage={codeLanguage}
+                    deckId={item.deck_or_source_id}
                     onInputChange={setDiscussInput}
                     onAsk={(q) => void askAboutAnswer(q)}
                     onClear={() => {
@@ -7327,7 +7385,7 @@ export default function Review() {
             </div>
 
             {/* Optional Dockable Margin: Concordance, Lexicon & Persistent Card Memory */}
-            {wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden' && (
+            {wsConfig.reviewModules.lexiconMargin && wsConfig.lexiconDockSide !== 'hidden' && !removedPanels.lexicon && (
               <>
                 <div className="hidden xl:flex items-stretch self-stretch mx-1">
                   <ResizableSplitter
@@ -7363,6 +7421,7 @@ export default function Review() {
                     onGlossesUpdated={(updatedGlosses) => applyGlossesToCard(item.id, updatedGlosses)}
                     codeLanguage={codeLanguage}
                     heightPx={workbenchLayout.lexiconHeight}
+                    onRemove={removeLexiconPanel}
                   />
                   <AllSidesResizeHandles
                     label="lexicon panel"

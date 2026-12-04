@@ -55,13 +55,21 @@ html[data-oled='true'] {
        anchor target or a control reached with Tab is scrolled to the very top
        of the viewport, underneath them. */
     scroll-padding-top: 7rem;
+    overscroll-behavior-y: none;
   }
   body {
     @apply bg-ink text-slate-200 antialiased;
     font-family: var(--font-sans);
     font-size: var(--app-font-size, 16px);
     background-color: var(--theme-bg-canvas, #0f1117);
+    overscroll-behavior-y: none;
     transition: background-color 0.35s ease, border-color 0.35s ease, font-size 0.2s ease;
+  }
+  /* Clip out-of-flow/absolute overflow at the app root without creating a scroll
+     container (preserving viewport-level position: sticky on header & Lexicon rail). */
+  #root {
+    position: relative;
+    overflow: clip;
   }
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']) {
@@ -117,14 +125,14 @@ html[data-oled='true'] {
     scrollbar-gutter: stable;
   }
 
-  /* Draggable panel edge & corner hit targets (expanded for coarse pointers) */
+  /* Draggable panel edge & corner hit targets (expanded for coarse pointers).
+     Length along the edge is driven by inset utilities (`top-* bottom-*` / `left-* right-*`)
+     so the hit zone never extends past the panel's bounds. */
   .resize-edge-hit-x {
     inline-size: 12px;
-    block-size: 100%;
   }
   .resize-edge-hit-y {
     block-size: 12px;
-    inline-size: 100%;
   }
   .resize-corner-hit {
     inline-size: 18px;

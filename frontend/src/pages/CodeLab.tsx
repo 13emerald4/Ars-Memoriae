@@ -20,6 +20,7 @@ import { Empty, ErrorNote, Section, Spinner } from '../components/ui'
 import { useTheme } from '../components/ThemeContext'
 import { useWorkspace } from '../components/WorkspaceContext'
 import { useAuth } from '../hooks/useAuth'
+import { hiddenPanels, useHiddenPanels } from '../hooks/useHiddenPanels'
 import { useSplitPaneLayout } from '../hooks/useSplitPaneLayout'
 
 const BLIND75_CATEGORIES = [
@@ -69,6 +70,7 @@ export default function CodeLab() {
 
   const { setCognitiveContext } = useTheme()
   const { config: wsConfig, toggleCodeLabModule } = useWorkspace()
+  const { hidden: removedPanels } = useHiddenPanels()
   const splitLayout = useSplitPaneLayout('memorization.codeLabLayout', {
     leftWidthPercent: 48,
     editorHeight: 440,
@@ -542,10 +544,19 @@ export default function CodeLab() {
 
           <button
             type="button"
-            onClick={() => toggleCodeLabModule('testConsole')}
-            aria-pressed={wsConfig.codeLabModules.testConsole}
+            onClick={() => {
+              if (removedPanels.console) {
+                hiddenPanels.show('console')
+                if (!wsConfig.codeLabModules.testConsole) {
+                  toggleCodeLabModule('testConsole')
+                }
+              } else {
+                toggleCodeLabModule('testConsole')
+              }
+            }}
+            aria-pressed={wsConfig.codeLabModules.testConsole && !removedPanels.console}
             className={`hidden md:flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-              wsConfig.codeLabModules.testConsole
+              wsConfig.codeLabModules.testConsole && !removedPanels.console
                 ? 'border-[#3a3a3a] bg-[#262626] text-[#eff1f6]'
                 : 'border-[#2d2d2d] bg-[#1e1e1e] text-[#a3a3a3] hover:text-[#eff1f6]'
             }`}
@@ -971,7 +982,7 @@ export default function CodeLab() {
               </div>
 
               {/* Test Console Container (modular) */}
-              {wsConfig.codeLabModules.testConsole && (
+              {wsConfig.codeLabModules.testConsole && !removedPanels.console && (
                 <>
                   <div className="my-1">
                     <ResizableSplitter
@@ -997,6 +1008,7 @@ export default function CodeLab() {
                       hideActions
                       heightPx={splitLayout.consoleHeight}
                       onToggleCollapse={() => toggleCodeLabModule('testConsole')}
+                      onRemove={() => hiddenPanels.hide('console')}
                     />
                     <AllSidesResizeHandles
                       label="test console"

@@ -1,26 +1,26 @@
 # Graph Report - Ars-Memoriae  (2026-12-03)
 
 ## Corpus Check
-- 402 files · ~1,030,888 words
+- 404 files · ~1,033,903 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 44 file(s) not represented in the graph (top: .tex 13, .css 9, .bat 8)
 
 ## Summary
-- 5944 nodes · 14698 edges · 289 communities (198 shown, 91 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 582 edges (avg confidence: 0.89)
+- 5966 nodes · 14757 edges · 316 communities (198 shown, 118 thin omitted)
+- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 586 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `798cadde`
+- Built from commit: `1068c868`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - Tree.tsx
 - llmDiagnostics.ts
-- utils/storage.ts
+- ref_react
 - models/__init__.py
-- CodeEditor.tsx
+- DeckCardsViewer.tsx
 - types.ts
 - Review.tsx
 - json
@@ -34,45 +34,45 @@
 - routers/code_practice.py
 - occlusion_payload
 - tutor_service.py
-- Feedback.tsx
+- RichText
 - bootstrap.min.js
 - test_grading.py
 - useWorkbenchLayout.ts
 - code_runner_service.py
 - space_sisters
-- schemas/review.py
+- run_code
 - sqlalchemy
 - test_lexicon.py
 - session_service.py
 - queue_service.py
 - learning_analytics_service.py
-- SessionTimer.tsx
-- grade_for_score
+- routers/review.py
+- test_grading.py
 - W
-- leaks_reference_answer
+- schemas/review.py
 - _start
 - make_field_plot.py
 - cs
 - test_memory_athlete.py
-- test_lessons.py
+- user_for_claims
 - test_review_regressions.py
 - models/__init__.py
 - test_review_loop.py
 - test_plugins.py
 - _deck_node
 - find
-- asyncio
+- sync.py
 - ._generate_ollama
 - test_code_practice.py
 - split_solution_and_reference_tests
 - format_question_with_code_blocks
 - accept_leech_suggestion
 - frontend/package.json
-- .discuss_graded_answer
+- scheduler.py
 - socraticLessonService.ts
 - build_mt3_decks.py
 - On
-- .for_user
+- render
 - change_password
 - CLAUDE.md
 - similarity
@@ -82,14 +82,14 @@
 - test_documents.py
 - socraticGuideParser.ts
 - routers/tree.py
-- MarginLexiconPanel.tsx
+- CodeEditor.tsx
 - mobile/package.json
 - test_incremental_reading.py
 - test_json_import.py
 - xt
-- deps.py
+- bank
 - GradingUnavailable
-- candidate_pool_size
+- test_performance.py
 - tree_service.py
 - day_key
 - mobile/App.tsx
@@ -114,7 +114,7 @@
 - export_all
 - Settings.tsx
 - test_security.py
-- build_la_lab_decks.py
+- code_ai_service.py
 - review_allowance
 - TestEscalation
 - st
@@ -158,17 +158,17 @@
 - FSRSService
 - exhaustive-deck-curriculum-audit.md
 - JavaScript & TypeScript: Zero to Mastery — study guides
-- update_cpsc210_la_socratic_lessons.py
+- generate_remediation
 - logicGuard.ts
 - DeckStatsAccumulator
 - auth.py
 - build_tree
-- attach_failure_memories
+- ComposedItem
 - get_contrast_drill
 - pytest
-- format_latency
+- dialogs.tsx
 - ReviewScreen.tsx
-- rendering.py
+- .test_generate_ollama_evicts_other_loaded_models
 - test_update_prompt.py
 - code_score_service.py
 - Beyond the Stopwatch: Evaluating NFL Prospects via Continuous Speed Densities, Newtonian Mechanics, and Gamma-Over-Expected
@@ -179,42 +179,68 @@
 - fake_dns
 - test_first_account_can_always_register
 - REPORT_files/libs/quarto-html/popper.min.js
-- parse_json
+- GradingService
 - _start
 - qn
-- classify
-- TestReviewIntegration
-- routers/review.py
+- _confirm_review
 - validate_grading_model_name
+- 0001_initial.py
+- reset
 - SyncManager
 - test_velocity.py
-- scan_user
+- upload_media
 - test_deck_stats.py
 - MobileSyncService
-- useReviewDeckViewer.ts
+- Deck
 - .test_pull_succeeds_for_allowed_model
-- _confirm_review
+- format_latency
 - TestDeleteTree
-- remediate_cpsc210_cards.py
-- VramExhaustedError
+- fsrs_service.py
+- test_vram_fallback.py
 - Ars Memoriae — Mobile App (iOS & Android)
-- .test_ollama_clients_set_trust_env_by_loopback_host
-- split_extract
+- TestSessionLifecycle
+- 0027_tutor_sessions.py
 - Part 2: Abstraction
 - Part 3: Evolution
 - Result
-- get_card_analytics
+- test_generate_antigravity_surfaces_signin_error
 - 3. Checking Invariants
-- fake_ollama
+- .test_generate_antigravity_retries_on_empty_conversation_id
 - package.json
 - mobile/tsconfig.json
-- test_session_stays_small_and_counts_stay_honest
+- package_release.py
 - vite-env.d.ts
 - spartan.md
+- socratic_guide
+- test_hierarchical_subdecks.py
 - setup_mac_m1.sh
 - start.sh
 - stop.sh
+- slots_for
+- TestBankTotals
+- 0002_sister_pairs.py
+- 0004_knowledge_tree.py
 - memorization-backend
+- 0005_card_references.py
+- 0006_source_for_reading.py
+- 0008_mastery_gating.py
+- 0010_mastery_velocity.py
+- 0011_session_reflection.py
+- 0012_learning_analytics.py
+- 0016_lexicon_cache.py
+- 0018_module_visibility.py
+- 0019_deck_and_card_documentation.py
+- 0021_deck_position.py
+- 0022_user_tutorial_completed.py
+- 0023_card_lexicon_glosses.py
+- 0024_card_position.py
+- 0025_neuroscience_enhancements.py
+- 0026_user_token_version.py
+- 0030_code_grade_attempts.py
+- 0031_grading_rubrics.py
+- _security_headers
+- render_cloze
+- .test_another_users_session_cannot_be_finished
 - xt
 - qi
 - REPORT_files/libs/quarto-html/quarto.js
@@ -260,7 +286,7 @@
 ## God Nodes (most connected - your core abstractions)
 1. `GradingService` - 136 edges
 2. `parse_uuid()` - 98 edges
-3. `Review()` - 94 edges
+3. `Review()` - 95 edges
 4. `GradingUnavailable` - 80 edges
 5. `Deck` - 75 edges
 6. `User` - 69 edges
@@ -284,51 +310,51 @@
 ## Import Cycles
 - 2-file cycle: `frontend/src/components/LexiconContext.tsx -> frontend/src/components/LexiconPopover.tsx -> frontend/src/components/LexiconContext.tsx`
 
-## Communities (289 total, 91 thin omitted)
+## Communities (316 total, 118 thin omitted)
 
 ### Community 0 - "Tree.tsx"
-Cohesion: 0.07
-Nodes (40): Card, DeckStats, TreeNode, DropdownDeckNode, CompactDeckDistributionBars(), DeckReviewStatsBarProps, DIFFICULTY_CONFIG, RATING_CONFIG (+32 more)
+Cohesion: 0.10
+Nodes (30): Card, TreeNode, CompactDeckDistributionBars(), ChevronIcon(), DropPosition, formatTreeCardTitle(), KnowledgeTree(), KnowledgeTreeNode (+22 more)
 
 ### Community 1 - "llmDiagnostics.ts"
 Cohesion: 0.08
 Nodes (46): ApiError, patch(), post(), request(), LlmDiagnosticsResponse, LlmEngineStatusResponse, LlmPingResponse, VramMetrics (+38 more)
 
-### Community 2 - "utils/storage.ts"
-Cohesion: 0.13
-Nodes (19): dialogs, AllSidesResizeHandlesProps, CURSOR_FOR_EDGE, PanelEdge, PanelEdgeHandle(), PanelEdgeHandleProps, clampDrawerWidth(), formatRelativeTime() (+11 more)
+### Community 2 - "ref_react"
+Cohesion: 0.06
+Nodes (38): api, token, UNAUTHORIZED_EVENT, ALL_GENERATION_MODEL_OPTIONS, LearningAnalytics, Stats, TutorMessage, TutorSessionOut (+30 more)
 
 ### Community 3 - "models/__init__.py"
-Cohesion: 0.05
-Nodes (47): Card, CardReference, Deck, Import, Note, import_history(), import_json(), default_note_type() (+39 more)
+Cohesion: 0.06
+Nodes (40): Card, CardReference, Deck, Import, Note, import_history(), import_json(), default_note_type() (+32 more)
 
-### Community 4 - "CodeEditor.tsx"
-Cohesion: 0.08
-Nodes (48): DeckDocMessage, ExplainCodeSelectionResponse, AnswerComparisonProps, CODE_TOKEN_REGEX, computeTokenDiff(), wordMatches(), CONTRACTIONS, DiffStats (+40 more)
+### Community 4 - "DeckCardsViewer.tsx"
+Cohesion: 0.06
+Nodes (53): CardReference, DeckDocumentOut, DeckStats, Lesson, LessonDifficulty, AnswerComparison(), AnswerComparisonProps, CODE_TOKEN_REGEX (+45 more)
 
 ### Community 5 - "types.ts"
-Cohesion: 0.03
-Nodes (99): API_BASE, RequestOptions, token, UNAUTHORIZED_EVENT, AcceptDeckResponse, ALL_GENERATION_MODEL_OPTIONS, AnswerDiscussRequest, AnswerDiscussResponse (+91 more)
+Cohesion: 0.04
+Nodes (84): API_BASE, RequestOptions, AcceptDeckResponse, AnswerDiscussRequest, AnswerDiscussResponse, ANTIGRAVITY_MODEL_PREFIX, AntigravityModelOption, AskDeckQuestionRequest (+76 more)
 
 ### Community 6 - "Review.tsx"
-Cohesion: 0.04
-Nodes (103): mediaUrl(), newReviewAttemptId(), AnswerDiscussTurn, Deck, getModelDisplayInfo(), Grade, GRADES, isAllowedGradingModel() (+95 more)
+Cohesion: 0.05
+Nodes (82): newReviewAttemptId(), getModelDisplayInfo(), Grade, isAllowedGradingModel(), isAntigravityModel(), QueueItem, RunCodeResponse, SessionSummary (+74 more)
 
 ### Community 7 - "json"
-Cohesion: 0.07
-Nodes (21): determine_tier(), update_database(), update_onedrive_files(), build_deck(), make_uuid(), make_backup(), run(), show() (+13 more)
+Cohesion: 0.05
+Nodes (37): _uuid(), _format_execution_summary(), _count_words(), sanitize_for_prompt(), determine_tier(), update_database(), update_onedrive_files(), build_deck() (+29 more)
 
 ### Community 8 - "schemas/graph.py"
 Cohesion: 0.09
-Nodes (21): ConceptEdge, auto_discover_associative_edges(), create_concept_edge(), delete_concept_edge(), get_concept_graph(), get_related_cards_via_spreading_activation(), _owned_card(), AutoLinkResult (+13 more)
+Nodes (22): ConceptEdge, SisterPair, auto_discover_associative_edges(), create_concept_edge(), delete_concept_edge(), get_concept_graph(), get_related_cards_via_spreading_activation(), _owned_card() (+14 more)
 
 ### Community 9 - "MemoryStore"
 Cohesion: 0.15
 Nodes (8): buildLearningAnalytics(), AuthedRequest, buildCardsFromNote(), hashPassword(), loadJsonFile(), MemoryStore, newId(), UserRecord
 
 ### Community 10 - "decks.py"
-Cohesion: 0.07
-Nodes (49): add_card_lexicon_gloss(), auto_generate_memory_palace(), card_out(), clear_memory_palace(), create_deck(), create_note(), create_note_type(), deck_all_cards_run_items() (+41 more)
+Cohesion: 0.08
+Nodes (41): add_card_lexicon_gloss(), auto_generate_memory_palace(), card_out(), clear_memory_palace(), create_deck(), create_note(), create_note_type(), deck_all_cards_run_items() (+33 more)
 
 ### Community 11 - "store.ts"
 Cohesion: 0.15
@@ -339,28 +365,28 @@ Cohesion: 0.08
 Nodes (54): c(), e(), h(), o(), p(), r(), v(), b() (+46 more)
 
 ### Community 13 - "routers/documents.py"
-Cohesion: 0.09
-Nodes (17): CardLesson, accept_deck(), _distinct_locators(), generate_deck(), _owned_source(), upload_document(), AcceptDeckRequest, AcceptDeckResponse (+9 more)
+Cohesion: 0.06
+Nodes (20): CardLesson, accept_deck(), _distinct_locators(), generate_deck(), _owned_source(), upload_document(), sync_status(), AcceptDeckRequest (+12 more)
 
 ### Community 14 - "test_socratic_guide.py"
 Cohesion: 0.09
 Nodes (6): TestGuideEndpoint, fake_ask(), fail_ask(), TestLeakGuard, fake_generate(), TestSocraticLineHint
 
 ### Community 15 - "routers/code_practice.py"
-Cohesion: 0.15
-Nodes (26): code_stats(), _interval_bucket(), AskDeckQuestionRequest, AskDeckQuestionResponse, CategoryProgression, CodeLeechOut, CodeProblemOut, CodeProblemSummary (+18 more)
+Cohesion: 0.13
+Nodes (25): CodeSubmission, code_stats(), _interval_bucket(), run_code(), _runnable_language(), socratic_hint(), submit_code(), AskDeckQuestionRequest (+17 more)
 
 ### Community 16 - "occlusion_payload"
-Cohesion: 0.15
+Cohesion: 0.16
 Nodes (4): occlusion_payload(), render_image_occlusion(), shapes_of(), TestOcclusionRendering
 
 ### Community 17 - "tutor_service.py"
 Cohesion: 0.06
 Nodes (50): TutorSession, utcnow(), create_session(), delete_session(), get_session(), list_sessions(), _load_user_session(), patch_session() (+42 more)
 
-### Community 18 - "Feedback.tsx"
-Cohesion: 0.06
-Nodes (41): CardAnalytics, CodeScoreAxisSummary, CodeScoreHistory, DeckDocumentOut, Lesson, CardAnalyticsModal(), CardAnalyticsModalProps, formatLatencyMinSec() (+33 more)
+### Community 18 - "RichText"
+Cohesion: 0.10
+Nodes (28): mediaUrl(), AnswerDiscussTurn, CardAnalytics, CodeScoreAxisSummary, CodeScoreHistory, CardAnalyticsModal(), CardAnalyticsModalProps, formatLatencyMinSec() (+20 more)
 
 ### Community 19 - "bootstrap.min.js"
 Cohesion: 0.08
@@ -368,87 +394,87 @@ Nodes (48): Ae(), be(), Ce(), D(), De(), di(), $e(), Ee() (+40 more)
 
 ### Community 20 - "test_grading.py"
 Cohesion: 0.05
-Nodes (13): get_settings(), Settings, build_prompt(), _normalize_result(), parse_score(), TestPromptAndRubricResolution, TestAntigravityGenerate, TestProfiles (+5 more)
+Nodes (13): get_settings(), Settings, build_prompt(), _normalize_result(), TestPromptAndRubricResolution, TestProfiles, TestReviewIntegration, boom() (+5 more)
 
 ### Community 21 - "useWorkbenchLayout.ts"
 Cohesion: 0.19
 Nodes (27): DEFAULT_SPLIT_PANE_LAYOUT, SPLIT_PANE_BOUNDS, applyClassicCardHeightResize(), applyClassicCardWidthResize(), applyConsoleBottomResize(), applyConsoleHeightResize(), applyConsoleWidthResize(), applyEditorHeightResize() (+19 more)
 
 ### Community 22 - "code_runner_service.py"
-Cohesion: 0.09
-Nodes (16): _communicate(), _communicate_sync(), _drain_capped(), _failure(), _kill_tree(), _kill_tree_pid(), _OutputLimitExceeded, _posix_limits() (+8 more)
+Cohesion: 0.10
+Nodes (14): _communicate(), _communicate_sync(), _drain_capped(), _failure(), _kill_tree(), _kill_tree_pid(), _OutputLimitExceeded, _posix_limits() (+6 more)
 
 ### Community 23 - "space_sisters"
 Cohesion: 0.27
 Nodes (5): _as_uuid(), space_sisters(), _spaced_slot(), _item(), TestSpacing
 
-### Community 24 - "schemas/review.py"
-Cohesion: 0.13
-Nodes (23): AnswerDiscussResponse, AnswerDiscussTurn, CodeScoreAxisSummary, CodeScoreHistory, CodeScorePoint, ConfirmReviewResponse, ContrastDrillResponse, GenerateMnemonicResponse (+15 more)
+### Community 24 - "run_code"
+Cohesion: 0.16
+Nodes (23): _type_check_options(), run_code(), _graded(), test_a_lookalike_object_is_not_decoded(), test_a_type_error_caps_the_score_in_the_hard_band(), test_accepted_runs_keep_their_floor(), test_check_expect_catches_ieee754_drift(), test_enum_and_parameter_properties_run() (+15 more)
 
 ### Community 25 - "sqlalchemy"
-Cohesion: 0.03
-Nodes (31): upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), upgrade(), upgrade() (+23 more)
+Cohesion: 0.15
+Nodes (7): upgrade(), upgrade(), upgrade(), downgrade(), upgrade(), upgrade(), upgrade()
 
 ### Community 26 - "test_lexicon.py"
-Cohesion: 0.22
+Cohesion: 0.21
 Nodes (7): test_lexicon_cross_tenant_card_rejected(), test_lexicon_nonexistent_and_invalid_card_rejected(), test_lexicon_unauthenticated_rejected(), test_lookup_binary_approximations_curated(), test_lookup_custom_term_with_mocked_llm(), mock_generate(), test_lookup_non_cs_deck_does_not_force_programming()
 
 ### Community 27 - "session_service.py"
-Cohesion: 0.09
-Nodes (23): StudySession, bank(), finish(), _out(), reflect(), start(), BankOut, SessionFinish (+15 more)
+Cohesion: 0.17
+Nodes (12): _aware(), bank_totals(), BankTotals, close_stale(), count_reviews_between(), current_session(), finish_session(), live_progress() (+4 more)
 
 ### Community 28 - "queue_service.py"
-Cohesion: 0.08
-Nodes (36): attach_card_progression(), attach_references(), _aware(), _card_item(), compose_deck_all_cards_run_queue(), dfs(), compose_deck_persist_queue(), compose_due_date_only() (+28 more)
+Cohesion: 0.11
+Nodes (27): _aware(), compose_due_date_only(), compose_session(), count_eligible_extracts(), _counts_today(), deck_scope(), _DueRankRow, _effective_priority_sql() (+19 more)
 
 ### Community 29 - "learning_analytics_service.py"
-Cohesion: 0.18
-Nodes (20): CalibrationBucket, ChronotypeHour, ChronotypeOut, DesirableDifficultyOut, DiscriminatedCard, EWMAScore, FatiguePoint, ItemDiscriminationOut (+12 more)
+Cohesion: 0.20
+Nodes (17): CalibrationBucket, ChronotypeHour, ChronotypeOut, DesirableDifficultyOut, DiscriminatedCard, EWMAScore, FatiguePoint, ItemDiscriminationOut (+9 more)
 
-### Community 30 - "SessionTimer.tsx"
-Cohesion: 0.18
-Nodes (14): StudySession, DEFAULTS, formatBanked(), formatClock(), load(), Persisted, PlanBlock(), Preset (+6 more)
+### Community 30 - "routers/review.py"
+Cohesion: 0.11
+Nodes (15): GradingCache, _apply_execution_guardrails(), _build_response(), _disputed_recently(), _format_student_tests_execution_summary(), _infer_code_language(), _is_harness_redeclaration_error(), _is_worker_spawn_error() (+7 more)
 
-### Community 31 - "grade_for_score"
-Cohesion: 0.17
-Nodes (4): _merge_separate_code_and_test_results(), apply_bias(), grade_for_score(), TestCalibration
+### Community 31 - "test_grading.py"
+Cohesion: 0.06
+Nodes (13): apply_bias(), disagrees_with_heuristic(), grade_for_score(), heuristic_overlap(), leaks_reference_answer(), parse_score(), sanitize_prompt_for_ollama(), _tokens() (+5 more)
 
 ### Community 32 - "W"
 Cohesion: 0.09
 Nodes (3): Es, W, Y
 
-### Community 33 - "leaks_reference_answer"
-Cohesion: 0.21
-Nodes (4): disagrees_with_heuristic(), heuristic_overlap(), _tokens(), TestHeuristicSanityCheck
+### Community 33 - "schemas/review.py"
+Cohesion: 0.12
+Nodes (21): AnswerDiscussRequest, AnswerDiscussResponse, AnswerDiscussTurn, CodeScoreAxisSummary, CodeScoreHistory, CodeScorePoint, ConfirmReviewResponse, ContrastDrillResponse (+13 more)
 
 ### Community 34 - "_start"
-Cohesion: 0.11
-Nodes (12): _card(), _deck(), _finish(), _review(), _start(), TestBankMath, TestBankTotals, TestExport (+4 more)
+Cohesion: 0.18
+Nodes (9): _card(), _deck(), _finish(), _review(), _start(), TestBankMath, TestExport, TestLiveProgress (+1 more)
 
 ### Community 35 - "make_field_plot.py"
 Cohesion: 0.16
 Nodes (4): extract_all(), make_all_plots(), make_all_interactive(), run_models()
 
 ### Community 37 - "test_memory_athlete.py"
-Cohesion: 0.19
-Nodes (9): AtomicityIssue, AtomicityLintResult, _count_words(), generate_sequential_clozes(), lint_card_atomicity(), SequentialClozeCard, test_atomicity_linter_concise(), test_atomicity_linter_penalties() (+1 more)
+Cohesion: 0.12
+Nodes (12): AtomicityIssue, AtomicityLintResult, generate_sequential_clozes(), lint_card_atomicity(), SequentialClozeCard, test_atomicity_linter_concise(), test_atomicity_linter_penalties(), test_event_horizon_can_be_cleared() (+4 more)
 
-### Community 38 - "test_lessons.py"
-Cohesion: 0.06
-Nodes (15): GradingService, fake_post(), TestPromptSanitization, _card_with_citation(), _plain_card(), TestGeneration, boom(), TestKeyPointsRobustness (+7 more)
+### Community 38 - "user_for_claims"
+Cohesion: 0.13
+Nodes (10): _forwarded_addresses(), _hostname(), is_local_request(), code_execution_block_reason(), code_runner_user(), full_session_user(), optional_user(), token_scope() (+2 more)
 
 ### Community 39 - "test_review_regressions.py"
 Cohesion: 0.11
 Nodes (15): _accuracy(), _check_accuracy(), _check_latency(), check_stuck(), _recent_grades(), StuckAlert, _card(), _confirm() (+7 more)
 
 ### Community 40 - "models/__init__.py"
-Cohesion: 0.05
-Nodes (29): _do_run_migrations(), run_migrations_online(), Base, get_db(), _set_sqlite_pragmas(), CodeGradeAttempt, CodeSubmission, Extract (+21 more)
+Cohesion: 0.07
+Nodes (16): _do_run_migrations(), run_migrations_online(), Base, get_db(), _set_sqlite_pragmas(), Extract, LeechSuggestion, MediaAsset (+8 more)
 
 ### Community 41 - "test_review_loop.py"
-Cohesion: 0.19
-Nodes (13): _deck(), _note(), test_basic_note_makes_one_card(), test_cloze_note_makes_one_card_per_deletion(), test_export_round_trips_everything(), test_full_review_cycle_advances_fsrs_state(), test_lapse_counter_only_counts_review_state_failures(), test_priority_patch_endpoint() (+5 more)
+Cohesion: 0.18
+Nodes (14): new_answer_hash(), _deck(), _note(), test_basic_note_makes_one_card(), test_cloze_note_makes_one_card_per_deletion(), test_export_round_trips_everything(), test_full_review_cycle_advances_fsrs_state(), test_lapse_counter_only_counts_review_state_failures() (+6 more)
 
 ### Community 42 - "test_plugins.py"
 Cohesion: 0.07
@@ -462,21 +488,21 @@ Nodes (11): _card(), _deck(), _deck_node(), find(), flatten(), _graduate(), Test
 Cohesion: 0.11
 Nodes (9): find(), flatten(), TestBackfill, TestBranchScopedSessions, TestPriority, TestReadingMaterialInTheSameTree, TestStructure, TestTenantIsolation (+1 more)
 
-### Community 45 - "asyncio"
-Cohesion: 0.05
-Nodes (16): evict_stale_cache(), release_next_extracts(), run_for_all_users(), shutdown(), start(), _auto_migrate(), lifespan(), _security_headers() (+8 more)
+### Community 45 - "sync.py"
+Cohesion: 0.07
+Nodes (16): decode_access_token(), decode_token(), random_token(), _signing_key(), TokenClaims, BatchReviewItem, BatchSyncRequest, BatchSyncResponse (+8 more)
 
 ### Community 46 - "._generate_ollama"
-Cohesion: 0.05
-Nodes (7): _is_cuda_kernel_corruption_error(), _is_token_repeat_error(), _normalize_ollama_tag(), sanitize_prompt_for_ollama(), TestOllamaGenerate, TestOllamaRepeatRecovery, noop_evict()
+Cohesion: 0.06
+Nodes (9): _check_ollama(), _is_cuda_kernel_corruption_error(), is_loopback_url(), _is_token_repeat_error(), _normalize_ollama_tag(), ollama_trust_env(), TestOllamaLoopbackProxyBypass, TestOllamaRepeatRecovery (+1 more)
 
 ### Community 47 - "test_code_practice.py"
-Cohesion: 0.07
-Nodes (46): run_code(), run_python_code(), _pid_alive(), test_a_test_with_no_check_fails_instead_of_passing(), test_code_practice_api_endpoints(), test_code_stats_card_metrics_match_the_users_cards(), test_explain_code_selection_empty_validation(), test_explain_code_selection_endpoint() (+38 more)
+Cohesion: 0.10
+Nodes (24): run_python_code(), _pid_alive(), test_a_test_with_no_check_fails_instead_of_passing(), test_code_practice_api_endpoints(), test_code_stats_card_metrics_match_the_users_cards(), test_explain_code_selection_empty_validation(), test_explain_code_selection_endpoint(), test_node_runner_does_not_leak_backend_secrets() (+16 more)
 
 ### Community 48 - "split_solution_and_reference_tests"
-Cohesion: 0.17
-Nodes (13): export_problem_to_card(), _extract_heading_label(), _join_named_code_blocks(), _parse_fenced_code_blocks_with_headings(), split_solution_and_reference_tests(), strip_exhaustive_assignment_comments(), extract_starter_files_from_front(), migrate_db() (+5 more)
+Cohesion: 0.16
+Nodes (14): export_problem_to_card(), ExportToDeckRequest, _extract_heading_label(), _join_named_code_blocks(), _parse_fenced_code_blocks_with_headings(), split_solution_and_reference_tests(), strip_exhaustive_assignment_comments(), extract_starter_files_from_front() (+6 more)
 
 ### Community 49 - "format_question_with_code_blocks"
 Cohesion: 0.10
@@ -484,51 +510,51 @@ Nodes (19): _clean_function_stub(), _collect_top_level_blocks(), _extract_class_
 
 ### Community 50 - "accept_leech_suggestion"
 Cohesion: 0.20
-Nodes (9): accept_leech_suggestion(), dismiss_leech(), _interval_bucket(), learning_analytics(), _leeches(), _owned_leech(), stats(), suspend_leech() (+1 more)
+Nodes (8): accept_leech_suggestion(), dismiss_leech(), _interval_bucket(), learning_analytics(), _leeches(), _owned_leech(), stats(), suspend_leech()
 
 ### Community 51 - "frontend/package.json"
 Cohesion: 0.06
 Nodes (48): dependencies, qrcode.react@^4.2.0, react@^19.0.0, react-compiler-runtime@^1.0.0, react-dom@^19.0.0, react-router-dom@^6.26.2, devDependencies, babel-plugin-react-compiler@^1.0.0 (+40 more)
 
-### Community 52 - ".discuss_graded_answer"
-Cohesion: 0.15
-Nodes (3): _create_code_card(), TestDiscussEndpoint, TestDiscussGradedAnswerService
+### Community 52 - "scheduler.py"
+Cohesion: 0.13
+Nodes (8): insecure_defaults(), evict_stale_cache(), release_next_extracts(), run_for_all_users(), shutdown(), start(), _auto_migrate(), lifespan()
 
 ### Community 53 - "socraticLessonService.ts"
 Cohesion: 0.15
 Nodes (20): ParsedCardGuide, ParsedChapter, ParsedCourseGuide, ParsedDocLink, ParsedReadingBlock, ParsedTerm, buildNonSpoilingKeyPoints(), buildNonSpoilingMarkdownBody() (+12 more)
 
 ### Community 54 - "build_mt3_decks.py"
-Cohesion: 0.17
-Nodes (25): apply_tiers(), bare(), build_structure(), cleanup_part1(), coding_deck(), coding_fronts(), counts(), ensure_deck() (+17 more)
+Cohesion: 0.08
+Nodes (41): build_structure(), child(), classify(), ensure_child(), ingest_labs(), locator_text(), main(), move_cards() (+33 more)
 
 ### Community 55 - "On"
 Cohesion: 0.12
 Nodes (3): cn, on(), On
 
-### Community 56 - ".for_user"
+### Community 56 - "render"
 Cohesion: 0.09
-Nodes (18): card_lesson(), card_weakness_hint(), discuss_answer(), generate_card_mnemonic(), mutate_card_prompt(), _owned_card(), regenerate_card_lesson(), run_card_code() (+10 more)
+Nodes (17): card_lesson(), card_weakness_hint(), discuss_answer(), generate_card_mnemonic(), mutate_card_prompt(), _owned_card(), regenerate_card_lesson(), run_card_code() (+9 more)
 
 ### Community 57 - "change_password"
-Cohesion: 0.19
-Nodes (7): _bump(), client_ip(), _evict(), _now(), record_failure(), retry_after(), test_composition_is_flat_not_linear_in_collection_size()
+Cohesion: 0.23
+Nodes (6): _bump(), client_ip(), _evict(), _now(), record_failure(), retry_after()
 
 ### Community 58 - "CLAUDE.md"
 Cohesion: 0.10
 Nodes (19): API Documentation, Architecture, Backend (Python 3.11+), Core Concept: The Registry Pattern, Database Schema Evolution, Dependency Notes, Development Commands, Environment Variables (+11 more)
 
 ### Community 59 - "similarity"
-Cohesion: 0.23
-Nodes (7): _build_sig(), normalize(), _NoteSig, similarity(), tokens(), trigrams(), TestSimilarity
+Cohesion: 0.16
+Nodes (10): _build_sig(), cosine(), jaccard(), normalize(), _NoteSig, similarity(), _similarity_from_parts(), tokens() (+2 more)
 
 ### Community 60 - "Ars Memoriae — Friend Quickstart Guide"
 Cohesion: 0.06
 Nodes (29): 1. Prerequisites, 2. Download the App, 3. Launching (1-Click), 4. Automatic Hardware Inspection & AI Sizing, 5. Updates & Data Backups, 6. Troubleshooting & FAQ, Ars Memoriae — Friend Quickstart Guide, macOS / Linux (+21 more)
 
 ### Community 61 - "test_phase4.py"
-Cohesion: 0.16
-Nodes (14): Candidate, find_candidates(), _note(), test_blocking_keeps_a_large_collection_tractable(), test_empty_and_single_collections_are_safe(), test_exact_duplicates_are_classified_as_duplicates(), test_finds_confusable_pairs_and_ignores_unrelated_ones(), test_interference_is_ranked_above_duplicates() (+6 more)
+Cohesion: 0.09
+Nodes (18): Candidate, classify(), find_candidates(), scan_user(), spacing_conflicts(), _note(), test_blocking_keeps_a_large_collection_tractable(), test_empty_and_single_collections_are_safe() (+10 more)
 
 ### Community 62 - "W"
 Cohesion: 0.09
@@ -546,9 +572,9 @@ Nodes (19): COURSE_GUIDE_FILES, extractLstListings(), extractMacroCalls(), latex
 Cohesion: 0.13
 Nodes (16): branch(), branch_cards(), clear_tree(), create_topic(), delete_node(), get_tree(), move_node(), _owned_node() (+8 more)
 
-### Community 66 - "MarginLexiconPanel.tsx"
-Cohesion: 0.06
-Nodes (58): LexiconEntry, LexiconGlossItem, RecentLexiconItem, AddToDefinitionsPrompt(), AddToDefinitionsPromptProps, CONCORDANCE_ENABLED_STORAGE_KEY, ConcordanceReader(), ConcordanceReaderProps (+50 more)
+### Community 66 - "CodeEditor.tsx"
+Cohesion: 0.04
+Nodes (88): DeckDocMessage, ExplainCodeSelectionResponse, LexiconEntry, LexiconGlossItem, RecentLexiconItem, AddToDefinitionsPrompt(), AddToDefinitionsPromptProps, DiffStats (+80 more)
 
 ### Community 67 - "mobile/package.json"
 Cohesion: 0.09
@@ -562,24 +588,24 @@ Nodes (4): extract_readable(), test_due_extracts_endpoint_survives_naive_timesta
 Cohesion: 0.07
 Nodes (7): test_a_malformed_row_is_skipped_and_reported_not_fatal(), test_a_quote_creates_a_citation_that_powers_learn_and_practice(), test_accepts_a_bare_array_with_deck_name_as_a_query_param(), test_accepts_the_card_type_question_answer_vocabulary(), test_code_card_with_starter_tests_and_priority(), test_explicit_kind_front_back_takes_priority_over_aliases(), test_json_import_is_tenant_isolated()
 
-### Community 71 - "deps.py"
-Cohesion: 0.07
-Nodes (20): _forwarded_addresses(), _hostname(), is_local_request(), decode_access_token(), decode_token(), insecure_defaults(), new_answer_hash(), random_token() (+12 more)
+### Community 71 - "bank"
+Cohesion: 0.16
+Nodes (10): bank(), finish(), _out(), reflect(), start(), BankOut, SessionFinish, SessionReflect (+2 more)
 
 ### Community 72 - "GradingUnavailable"
-Cohesion: 0.06
-Nodes (16): _build_card_and_work_sections(), canonical_term_key(), CodeAiService, extract_term_definitions_from_qa(), merge_lexicon_glosses(), GradingUnavailable, _normalize_generated_card(), split_antigravity_model_and_effort() (+8 more)
+Cohesion: 0.08
+Nodes (7): _build_card_and_work_sections(), CodeAiService, _close_unterminated_json(), _leaks_code_line(), GradingUnavailable, parse_json(), TestParsing
 
-### Community 73 - "candidate_pool_size"
-Cohesion: 0.38
-Nodes (3): candidate_pool_size(), test_total_rows_loaded_is_bounded(), TestCandidatePool
+### Community 73 - "test_performance.py"
+Cohesion: 0.19
+Nodes (6): candidate_pool_size(), test_composition_is_flat_not_linear_in_collection_size(), test_counts_are_exact_without_loading_the_collection(), test_session_stays_small_and_counts_stay_honest(), test_total_rows_loaded_is_bounded(), TestCandidatePool
 
 ### Community 74 - "tree_service.py"
-Cohesion: 0.14
-Nodes (18): KnowledgeNode, branch_scope(), children_of(), create_topic(), delete_all_tree(), delete_topic(), ensure_tree(), has_any_gating() (+10 more)
+Cohesion: 0.11
+Nodes (21): KnowledgeNode, ancestors(), branch_scope(), children_of(), create_topic(), delete_all_tree(), delete_topic(), ensure_extract_node() (+13 more)
 
 ### Community 75 - "day_key"
-Cohesion: 0.15
+Cohesion: 0.17
 Nodes (8): _aware(), day_key(), day_start(), is_valid_timezone(), _study_date_local(), user_zone(), TestStudyDay, Common Pitfalls
 
 ### Community 76 - "mobile/App.tsx"
@@ -603,8 +629,12 @@ Cohesion: 0.29
 Nodes (10): get_or_create_deck(), insert_new_card(), make_backup(), now_str(), resolve_card_id(), run_migration(), walk(), update_card_in_place() (+2 more)
 
 ### Community 81 - "optimize_user"
-Cohesion: 0.21
-Nodes (4): collect_review_logs(), optimize_user(), health(), optimize()
+Cohesion: 0.18
+Nodes (5): collect_review_logs(), optimize_user(), health(), optimize(), test_optimizer_availability_reflects_torch_not_just_the_import()
+
+### Community 82 - "hash_password"
+Cohesion: 0.36
+Nodes (4): hash_password(), verify_password(), _dummy_hash(), TestCredentials
 
 ### Community 83 - "test_separate_code_test_grading.py"
 Cohesion: 0.13
@@ -612,11 +642,11 @@ Nodes (16): _create_code_card(), _scoped_fake(), test_card_without_a_test_suite_
 
 ### Community 84 - "User"
 Cohesion: 0.12
-Nodes (6): ask_deck_docs(), _collect_deck_source_ids(), explain_code_selection(), forge_problem(), _load_card_context_for_user(), rank_extracts_for_query()
+Nodes (8): ask_deck_docs(), _collect_deck_source_ids(), explain_code_selection(), list_submissions(), _load_card_context_for_user(), AskDeckQuestionResponse, ExplainCodeSelectionResponse, rank_extracts_for_query()
 
 ### Community 85 - "AsyncSession"
 Cohesion: 0.14
-Nodes (13): serve_root(), serve_spa_route(), CodeProblem, ensure_catalog_seeded(), get_problem(), _get_problem(), list_problems(), list_submissions() (+5 more)
+Nodes (12): serve_root(), serve_spa_route(), CodeProblem, ensure_catalog_seeded(), forge_problem(), get_problem(), _get_problem(), list_problems() (+4 more)
 
 ### Community 86 - "compilerOptions"
 Cohesion: 0.15
@@ -631,12 +661,12 @@ Cohesion: 0.13
 Nodes (13): findAndActivateCategories(), getMeta(), offsetAbsoluteUrl(), offsetRelativeUrl(), sectionChanged, init(), findSelectorsToSyncByLanguage(), getTabSettings() (+5 more)
 
 ### Community 90 - "session"
-Cohesion: 0.29
-Nodes (4): _branch_id(), _deck_id(), next_item(), session()
+Cohesion: 0.24
+Nodes (6): _branch_id(), _deck_id(), next_item(), session(), to_schema(), QueueItem
 
 ### Community 91 - "review_service.py"
-Cohesion: 0.08
-Nodes (13): BatchReviewItem, BatchSyncRequest, BatchSyncResponse, sync_batch_reviews(), _when(), sync_status(), SyncStatusResponse, check_leech() (+5 more)
+Cohesion: 0.12
+Nodes (8): sync_batch_reviews(), _when(), check_leech(), flag_leech(), aware(), record_review(), ReviewOutcome, upcoming()
 
 ### Community 92 - "code_sandbox_worker.py"
 Cohesion: 0.25
@@ -651,28 +681,32 @@ Cohesion: 0.29
 Nodes (4): export_all(), export_review_logs_csv(), stream(), _iso()
 
 ### Community 96 - "Settings.tsx"
-Cohesion: 0.05
-Nodes (63): ALLOWED_QWEN_CODER_MODELS, ANTIGRAVITY_MODELS, DiscriminatedCard, EventReadiness, FatiguePoint, GradingStandardId, GradingStandardPreset, HardwareProfile (+55 more)
+Cohesion: 0.03
+Nodes (95): ALLOWED_QWEN_CODER_MODELS, ANTIGRAVITY_MODELS, Bank, ChronotypeHour, ContrastDrillResponse, DiscriminatedCard, EventReadiness, Extract (+87 more)
 
 ### Community 97 - "test_security.py"
-Cohesion: 0.07
-Nodes (18): _load_or_create_secret(), assert_fetchable(), fetch_url(), FetchError, test_a_public_name_resolving_to_a_private_address_is_refused(), test_an_empty_secret_file_is_refilled(), test_bobs_token_cannot_touch_alices_objects(), test_fetching_can_be_disabled_entirely() (+10 more)
+Cohesion: 0.08
+Nodes (16): _load_or_create_secret(), assert_fetchable(), fetch_url(), FetchError, test_a_public_name_resolving_to_a_private_address_is_refused(), test_an_empty_secret_file_is_refilled(), test_bobs_token_cannot_touch_alices_objects(), test_fetching_can_be_disabled_entirely() (+8 more)
 
-### Community 98 - "build_la_lab_decks.py"
-Cohesion: 0.31
-Nodes (9): build_structure(), child(), classify(), ensure_child(), ingest_labs(), locator_text(), main(), move_cards() (+1 more)
+### Community 98 - "code_ai_service.py"
+Cohesion: 0.20
+Nodes (6): canonical_term_key(), extract_term_definitions_from_qa(), merge_lexicon_glosses(), test_ask_docs_auto_populates_card_lexicon_glosses(), test_card_lexicon_glosses_endpoint_and_queue(), test_extract_term_definitions_from_qa_and_merge()
 
 ### Community 100 - "TestEscalation"
-Cohesion: 0.17
-Nodes (4): grade_on(), TestEscalation, fake_generate(), fake_generate()
+Cohesion: 0.10
+Nodes (5): grade_on(), TestEscalation, fake_generate(), fake_post(), fake_generate()
 
 ### Community 102 - "server.ts"
 Cohesion: 0.08
 Nodes (36): buildCardAnalytics(), buildCodeStats(), buildStats(), dayKey(), app, extractBearer(), FRONTEND_DIST, getConfiguredOllamaBaseUrl() (+28 more)
 
 ### Community 103 - "lexicon_service.py"
-Cohesion: 0.13
-Nodes (7): lookup_term(), recent_terms(), LexiconEntryOut, LexiconLookupRequest, RecentLexiconItem, _fetch_encyclopedic_summary(), get_recent_terms()
+Cohesion: 0.11
+Nodes (9): LexiconCache, lookup_term(), recent_terms(), LexiconEntryOut, LexiconLookupRequest, RecentLexiconItem, _fetch_encyclopedic_summary(), get_recent_terms() (+1 more)
+
+### Community 104 - "compute_learning_analytics"
+Cohesion: 0.23
+Nodes (5): _compute_ewma_mastery(), _compute_item_discrimination(), compute_learning_analytics(), _compute_sprt_gating(), TestLearningAnalytics
 
 ### Community 105 - "Socratic Tutor"
 Cohesion: 0.22
@@ -712,7 +746,7 @@ Nodes (6): 16. Growing Systems (Open/Closed), Should every class be open?, What 
 
 ### Community 117 - "sources.py"
 Cohesion: 0.11
-Nodes (27): accept_cards(), create_source(), delete_all_sources(), delete_extract(), delete_source(), due_extracts(), _extract_out(), generate_cards() (+19 more)
+Nodes (25): accept_cards(), create_source(), delete_all_sources(), delete_extract(), delete_source(), due_extracts(), _extract_out(), generate_cards() (+17 more)
 
 ### Community 118 - "1. Learning a New Language"
 Cohesion: 0.33
@@ -731,8 +765,8 @@ Cohesion: 0.33
 Nodes (6): 7. Asynchronous Effects, One at a time, or all at once?, What about data from a web service?, What does `await` pause?, What is a promise?, Why not just wait for the disk?
 
 ### Community 122 - "grading_service.py"
-Cohesion: 0.05
-Nodes (32): list_models(), llm_status(), pull_model(), PullModelRequest, UserUpdate, SubmitAnswerRequest, _antigravity_sandbox_dir(), discover_antigravity_models() (+24 more)
+Cohesion: 0.06
+Nodes (26): get_vram(), list_models(), llm_status(), pull_model(), PullModelRequest, run_node_code(), _antigravity_sandbox_dir(), discover_antigravity_models() (+18 more)
 
 ### Community 126 - "20. Code Quality and Refactoring"
 Cohesion: 0.40
@@ -743,7 +777,7 @@ Cohesion: 0.40
 Nodes (5): 21. Debugging and Fault Localization, How do you narrow it down?, What are you actually looking for?, Where does the fix go?, Why reproduce first?
 
 ### Community 128 - "install.py"
-Cohesion: 0.08
+Cohesion: 0.09
 Nodes (18): install_course(), InstallReport, ReviewHistoryExists, _source_document(), _subdeck_documentation(), _subtree(), get_socratic_lesson(), backup_sqlite() (+10 more)
 
 ### Community 129 - "4. Maintaining Invariants"
@@ -755,8 +789,8 @@ Cohesion: 0.29
 Nodes (6): _card(), _cards(), _confirm(), _deck(), TestAccuracyTrigger, TestLatencyTrigger
 
 ### Community 131 - "CodeLab.tsx"
-Cohesion: 0.05
-Nodes (66): api, CodeLeech, CodeProblemOut, CodeProblemSummary, CodeProgressionStats, CodeSubmissionOut, StudentTestResult, SubmitCodeResponse (+58 more)
+Cohesion: 0.06
+Nodes (56): CodeLeech, CodeProblemOut, CodeProblemSummary, CodeProgressionStats, CodeSubmissionOut, StudentTestResult, SubmitCodeResponse, TestCaseResult (+48 more)
 
 ### Community 132 - "Jn"
 Cohesion: 0.09
@@ -771,12 +805,12 @@ Cohesion: 0.40
 Nodes (5): 9. Validating Behaviour, Does 100% branch coverage mean the code is right?, Is partitioning the inputs enough?, What can a test body hold now?, Why does `to.equal` fail on two objects with the same contents?
 
 ### Community 135 - "evaluate_pretest_prediction"
-Cohesion: 0.13
-Nodes (9): get_vram(), is_antigravity_authorized(), generate_remediation(), recent_failed_answers(), evaluate_pretest_prediction(), generate_contrast_drill(), generate_mnemonic_vignette(), mutate_prompt() (+1 more)
+Cohesion: 0.22
+Nodes (4): evaluate_pretest_prediction(), generate_contrast_drill(), generate_mnemonic_vignette(), mutate_prompt()
 
 ### Community 136 - "hardware_service.py"
-Cohesion: 0.09
-Nodes (15): hardware_specs(), detect_hardware(), _get_cpu_name(), _get_gpu_info(), _get_ram_gb(), get_vram_metrics(), HardwareProfile, ModelOptionInfo (+7 more)
+Cohesion: 0.13
+Nodes (11): hardware_specs(), detect_hardware(), _get_cpu_name(), _get_gpu_info(), _get_ram_gb(), get_vram_metrics(), HardwareProfile, ModelOptionInfo (+3 more)
 
 ### Community 137 - "test_js_ts_course.py"
 Cohesion: 0.08
@@ -784,35 +818,35 @@ Nodes (28): iter_cards(), CodeCard, CompileCard, Part, PredictCard, Source, Subd
 
 ### Community 138 - "src/App.tsx"
 Cohesion: 0.06
-Nodes (77): createSyncSocket(), App(), AppLayout(), CodeLab, Decks, FundamentalsStudio, LexiconNavButton(), Login (+69 more)
+Nodes (72): createSyncSocket(), App(), AppLayout(), CodeLab, Decks, FundamentalsStudio, LexiconNavButton(), Login (+64 more)
 
 ### Community 139 - "FSRSService"
-Cohesion: 0.08
-Nodes (15): _aware(), build_review_log_payload(), FSRSService, _overdue_boost_fields(), test_event_horizon_compression(), test_only_an_upcoming_event_ramps_retention(), test_building_an_fsrs_card_does_not_sleep(), _fresh() (+7 more)
+Cohesion: 0.11
+Nodes (11): FSRSService, _overdue_boost_fields(), test_event_horizon_compression(), test_building_an_fsrs_card_does_not_sleep(), _fresh(), test_fuzzing_jitters_long_intervals_but_not_learning_steps(), test_grades_produce_increasing_intervals(), test_new_card_maps_onto_the_libraries_learning_state() (+3 more)
 
-### Community 142 - "update_cpsc210_la_socratic_lessons.py"
-Cohesion: 0.26
-Nodes (5): load_batches(), main(), run(), validate_lesson_tier(), main()
+### Community 142 - "generate_remediation"
+Cohesion: 0.14
+Nodes (8): generate_remediation(), recent_failed_answers(), test_all_ai_endpoints_route_to_antigravity_subscription(), fake_verify_all(), test_leech_remediation_uses_antigravity_model(), fake_agy(), test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(), fake_agy()
 
 ### Community 143 - "logicGuard.ts"
 Cohesion: 0.38
 Nodes (11): checkLineLogic(), compareStatementLogic(), detectSyntaxOrIncompleteError(), extractIdentifiers(), extractQualifiedProperties(), findMatchingRefStatement(), maskStringLiterals(), normalizeStatement() (+3 more)
 
 ### Community 144 - "DeckStatsAccumulator"
-Cohesion: 0.29
-Nodes (3): DeckStatsAccumulator, rollup(), DeckStatsOut
+Cohesion: 0.22
+Nodes (4): DeckStatsAccumulator, list_decks(), rollup(), DeckStatsOut
 
 ### Community 145 - "auth.py"
-Cohesion: 0.15
-Nodes (20): record_success(), hash_password(), change_password(), _dummy_hash(), get_queue_config_endpoint(), list_grading_standards(), login(), logout_everywhere() (+12 more)
+Cohesion: 0.17
+Nodes (18): record_success(), change_password(), get_queue_config_endpoint(), list_grading_standards(), login(), logout_everywhere(), me(), pairing_token() (+10 more)
 
 ### Community 146 - "build_tree"
-Cohesion: 0.15
-Nodes (10): ancestors(), _apply_gating(), propagate(), build_tree(), build(), _flatten(), NodeCounts, _own_counts() (+2 more)
+Cohesion: 0.21
+Nodes (8): _apply_gating(), propagate(), build_tree(), build(), _flatten(), NodeCounts, _own_counts(), TreeNodeView
 
-### Community 149 - "attach_failure_memories"
-Cohesion: 0.22
-Nodes (5): attach_failure_memories(), test_attach_failure_memories_active_weaknesses(), test_attach_failure_memories_from_review_log(), test_attach_failure_memories_multiple_active_weaknesses(), test_attach_failure_memories_weakness_history()
+### Community 149 - "ComposedItem"
+Cohesion: 0.11
+Nodes (14): attach_card_progression(), attach_failure_memories(), attach_references(), _card_item(), compose_deck_all_cards_run_queue(), dfs(), compose_deck_persist_queue(), ComposedItem (+6 more)
 
 ### Community 150 - "get_contrast_drill"
 Cohesion: 0.23
@@ -820,23 +854,23 @@ Nodes (5): dismiss(), get_contrast_drill(), list_pairs(), scan(), SisterPairOut
 
 ### Community 152 - "pytest"
 Cohesion: 0.07
-Nodes (18): create_access_token(), verify(), auth_client(), client(), _schema(), test_deck_all_cards_run_items_ordered_by_curriculum(), test_deck_all_cards_run_items_ordered_by_difficulty(), test_deck_all_cards_run_tenant_isolation() (+10 more)
+Nodes (16): create_access_token(), verify(), auth_client(), client(), _schema(), test_deck_all_cards_run_items_ordered_by_curriculum(), test_deck_all_cards_run_items_ordered_by_difficulty(), test_deck_all_cards_run_tenant_isolation() (+8 more)
+
+### Community 153 - "dialogs.tsx"
+Cohesion: 0.17
+Nodes (15): ConfirmOptions, DialogHost(), DialogPanel(), getSnapshot(), listeners, Pending, PromptOptions, settle() (+7 more)
 
 ### Community 154 - "ReviewScreen.tsx"
 Cohesion: 0.26
 Nodes (11): getGradeBadgeStyle(), getGradeButtonStyle(), ReviewCard(), ReviewCardProps, styles, ReviewScreen(), ReviewScreenProps, styles (+3 more)
-
-### Community 156 - "rendering.py"
-Cohesion: 0.22
-Nodes (3): cloze_indices(), render_cloze(), slots_for()
 
 ### Community 157 - "test_update_prompt.py"
 Cohesion: 0.15
 Nodes (8): test_check_update_available_user_accepts(), test_check_update_available_user_declines(), test_check_update_up_to_date(), mock_run(), check_and_prompt_update(), get_upstream_branch(), main(), start_mac.sh script
 
 ### Community 158 - "code_score_service.py"
-Cohesion: 0.33
-Nodes (3): _axis_summary(), record_attempt(), score_history()
+Cohesion: 0.27
+Nodes (4): CodeGradeAttempt, _axis_summary(), record_attempt(), score_history()
 
 ### Community 159 - "Beyond the Stopwatch: Evaluating NFL Prospects via Continuous Speed Densities, Newtonian Mechanics, and Gamma-Over-Expected"
 Cohesion: 0.06
@@ -855,8 +889,8 @@ Cohesion: 0.15
 Nodes (12): 1. Cognitive Science & Flashcard Architecture Principles, 2. Universal High-Yield Cognitive Science Prompt, 3. Course & Exam Refactoring Prompt (SPAN 321 / Humanities Case Study), 4. Target JSON Schema, 5. Execution Directive, 5. Importing into Ars Memoriae, 6. Code Cards (JavaScript, TypeScript, Python), Composition of Roman Religion: (+4 more)
 
 ### Community 165 - "test_hardening.py"
-Cohesion: 0.12
-Nodes (23): reset(), _card(), _log_count(), _register(), test_change_password(), test_code_lab_run_and_submit_are_gated_too(), test_code_runs_locally_but_not_through_a_proxy(), test_graph_never_reveals_another_accounts_card() (+15 more)
+Cohesion: 0.14
+Nodes (19): _card(), _log_count(), _register(), test_code_lab_run_and_submit_are_gated_too(), test_code_runs_locally_but_not_through_a_proxy(), test_graph_never_reveals_another_accounts_card(), test_media_quota(), test_migrations_build_the_schema_the_models_describe() (+11 more)
 
 ### Community 166 - "fake_dns"
 Cohesion: 0.25
@@ -866,53 +900,45 @@ Nodes (3): fake_dist(), fake_dns(), two_users()
 Cohesion: 0.08
 Nodes (54): c(), e(), h(), o(), p(), r(), v(), b() (+46 more)
 
-### Community 169 - "parse_json"
-Cohesion: 0.06
-Nodes (15): _close_unterminated_json(), _detect_card_language(), _leaks_code_line(), leaks_reference_answer(), _looks_english(), parse_json(), lookup_term(), test_all_ai_endpoints_route_to_antigravity_subscription() (+7 more)
+### Community 169 - "GradingService"
+Cohesion: 0.04
+Nodes (19): _detect_card_language(), GradingService, _looks_english(), _normalize_generated_card(), _create_code_card(), TestDiscussEndpoint, TestDiscussGradedAnswerService, _card_with_citation() (+11 more)
 
 ### Community 170 - "_start"
 Cohesion: 0.42
 Nodes (4): _finish(), _reflect(), _start(), TestReflection
 
-### Community 174 - "TestReviewIntegration"
-Cohesion: 0.15
-Nodes (3): TestReviewIntegration, boom(), fake_grade()
+### Community 173 - "_confirm_review"
+Cohesion: 0.21
+Nodes (6): _confirm_lock(), confirm_review(), _confirm_review(), ConfirmReviewRequest, StuckAlertOut, is_code_card()
 
-### Community 176 - "routers/review.py"
-Cohesion: 0.09
-Nodes (14): _apply_execution_guardrails(), _build_response(), _disputed_recently(), _format_execution_summary(), _format_student_tests_execution_summary(), _infer_code_language(), _is_harness_redeclaration_error(), _is_worker_spawn_error() (+6 more)
+### Community 176 - "0001_initial.py"
+Cohesion: 0.20
+Nodes (3): upgrade(), upgrade(), upgrade()
 
-### Community 177 - "validate_grading_model_name"
-Cohesion: 0.19
-Nodes (3): AnswerDiscussRequest, SocraticRequest, validate_grading_model_name()
+### Community 177 - "reset"
+Cohesion: 0.22
+Nodes (6): reset(), test_change_password(), test_login_lockout_survives_a_rotating_address(), spy(), test_repeated_bad_logins_are_throttled(), test_unknown_email_still_pays_for_a_hash()
 
 ### Community 180 - "test_velocity.py"
 Cohesion: 0.47
 Nodes (5): _card(), _confirm(), _deck(), _stats(), TestVelocity
 
-### Community 187 - "useReviewDeckViewer.ts"
-Cohesion: 0.52
-Nodes (4): useReviewDeckViewer(), runViewTransition(), shouldUseViewTransition(), ViewTransitionDocumentLike
+### Community 183 - "upload_media"
+Cohesion: 0.25
+Nodes (3): _directory_bytes(), sniff_media_type(), upload_media()
 
-### Community 191 - "_confirm_review"
-Cohesion: 0.27
-Nodes (5): _confirm_lock(), confirm_review(), _confirm_review(), ConfirmReviewRequest, is_code_card()
+### Community 187 - "Deck"
+Cohesion: 0.20
+Nodes (9): Deck, DeckCardsViewerProps, useReviewDeckViewer(), UseReviewDeckViewerParams, getErrorMessage(), isAbortError(), runViewTransition(), shouldUseViewTransition() (+1 more)
 
-### Community 193 - "remediate_cpsc210_cards.py"
-Cohesion: 0.53
-Nodes (3): load_card_fields(), patch_all(), save_card_fields()
-
-### Community 195 - "VramExhaustedError"
-Cohesion: 0.24
-Nodes (6): VramExhaustedError, test_auto_fallback_when_allowed(), test_submit_answer_vram_exhausted_returns_200_with_vram_constrained(), boom_vram(), test_vram_exhausted_error_handling(), mock_generate_ollama()
+### Community 195 - "test_vram_fallback.py"
+Cohesion: 0.10
+Nodes (16): UserUpdate, find_local_fallback_models(), is_memory_or_vram_error(), VramExhaustedError, fake_ollama(), client_factory(), handler(), test_auto_fallback_when_allowed() (+8 more)
 
 ### Community 196 - "Ars Memoriae — Mobile App (iOS & Android)"
 Cohesion: 0.25
 Nodes (7): 🔗 1-Click Desktop Pairing, 1. Install Expo Go on your Phone, 2. Start the Mobile Development Server, 3. Open on your Phone, Ars Memoriae — Mobile App (iOS & Android), ⚡ Quickstart (Under 60 Seconds), 🔄 Real-Time Sync Architecture
-
-### Community 202 - "split_extract"
-Cohesion: 0.33
-Nodes (3): split_extract(), ensure_extract_node(), snippet()
 
 ### Community 205 - "Part 2: Abstraction"
 Cohesion: 0.17
@@ -926,17 +952,13 @@ Nodes (17): 18. Consuming Data and Services (APIs), 19. Designing APIs, 22. Addi
 Cohesion: 0.40
 Nodes (5): 8. Designing for Failure, So which one?, What does returning a `Result` buy, and cost?, What does throwing do instead?, What must a `catch` never do?
 
-### Community 211 - "get_card_analytics"
-Cohesion: 0.40
-Nodes (3): format_interval_delta(), get_card_analytics(), CardNextIntervalsOut
+### Community 211 - "test_generate_antigravity_surfaces_signin_error"
+Cohesion: 0.33
+Nodes (4): _FakeSubprocess, fake_exec(), test_generate_antigravity_surfaces_signin_error(), fake_exec()
 
 ### Community 217 - "3. Checking Invariants"
 Cohesion: 0.29
 Nodes (7): 3. Checking Invariants, Is every failure a bug?, Should you test inputs that break a precondition?, Where do invariants attach to a function?, Which inputs?, Why need types, tests *and* assertions?, Why write tests before the code?
-
-### Community 226 - "fake_ollama"
-Cohesion: 0.50
-Nodes (3): fake_ollama(), client_factory(), handler()
 
 ### Community 227 - "package.json"
 Cohesion: 0.08
@@ -945,6 +967,10 @@ Nodes (33): dependencies, cors@^2.8.5, express@^4.21.2, multer@^1.4.5-lts.1, ws@
 ### Community 230 - "mobile/tsconfig.json"
 Cohesion: 0.40
 Nodes (4): compilerOptions, strict, extends, expo/tsconfig.base
+
+### Community 233 - "package_release.py"
+Cohesion: 0.43
+Nodes (3): build_frontend(), create_release_zip(), main()
 
 ### Community 360 - "REPORT_files/libs/quarto-html/quarto.js"
 Cohesion: 0.13
@@ -1076,27 +1102,27 @@ Nodes (5): 1. Module Rationale & Scope, 2. Learning Outcomes, 3. Subtree Invento
 
 ### Community 1464 - "core.py"
 Cohesion: 0.07
-Nodes (40): create_sequential_cloze(), decompose_card(), get_event_readiness(), lint_atomicity(), AtomicityIssueOut, AtomicityLintRequest, AtomicityLintResponse, CardAnalyticsOut (+32 more)
+Nodes (51): create_sequential_cloze(), decompose_card(), get_event_readiness(), lint_atomicity(), AcceptCardsRequest, AtomicityIssueOut, AtomicityLintRequest, AtomicityLintResponse (+43 more)
 
 ## Knowledge Gaps
 - **2 isolated node(s):** `expo/tsconfig.base`, `memorization-backend`
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2043 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **91 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2051 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **118 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `GradingService` connect `test_lessons.py` to `evaluate_pretest_prediction`, `routers/documents.py`, `test_socratic_guide.py`, `test_deck_documentation.py`, `tutor_service.py`, `test_grading.py`, `schemas/review.py`, `test_lexicon.py`, `models/__init__.py`, `parse_json`, `asyncio`, `._generate_ollama`, `test_code_practice.py`, `TestReviewIntegration`, `.discuss_graded_answer`, `.for_user`, `core.py`, `.test_pull_succeeds_for_allowed_model`, `VramExhaustedError`, `deps.py`, `GradingUnavailable`, `.test_ollama_clients_set_trust_env_by_loopback_host`, `test_neuroscience.py`, `TestEscalation`, `lexicon_service.py`, `sources.py`, `grading_service.py`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+- **Why does `GradingService` connect `GradingService` to `evaluate_pretest_prediction`, `routers/documents.py`, `generate_remediation`, `test_deck_documentation.py`, `test_socratic_guide.py`, `tutor_service.py`, `test_grading.py`, `pytest`, `test_lexicon.py`, `.test_generate_ollama_evicts_other_loaded_models`, `routers/review.py`, `test_grading.py`, `models/__init__.py`, `sync.py`, `._generate_ollama`, `test_code_practice.py`, `render`, `core.py`, `.test_pull_succeeds_for_allowed_model`, `test_vram_fallback.py`, `GradingUnavailable`, `test_generate_antigravity_surfaces_signin_error`, `test_neuroscience.py`, `code_ai_service.py`, `.test_generate_antigravity_retries_on_empty_conversation_id`, `TestEscalation`, `lexicon_service.py`, `sources.py`, `grading_service.py`?**
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
 - **Are the 61 inferred relationships involving `GradingService` (e.g. with `generate_deck()` and `get_vram()`) actually correct?**
   _`GradingService` has 61 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `expo/tsconfig.base`, `memorization-backend` to the rest of the system?**
   _2 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Tree.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.07482993197278912 - nodes in this community are weakly interconnected._
-- **Why does `parse_uuid()` connect `decks.py` to `schemas/graph.py`, `routers/documents.py`, `routers/code_practice.py`, `tutor_service.py`, `get_contrast_drill`, `schemas/review.py`, `session_service.py`, `models/__init__.py`, `asyncio`, `split_solution_and_reference_tests`, `routers/review.py`, `accept_leech_suggestion`, `.for_user`, `core.py`, `_confirm_review`, `routers/tree.py`, `deps.py`, `get_card_analytics`, `User`, `AsyncSession`, `session`, `review_service.py`, `sources.py`?**
-  _High betweenness centrality (0.013) - this node is a cross-community bridge._
+  _Cohesion score 0.1021021021021021 - nodes in this community are weakly interconnected._
+- **Why does `GradingUnavailable` connect `GradingUnavailable` to `evaluate_pretest_prediction`, `decks.py`, `routers/documents.py`, `generate_remediation`, `routers/code_practice.py`, `test_socratic_guide.py`, `tutor_service.py`, `test_grading.py`, `get_contrast_drill`, `routers/review.py`, `test_grading.py`, `models/__init__.py`, `GradingService`, `._generate_ollama`, `render`, `core.py`, `test_vram_fallback.py`, `test_generate_antigravity_surfaces_signin_error`, `test_neuroscience.py`, `code_ai_service.py`, `TestEscalation`, `lexicon_service.py`, `sources.py`, `grading_service.py`?**
+  _High betweenness centrality (0.020) - this node is a cross-community bridge._
 - **Should `llmDiagnostics.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.08078431372549019 - nodes in this community are weakly interconnected._
-- **Why does `GradingUnavailable` connect `GradingUnavailable` to `evaluate_pretest_prediction`, `decks.py`, `routers/documents.py`, `test_socratic_guide.py`, `routers/code_practice.py`, `tutor_service.py`, `test_grading.py`, `get_contrast_drill`, `schemas/review.py`, `test_lessons.py`, `models/__init__.py`, `parse_json`, `._generate_ollama`, `TestReviewIntegration`, `.discuss_graded_answer`, `.for_user`, `core.py`, `VramExhaustedError`, `test_neuroscience.py`, `TestEscalation`, `lexicon_service.py`, `sources.py`, `grading_service.py`?**
-  _High betweenness centrality (0.012) - this node is a cross-community bridge._
+- **Why does `User` connect `models/__init__.py` to `install.py`, `models/__init__.py`, `json`, `schemas/graph.py`, `decks.py`, `FSRSService`, `routers/documents.py`, `routers/code_practice.py`, `auth.py`, `tutor_service.py`, `pytest`, `session_service.py`, `queue_service.py`, `learning_analytics_service.py`, `routers/review.py`, `order_cpsc210_decks.py`, `_start`, `test_memory_athlete.py`, `test_review_regressions.py`, `sync.py`, `build_mt3_decks.py`, `core.py`, `routers/tree.py`, `test_performance.py`, `tree_service.py`, `lexicon_service.py`, `sources.py`, `grading_service.py`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._

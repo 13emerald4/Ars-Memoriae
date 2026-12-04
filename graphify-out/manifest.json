@@ -1182,9 +1182,9 @@
     "semantic_hash": ""
   },
   "frontend/src/App.tsx": {
-    "mtime": 1796163174.9973404,
-    "seen": 1796163560.898136,
-    "ast_hash": "43686e109069cd9f7b99bbe935226b17",
+    "mtime": 1796341105.590025,
+    "seen": 1796341266.9245832,
+    "ast_hash": "6c47cf977a54af1e4c74794182819b55",
     "semantic_hash": ""
   },
   "frontend/src/api/client.ts": {
@@ -1218,9 +1218,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/CodeEditor.tsx": {
-    "mtime": 1796145559.795156,
-    "seen": 1796146000.6040885,
-    "ast_hash": "ba93ae38861a0089946a80972001c9e4",
+    "mtime": 1796328953.3418481,
+    "seen": 1796329046.8963985,
+    "ast_hash": "8b1dc37f83aaa943065d1b251633a343",
     "semantic_hash": ""
   },
   "frontend/src/components/CodeSocraticTutor.tsx": {
@@ -1230,9 +1230,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/CodeTestConsole.tsx": {
-    "mtime": 1796080767.297613,
-    "seen": 1796081138.3860865,
-    "ast_hash": "7a3bee8501ea56cdf5b734b6c687c636",
+    "mtime": 1796341147.3511934,
+    "seen": 1796341266.9245832,
+    "ast_hash": "6b0fa6ce872a07072cbc27098b78ba54",
     "semantic_hash": ""
   },
   "frontend/src/components/ConcordanceReader.tsx": {
@@ -1296,9 +1296,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/MarginLexiconPanel.tsx": {
-    "mtime": 1796166072.5333476,
-    "seen": 1796166169.4721627,
-    "ast_hash": "e043621f77e3d412014d6953d15db968",
+    "mtime": 1796341146.597324,
+    "seen": 1796341266.9245832,
+    "ast_hash": "183af3303cce8b59a9732ee18e10fe62",
     "semantic_hash": ""
   },
   "frontend/src/components/Occlusion.tsx": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/CodeLab.tsx": {
-    "mtime": 1796163331.01791,
-    "seen": 1796163560.898136,
-    "ast_hash": "2c8b5ae978621bbbb0b16c3f00203b68",
+    "mtime": 1796341150.6710427,
+    "seen": 1796341266.9245832,
+    "ast_hash": "70f94407bd2811caaf3936bfa41bc829",
     "semantic_hash": ""
   },
   "frontend/src/pages/Decks.tsx": {
@@ -1374,9 +1374,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/FundamentalsStudio.tsx": {
-    "mtime": 1796163333.9114008,
-    "seen": 1796163560.898136,
-    "ast_hash": "0afd564dfd8794aeb59d942b13750a50",
+    "mtime": 1796341152.6999817,
+    "seen": 1796341266.9245832,
+    "ast_hash": "03707b825eb013d32682b91d2b9d9808",
     "semantic_hash": ""
   },
   "frontend/src/pages/Login.tsx": {
@@ -1392,9 +1392,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796166073.7267468,
-    "seen": 1796166169.4721627,
-    "ast_hash": "137b5a74ef9b0efc8d7dc06a1372e21c",
+    "mtime": 1796341145.8937342,
+    "seen": 1796341266.9245832,
+    "ast_hash": "e4d39bf2f430271e31d39c1acbebe0e2",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
@@ -2640,9 +2640,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/review/AnswerDiscussion.tsx": {
-    "mtime": 1796147695.9848251,
-    "seen": 1796147987.738567,
-    "ast_hash": "c14bb1810bbce1b2dc05f27b4eb70f99",
+    "mtime": 1796326266.1716008,
+    "seen": 1796326464.7433329,
+    "ast_hash": "e9bea96cae7bc08d4f1a6a0a8847e852",
     "semantic_hash": ""
   },
   "scripts/register_chrome_link.ps1": {
@@ -2673,6 +2673,18 @@
     "mtime": 1796171345.5611515,
     "seen": 1796224470.7155674,
     "ast_hash": "63c0efac0205138759d55a96f925549d",
+    "semantic_hash": ""
+  },
+  "frontend/src/__tests__/useHiddenPanels.test.ts": {
+    "mtime": 1796341172.3393764,
+    "seen": 1796341266.9245832,
+    "ast_hash": "eee2c4b28137c9b05bb5712b8f97109c",
+    "semantic_hash": ""
+  },
+  "frontend/src/hooks/useHiddenPanels.ts": {
+    "mtime": 1796341088.570229,
+    "seen": 1796341266.9245832,
+    "ast_hash": "7e3e919ea91525462bcae22fd625e4b0",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {

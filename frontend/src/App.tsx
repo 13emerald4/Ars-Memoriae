@@ -9,6 +9,7 @@ import { WorkspaceProvider, useWorkspace } from './components/WorkspaceContext'
 import { WorkspaceCustomizerDrawer } from './components/WorkspaceCustomizerDrawer'
 import { CommandPalette } from './components/CommandPalette'
 import { ALL_NAV_ROUTES } from './utils/workspaceModules'
+import { useHiddenPanels } from './hooks/useHiddenPanels'
 
 const CodeLab = lazy(() => import('./pages/CodeLab'))
 const Decks = lazy(() => import('./pages/Decks'))
@@ -38,6 +39,138 @@ function LexiconNavButton() {
           which left an empty, unlabeled pill on phones. */}
       <span>Lexicon</span>
     </button>
+  )
+}
+
+function PanelRestoreIcon() {
+  return (
+    <svg
+      className="h-3.5 w-3.5 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M12 9v6" />
+      <path d="M9 12h6" />
+    </svg>
+  )
+}
+
+function RestorePanelsNavButton() {
+  const { hiddenList, show, showAll } = useHiddenPanels()
+
+  if (hiddenList.length === 0) {
+    return null
+  }
+
+  if (hiddenList.length === 1) {
+    const [only] = hiddenList
+    return (
+      <button
+        type="button"
+        onClick={() => show(only.id)}
+        aria-label={`Re-enable ${only.label} panel`}
+        title={`Re-enable the ${only.label} panel`}
+        className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 hover:border-sky-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+      >
+        <PanelRestoreIcon />
+        <span>Show {only.label}</span>
+      </button>
+    )
+  }
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
+    )
+    if (items.length === 0) return
+    e.preventDefault()
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
+    let nextIndex = 0
+    if (e.key === 'Home') {
+      nextIndex = 0
+    } else if (e.key === 'End') {
+      nextIndex = items.length - 1
+    } else if (e.key === 'ArrowDown') {
+      nextIndex = currentIndex >= 0 ? (currentIndex + 1) % items.length : 0
+    } else if (e.key === 'ArrowUp') {
+      nextIndex = currentIndex >= 0 ? (currentIndex - 1 + items.length) % items.length : items.length - 1
+    }
+    items[nextIndex]?.focus()
+  }
+
+  return (
+    <NativePopover
+      align="right"
+      role="menu"
+      ariaLabel="Re-enable hidden panels"
+      trigger={(props) => (
+        <button
+          {...props}
+          type="button"
+          aria-haspopup="menu"
+          title="Re-enable hidden panels"
+          className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 hover:border-sky-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <PanelRestoreIcon />
+          <span>Panels</span>
+          <span className="rounded-full bg-sky-500/25 border border-sky-400/50 px-1.5 py-0 text-[0.625rem] font-bold text-sky-100">
+            {hiddenList.length}
+          </span>
+          <svg
+            className={`h-3 w-3 transition-transform ${props['aria-expanded'] ? 'rotate-180' : ''}`}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+      )}
+    >
+      {({ close }) => (
+        <div
+          onKeyDown={handleMenuKeyDown}
+          className="w-56 rounded-xl border border-ink-line bg-ink-soft p-1.5 shadow-2xl outline-none"
+        >
+          {hiddenList.map((panel) => (
+            <button
+              key={panel.id}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close()
+                show(panel.id)
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-200 hover:bg-ink hover:text-white transition-colors cursor-pointer"
+            >
+              <PanelRestoreIcon />
+              <span>Show {panel.label}</span>
+            </button>
+          ))}
+          <hr className="my-1 border-ink-line" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              close()
+              showAll()
+            }}
+            className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold text-sky-300 hover:bg-ink hover:text-sky-200 transition-colors cursor-pointer"
+          >
+            <span>Show all panels</span>
+          </button>
+        </div>
+      )}
+    </NativePopover>
   )
 }
 
@@ -411,7 +544,7 @@ function AppLayout() {
     }`
 
   return (
-    <div className={`min-h-screen ${isFullscreen ? 'bg-ink' : ''}`}>
+    <div className={`relative min-h-screen overflow-clip ${isFullscreen ? 'bg-ink' : ''}`}>
       <a href="#main" className="skip-link">
         Skip to content
       </a>
@@ -469,6 +602,7 @@ function AppLayout() {
 
           {/* Zone 3: Workspace utility controls */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <RestorePanelsNavButton />
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}

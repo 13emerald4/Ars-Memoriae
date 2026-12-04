@@ -13,6 +13,8 @@ export interface CodeTestConsoleProps {
   flush?: boolean
   heightPx?: number
   hideActions?: boolean
+  /** Removes the console entirely (restored from the app header). */
+  onRemove?: () => void
 }
 
 export function CodeTestConsole({
@@ -27,6 +29,7 @@ export function CodeTestConsole({
   flush = false,
   heightPx,
   hideActions = false,
+  onRemove,
 }: CodeTestConsoleProps) {
   const [activeTab, setActiveTab] = useState<'cases' | 'result'>('cases')
   const [selectedCaseIdx, setSelectedCaseIdx] = useState(0)
@@ -99,7 +102,7 @@ export function CodeTestConsole({
         </div>
 
         {/* Action Run & Submit Buttons + Collapse */}
-        {(!hideActions || onToggleCollapse) && (
+        {(!hideActions || onToggleCollapse || onRemove) && (
           <div className="flex items-center gap-2">
             {!hideActions && (
               <>
@@ -142,6 +145,18 @@ export function CodeTestConsole({
                     <polyline points="6 9 12 15 18 9" />
                   )}
                 </svg>
+              </button>
+            )}
+
+            {onRemove && (
+              <button
+                type="button"
+                onClick={onRemove}
+                aria-label="Remove the Testcases Console (restore it from the header)"
+                className="relative z-30 rounded p-1 text-xs text-slate-400 hover:text-rose-300 hover:bg-[#333] transition cursor-pointer"
+                title="Remove console — restore it from the header button next to Search"
+              >
+                ✕
               </button>
             )}
           </div>
