@@ -180,9 +180,9 @@
     "semantic_hash": ""
   },
   "backend/app/core/config.py": {
-    "mtime": 1795612658.253876,
-    "seen": 1795613813.343434,
-    "ast_hash": "2770d9ef55bd0289ce524a94c9c95255",
+    "mtime": 1796429968.2692044,
+    "seen": 1796430205.7829936,
+    "ast_hash": "f4564b8730e3429dbcb11aacb8ad2c22",
     "semantic_hash": ""
   },
   "backend/app/core/login_throttle.py": {
@@ -234,15 +234,15 @@
     "semantic_hash": ""
   },
   "backend/app/main.py": {
-    "mtime": 1796146301.75053,
-    "seen": 1796146390.831989,
-    "ast_hash": "ad04d90cba8e01572262f14412d18e40",
+    "mtime": 1796429957.756611,
+    "seen": 1796430205.7829936,
+    "ast_hash": "a5667662d862523b512ab039d93ab190",
     "semantic_hash": ""
   },
   "backend/app/models/__init__.py": {
-    "mtime": 1796147524.7648768,
-    "seen": 1796147987.738567,
-    "ast_hash": "5545e5cc641410f49a028570c86e485a",
+    "mtime": 1796345574.520683,
+    "seen": 1796345757.1264331,
+    "ast_hash": "e241ca534760f8ce1bdd2451713ba99c",
     "semantic_hash": ""
   },
   "backend/app/routers/__init__.py": {
@@ -264,9 +264,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/decks.py": {
-    "mtime": 1796147626.8632603,
-    "seen": 1796147987.738567,
-    "ast_hash": "9a9ff8755c647d95b07d04504dd0a20c",
+    "mtime": 1796345578.771686,
+    "seen": 1796345757.1264331,
+    "ast_hash": "92a31612823ce33c46a62f8b50335c06",
     "semantic_hash": ""
   },
   "backend/app/routers/deps.py": {
@@ -318,9 +318,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/media.py": {
-    "mtime": 1795612658.2681375,
-    "seen": 1795613813.343434,
-    "ast_hash": "f065d084ea6fb9a1f1e35b998e53dc5f",
+    "mtime": 1796345580.444705,
+    "seen": 1796345757.1264331,
+    "ast_hash": "50b071930e7cbb929e1d614c12e3d9dc",
     "semantic_hash": ""
   },
   "backend/app/routers/memory_athlete.py": {
@@ -396,9 +396,9 @@
     "semantic_hash": ""
   },
   "backend/app/schemas/core.py": {
-    "mtime": 1796147622.1232815,
-    "seen": 1796147987.738567,
-    "ast_hash": "982efa6a44f8a51ab381969ceccf645e",
+    "mtime": 1796345576.1848586,
+    "seen": 1796345757.1264331,
+    "ast_hash": "5f7157d8085039ac1dbee2216e60a83d",
     "semantic_hash": ""
   },
   "backend/app/schemas/documents.py": {
@@ -912,9 +912,9 @@
     "semantic_hash": ""
   },
   "backend/tests/test_deck_documentation.py": {
-    "mtime": 1795612658.3275983,
-    "seen": 1795613813.343434,
-    "ast_hash": "b71d759632a1f4f2a32a65771b94b7cf",
+    "mtime": 1796345610.2305093,
+    "seen": 1796345757.1264331,
+    "ast_hash": "2372b1552f7ace16d607afc594a0f44c",
     "semantic_hash": ""
   },
   "backend/tests/test_deck_stats.py": {
@@ -1182,21 +1182,21 @@
     "semantic_hash": ""
   },
   "frontend/src/App.tsx": {
-    "mtime": 1796341105.590025,
-    "seen": 1796341266.9245832,
+    "mtime": 1796366665.5601807,
+    "seen": 1796423615.0669446,
     "ast_hash": "6c47cf977a54af1e4c74794182819b55",
     "semantic_hash": ""
   },
   "frontend/src/api/client.ts": {
-    "mtime": 1796147725.5509422,
-    "seen": 1796147987.738567,
-    "ast_hash": "955b77b695ab42ea56d289d834c372f3",
+    "mtime": 1796430011.3937714,
+    "seen": 1796430205.7829936,
+    "ast_hash": "c86b4361b3a5549e73768ba3158089ba",
     "semantic_hash": ""
   },
   "frontend/src/api/types.ts": {
-    "mtime": 1796147691.4564276,
-    "seen": 1796147987.738567,
-    "ast_hash": "b7a34a8f4f6326a0fcfd16dab6de3a5b",
+    "mtime": 1796430004.2950375,
+    "seen": 1796430205.7829936,
+    "ast_hash": "9dcb3385549cd8c7c20214490acfdffa",
     "semantic_hash": ""
   },
   "frontend/src/components/AddToDefinitionsPrompt.tsx": {
@@ -1218,9 +1218,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/CodeEditor.tsx": {
-    "mtime": 1796328953.3418481,
-    "seen": 1796329046.8963985,
-    "ast_hash": "8b1dc37f83aaa943065d1b251633a343",
+    "mtime": 1796430025.8453276,
+    "seen": 1796430205.7829936,
+    "ast_hash": "8b5c046525d1dee75fd244bc2ad068f7",
     "semantic_hash": ""
   },
   "frontend/src/components/CodeSocraticTutor.tsx": {
@@ -1278,15 +1278,15 @@
     "semantic_hash": ""
   },
   "frontend/src/components/KnowledgeTree.tsx": {
-    "mtime": 1795980128.9627895,
-    "seen": 1795980265.7561357,
-    "ast_hash": "e4e8d1c283fc679f6ca69cab23360ef8",
+    "mtime": 1796423530.9188006,
+    "seen": 1796423615.0669446,
+    "ast_hash": "c3000848dd1bdc54c63b4ea96a443d7f",
     "semantic_hash": ""
   },
   "frontend/src/components/LexiconContext.tsx": {
-    "mtime": 1795612658.4019673,
-    "seen": 1795613813.343434,
-    "ast_hash": "ec007820b50ba9e6f7dabc000de0e98e",
+    "mtime": 1796430025.9198935,
+    "seen": 1796430205.7829936,
+    "ast_hash": "96011622a572f6b5e141e33c02b551e9",
     "semantic_hash": ""
   },
   "frontend/src/components/LexiconPopover.tsx": {
@@ -1368,9 +1368,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Decks.tsx": {
-    "mtime": 1796171426.376161,
-    "seen": 1796224470.7160988,
-    "ast_hash": "9ea92cac9ac3e588a0d4559c3dedb57c",
+    "mtime": 1796423531.5237408,
+    "seen": 1796423615.0669446,
+    "ast_hash": "4d1338c037861eb1caf0d8efbbde4222",
     "semantic_hash": ""
   },
   "frontend/src/pages/FundamentalsStudio.tsx": {
@@ -1392,9 +1392,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796341145.8937342,
-    "seen": 1796341266.9245832,
-    "ast_hash": "e4d39bf2f430271e31d39c1acbebe0e2",
+    "mtime": 1796430056.1673944,
+    "seen": 1796430205.7829936,
+    "ast_hash": "49e0432e1ae42a1d33eeeb7e2db03179",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
@@ -2685,6 +2685,78 @@
     "mtime": 1796341088.570229,
     "seen": 1796341266.9245832,
     "ast_hash": "7e3e919ea91525462bcae22fd625e4b0",
+    "semantic_hash": ""
+  },
+  "backend/alembic/versions/0032_deck_video.py": {
+    "mtime": 1796345573.8924682,
+    "seen": 1796345757.1264331,
+    "ast_hash": "411d843d49cf33c2a56184a6088cfafe",
+    "semantic_hash": ""
+  },
+  "backend/scripts/attach_la_video.py": {
+    "mtime": 1796423876.502781,
+    "seen": 1796430205.7829936,
+    "ast_hash": "1fc46b38b9cb20ae50d22f2f780fd9ed",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/DeckVideoPanel.tsx": {
+    "mtime": 1796423876.5707366,
+    "seen": 1796430205.7829936,
+    "ast_hash": "4a57a954906646949e5d250edcf55635",
+    "semantic_hash": ""
+  },
+  "backend/app/routers/ide.py": {
+    "mtime": 1796429957.730387,
+    "seen": 1796430205.7829936,
+    "ast_hash": "980404bea3367a6f5c4192767dce6e15",
+    "semantic_hash": ""
+  },
+  "backend/app/schemas/ide.py": {
+    "mtime": 1796429957.7052581,
+    "seen": 1796430205.7829936,
+    "ast_hash": "3c0f0c12270c4589bc3921d73aa87de6",
+    "semantic_hash": ""
+  },
+  "backend/app/services/ide_bridge_service.py": {
+    "mtime": 1796429957.7171774,
+    "seen": 1796430205.7829936,
+    "ast_hash": "80049a8f4696941e78cb20c678853258",
+    "semantic_hash": ""
+  },
+  "backend/tests/test_ide_bridge.py": {
+    "mtime": 1796430155.0536165,
+    "seen": 1796430205.7829936,
+    "ast_hash": "d1f3d5090e2a41e0b514099741fb9280",
+    "semantic_hash": ""
+  },
+  "frontend/src/hooks/useIdeBridgeSync.ts": {
+    "mtime": 1796430131.1462643,
+    "seen": 1796430205.7829936,
+    "ast_hash": "9cf847952067d7c2ebbead56cd117e36",
+    "semantic_hash": ""
+  },
+  "frontend/src/utils/ideBridge.ts": {
+    "mtime": 1796430004.2793553,
+    "seen": 1796430205.7829936,
+    "ast_hash": "6d9160da767dcdd053cfdbcefee72b32",
+    "semantic_hash": ""
+  },
+  "scripts/ide_bridge.py": {
+    "mtime": 1796430084.4456644,
+    "seen": 1796430205.783993,
+    "ast_hash": "ac77af09432884a353500c7795aea1d9",
+    "semantic_hash": ""
+  },
+  ".agents/rules/ars-memoriae-live.md": {
+    "mtime": 1796430084.5104234,
+    "seen": 1796430205.783993,
+    "ast_hash": "0df5677946a055265d69d0adf3b23a00",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ars-memoriae-live/SKILL.md": {
+    "mtime": 1796430084.4775193,
+    "seen": 1796430205.783993,
+    "ast_hash": "da1907bf2b6ba3345e6773fad2fab0b3",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {

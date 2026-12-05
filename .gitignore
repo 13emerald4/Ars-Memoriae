@@ -50,3 +50,9 @@ ch2_full_text.txt
 transcript_*.txt
 graphify-out/cache/
 
+# IDE real-time bridge runtime files
+.ide_live_context.json
+.ide_bridge_token
+backend/.ide_live_context.json
+backend/.ide_bridge_token
+

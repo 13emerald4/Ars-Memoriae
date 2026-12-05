@@ -54,6 +54,7 @@ import {
 } from '../hooks/useWorkbenchLayout'
 import { hiddenPanels, useHiddenPanels } from '../hooks/useHiddenPanels'
 import { useBlitzSprint } from '../hooks/useBlitzSprint'
+import { useIdeBridgeSync } from '../hooks/useIdeBridgeSync'
 import DeckCardsViewer from '../components/DeckCardsViewer'
 import SavedCardsDrawer from '../components/SavedCardsDrawer'
 import { type SavedCardDraft, saveDraft, removeDraft, getDraftForCard, getSavedDraftsCount } from '../utils/savedCardDrafts'
@@ -2252,6 +2253,119 @@ export default function Review() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  })
+
+  useIdeBridgeSync({
+    item,
+    revealed,
+    isCodeCard: isCurrentCodeCard,
+    codeLanguage,
+    typedAnswer: answer,
+    testCode,
+    activeEditorTab,
+    cursorLine: editorCursorLine,
+    codeRunResult,
+    gradingResult: result,
+    guideHistory,
+    discussHistory,
+    qaHistory: sharedQaHistory,
+    lesson,
+    onIdeGrade: (gradeResult, shouldReveal) => {
+      if (gradingAbortRef.current) {
+        gradingAbortRef.current.abort()
+        gradingAbortRef.current = null
+      }
+      setGrading(false)
+      setGradingStartedAt(null)
+      setError(null)
+      setResult(gradeResult)
+      if (shouldReveal) setRevealed(true)
+    },
+    onIdeDiscuss: (question, replyMarkdown) => {
+      if (!replyMarkdown.trim()) return
+      setDiscussError(null)
+      setDiscussLoading(false)
+      setDiscussHistory((prev) => {
+        const next = [...prev]
+        if (question?.trim()) next.push({ role: 'student', text: question.trim() })
+        next.push({ role: 'assistant', text: replyMarkdown })
+        return next
+      })
+    },
+    onIdeSocraticHint: (replyMarkdown) => {
+      if (!replyMarkdown.trim()) return
+      setGuideOpen(true)
+      setGuideDegraded(null)
+      setGuideLoading(false)
+      setGuideHistory((prev) => [...prev, { role: 'guide', text: replyMarkdown }])
+    },
+    onIdeCardReviewed: (ev) => {
+      window.dispatchEvent(new Event(REVIEW_EVENT))
+      removeDraft(ev.card_id)
+      setSavedCount(getSavedDraftsCount())
+      setDeckStatsTrigger((prev) => prev + 1)
+
+      if (ev.advance === false) {
+        setLastOutcome(`${ev.final_grade.toUpperCase()} recorded from Antigravity IDE.`)
+        return
+      }
+      if (allCardsRunActive) {
+        const nextIdx = allCardsRunIndex + 1
+        setAllCardsRunIndex(nextIdx)
+        if (nextIdx >= allCardsRunCards.length) {
+          setAllCardsRunCompleted(true)
+          if (allCardsRunDeckId) clearAllCardsRunProgress(allCardsRunDeckId, allCardsRunOrder)
+          setItem(null)
+          setLastOutcome(
+            `Systematic Review complete via Antigravity IDE! All ${allCardsRunCards.length} cards reviewed.`,
+          )
+        } else {
+          const nextCard = allCardsRunCards[nextIdx]
+          setItem(nextCard)
+          initCardState(nextCard)
+          setLastOutcome(`${ev.final_grade.toUpperCase()} recorded via IDE — Card ${nextIdx + 1} of ${allCardsRunCards.length}.`)
+        }
+        return
+      }
+      if (persistActive && item) {
+        persistRecordedRef.current.add(item.id)
+        setPersistTotalReviews((prev) => prev + 1)
+        setPersistCardAttempts((prev) => ({
+          ...prev,
+          [item.id]: (prev[item.id] || 0) + 1,
+        }))
+        const nextQueue = advancePersistQueue(persistPendingQueue, item.id, ev.final_grade)
+        if (ev.final_grade === 'easy') {
+          const nextGrasped = new Set(persistGraspedIds)
+          nextGrasped.add(item.id)
+          setPersistGraspedIds(nextGrasped)
+          setPersistPendingQueue(nextQueue)
+          if (nextQueue.length === 0) {
+            setPersistCompleted(true)
+            setItem(null)
+            setLastOutcome('Easy recorded via Antigravity IDE — all cards in rotation grasped!')
+          } else {
+            const nextCard = persistCards.find((c) => c.id === nextQueue[0]) || null
+            setItem(nextCard)
+            initCardState(nextCard)
+            setLastOutcome(`Easy recorded via IDE — ${nextQueue.length} remaining in rotation.`)
+          }
+        } else {
+          setPersistPendingQueue(nextQueue)
+          if (nextQueue.length > 0 && nextQueue[0] !== item.id) {
+            const nextCard = persistCards.find((c) => c.id === nextQueue[0]) || null
+            setItem(nextCard)
+            initCardState(nextCard)
+          } else {
+            initCardState(item)
+          }
+          setLastOutcome(`${ev.final_grade.toUpperCase()} recorded via IDE — kept in rotation until Easy.`)
+        }
+        return
+      }
+      setLastOutcome(`${ev.final_grade.toUpperCase()} recorded from Antigravity IDE.`)
+      void load()
+    },
   })
 
   const clearBranch = () => setParams((p) => {

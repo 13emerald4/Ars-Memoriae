@@ -164,6 +164,8 @@ class DeckCreate(BaseModel):
     source_documents: list[dict | str] = Field(default_factory=list)
     grading_standard_override: Literal["standard", "jane_street_socratic", "custom"] | None = None
     grading_rubric_override: str | None = Field(default=None, max_length=4000)
+    video_url: str | None = None
+    video_chapters: list[dict] = Field(default_factory=list)
 
 
 class DeckUpdate(BaseModel):
@@ -179,6 +181,8 @@ class DeckUpdate(BaseModel):
     source_documents: list[dict | str] | None = None
     grading_standard_override: Literal["standard", "jane_street_socratic", "custom"] | None = None
     grading_rubric_override: str | None = Field(default=None, max_length=4000)
+    video_url: str | None = None
+    video_chapters: list[dict] | None = None
 
 
 class DeckReorderItem(BaseModel):
@@ -238,6 +242,8 @@ class DeckOut(BaseModel):
     source_documents: list[dict | str] = Field(default_factory=list)
     grading_standard_override: str | None = None
     grading_rubric_override: str | None = None
+    video_url: str | None = None
+    video_chapters: list[dict] = Field(default_factory=list)
     stats: DeckStatsOut | None = None
 
 

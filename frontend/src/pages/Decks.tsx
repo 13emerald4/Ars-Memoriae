@@ -29,6 +29,7 @@ import { OcclusionEditor } from '../components/Occlusion'
 import { RichText } from '../components/RichText'
 import { Empty, ErrorNote, PriorityBar, Section, Spinner } from '../components/ui'
 import DeckCardsViewer from '../components/DeckCardsViewer'
+import { DeckVideoModal, DeckVideoPanel } from '../components/DeckVideoPanel'
 import { isCodeCard } from '../utils/codeUtils'
 
 export default function Decks() {
@@ -39,6 +40,7 @@ export default function Decks() {
   const [error, setError] = useState<unknown>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [viewerDeck, setViewerDeck] = useState<{ id: string; name: string } | null>(null)
+  const [videoModalDeckId, setVideoModalDeckId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -58,6 +60,7 @@ export default function Decks() {
   }, [load])
 
   const selectedDeck = decks.find((d) => d.id === selected) || null
+  const videoModalDeck = decks.find((d) => d.id === videoModalDeckId) || null
 
   const collectionStats = useMemo<DeckStats>(() => {
     let totalCards = 0
@@ -135,6 +138,7 @@ export default function Decks() {
         onSelect={setSelected}
         onChange={load}
         onOpenCards={(id, name) => setViewerDeck({ id, name })}
+        onOpenVideo={(id) => setVideoModalDeckId(id)}
       />
 
       {/* Full Progress & Distribution Bars for Selected Deck or Entire Collection */}
@@ -159,6 +163,9 @@ export default function Decks() {
         }}
       />
 
+      {selectedDeck && (
+        <DeckVideoPanel deck={selectedDeck} onChange={load} />
+      )}
       {selectedDeck && (
         <DeckDocumentationPanel deck={selectedDeck} onChange={load} />
       )}
@@ -194,6 +201,10 @@ export default function Decks() {
             navigate(`/review?persist=1&card=${card.id}&from_viewer=1`)
           }
         }}
+      />
+      <DeckVideoModal
+        deck={videoModalDeck}
+        onClose={() => setVideoModalDeckId(null)}
       />
     </div>
   )
@@ -1086,12 +1097,14 @@ function DeckList({
   onSelect,
   onChange,
   onOpenCards,
+  onOpenVideo,
 }: {
   decks: Deck[]
   selected: string | null
   onSelect: (id: string) => void
   onChange: () => void
   onOpenCards?: (id: string, name: string) => void
+  onOpenVideo?: (id: string) => void
 }) {
   const navigate = useNavigate()
   const [name, setName] = useState('')
@@ -1444,6 +1457,13 @@ function DeckList({
             onOpenCards={(node) => {
               if (onOpenCards) {
                 onOpenCards(node.deckId || node.id, node.title)
+              }
+            }}
+            onOpenVideo={(node) => {
+              const id = node.deckId || node.id
+              if (id && id !== '__root__') {
+                onSelect(id)
+                onOpenVideo?.(id)
               }
             }}
             onStudyNode={(node, mode = 'standard') => {

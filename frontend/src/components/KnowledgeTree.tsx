@@ -40,6 +40,7 @@ interface KnowledgeTreeProps {
     position: DropPosition,
   ) => void | Promise<void>
   onOpenCards?: (node: KnowledgeTreeNode) => void
+  onOpenVideo?: (node: KnowledgeTreeNode) => void
   onLoadDeckCards?: (deckId: string) => Promise<Card[]>
   onLoadAllDeckCards?: () => Promise<Card[]>
   onOpenCard?: (deckId: string, cardId: string) => void
@@ -143,6 +144,7 @@ export function KnowledgeTree({
   onMove,
   onDropBranch,
   onOpenCards,
+  onOpenVideo,
   onLoadDeckCards,
   onLoadAllDeckCards,
   onOpenCard,
@@ -616,6 +618,21 @@ export function KnowledgeTree({
             </button>
           )}
 
+          {/* Watch Lecture Video */}
+          {selectedNode?.originalDeck?.video_url && onOpenVideo && (
+            <button
+              type="button"
+              className="px-2 py-1 rounded-md border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 hover:text-white transition flex items-center gap-1.5 text-xs font-medium cursor-pointer shadow-xs"
+              title={`Watch lecture video for ${selectedNode.title}`}
+              onClick={() => onOpenVideo(selectedNode)}
+            >
+              <svg viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5 text-sky-300">
+                <path d="M6.3 2.84A1.5 1.5 0 004 4.11v11.78a1.5 1.5 0 002.3 1.27l9.344-5.891a1.5 1.5 0 000-2.538L6.3 2.841z" />
+              </svg>
+              <span>Watch Video</span>
+            </button>
+          )}
+
           {/* Rename */}
           {selectedNode?.id !== '__root__' && onRename && (
             <button
@@ -966,6 +983,7 @@ export function KnowledgeTree({
                     onDrop={handleDropOnNode}
                     onStudy={handleStudyAction}
                     onOpenCards={onOpenCards}
+                    onOpenVideo={onOpenVideo}
                     deckCardsMap={deckCardsMap}
                     loadingDeckIds={loadingDeckIds}
                     canLoadDeckCards={Boolean(onLoadDeckCards)}
@@ -1202,6 +1220,7 @@ interface KnowledgeTreeNodeProps {
   onDrop: (node: KnowledgeTreeNode, e: React.DragEvent) => void
   onStudy?: (node: KnowledgeTreeNode, mode: 'standard' | 'unseen' | 'all_run' | 'persist_all') => void
   onOpenCards?: (node: KnowledgeTreeNode) => void
+  onOpenVideo?: (node: KnowledgeTreeNode) => void
   deckCardsMap: Record<string, Card[]>
   loadingDeckIds: Set<string>
   canLoadDeckCards: boolean
@@ -1229,6 +1248,7 @@ function KnowledgeTreeNodeComponent({
   onDrop,
   onStudy,
   onOpenCards,
+  onOpenVideo,
   deckCardsMap,
   loadingDeckIds,
   canLoadDeckCards,
@@ -1383,6 +1403,26 @@ function KnowledgeTreeNodeComponent({
           </span>
         )}
 
+        {/* Video Attached Button */}
+        {node.originalDeck?.video_url && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelect(node)
+              onOpenVideo?.(node)
+            }}
+            className="inline-flex items-center gap-0.5 text-[0.625rem] font-semibold text-sky-300 hover:text-sky-100 bg-sky-500/15 hover:bg-sky-500/30 border border-sky-500/35 hover:border-sky-400/60 px-1.5 py-0.5 rounded ml-1 shrink-0 select-none transition cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+            title={`Play lecture video for ${node.title}`}
+            aria-label={`Play lecture video for ${node.title}`}
+          >
+            <svg viewBox="0 0 20 20" fill="currentColor" className="w-2.5 h-2.5">
+              <path d="M6.3 2.84A1.5 1.5 0 004 4.11v11.78a1.5 1.5 0 002.3 1.27l9.344-5.891a1.5 1.5 0 000-2.538L6.3 2.841z" />
+            </svg>
+            Video
+          </button>
+        )}
+
         {/* Missing Documents Indicator Badge */}
         {(node.title.startsWith('!') || node.title.includes('[!]')) && (
           <span
@@ -1461,6 +1501,7 @@ function KnowledgeTreeNodeComponent({
                   onDrop={onDrop}
                   onStudy={onStudy}
                   onOpenCards={onOpenCards}
+                  onOpenVideo={onOpenVideo}
                   deckCardsMap={deckCardsMap}
                   loadingDeckIds={loadingDeckIds}
                   canLoadDeckCards={canLoadDeckCards}

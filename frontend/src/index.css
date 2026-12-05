@@ -605,3 +605,12 @@ html[data-greyscale='true'] .text-amber-300 {
   background: color-mix(in oklch, var(--theme-bg-card, #171a23) 94%, transparent);
   backdrop-filter: blur(6px);
 }
+
+
+video::cue {
+  background-color: rgba(15, 17, 23, 0.82);
+  color: #eceff4;
+  font-family: 'DejaVu Sans', Verdana, sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}

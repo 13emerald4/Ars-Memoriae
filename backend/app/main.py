@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
+
+mimetypes.add_type("text/vtt", ".vtt")
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +24,7 @@ from app.routers import (
     documents,
     export,
     graph,
+    ide,
     imports,
     interference,
     lexicon,
@@ -142,6 +146,7 @@ for router in (
     code_practice.router,
     decks.router,
     graph.router,
+    ide.router,
     tree.router,
     queue.router,
     review.router,

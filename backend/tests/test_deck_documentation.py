@@ -448,4 +448,51 @@ async def test_ask_docs_card_context_and_stable_prefix(auth_client: AsyncClient,
     assert "Status: Accepted (1/1 tests passed)" in p2
 
 
+@pytest.mark.asyncio
+async def test_deck_video_and_media_upload(auth_client: AsyncClient):
+    # Minimal valid ftyp MP4 header bytes
+    mp4_bytes = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
+    upload_resp = await auth_client.post(
+        "/api/media",
+        files={"file": ("la01.mp4", mp4_bytes, "video/mp4")},
+    )
+    assert upload_resp.status_code == 201, upload_resp.text
+    uploaded = upload_resp.json()
+    assert uploaded["kind"] == "video"
+    assert uploaded["url"].endswith(".mp4")
+
+    chapters = [
+        {"id": "la01-01", "title": "Overview", "start": 0.0, "end": 45.0},
+        {"id": "la01-02", "title": "gradeToLetter", "start": 45.0, "end": 110.0},
+    ]
+    deck_resp = await auth_client.post(
+        "/api/decks",
+        json={
+            "name": "LA01.1 — A Small Grading Utility",
+            "video_url": uploaded["url"],
+            "video_chapters": chapters,
+        },
+    )
+    assert deck_resp.status_code == 201, deck_resp.text
+    deck = deck_resp.json()
+    assert deck["video_url"] == uploaded["url"]
+    assert deck["video_chapters"] == chapters
+
+    list_resp = await auth_client.get("/api/decks")
+    assert list_resp.status_code == 200
+    found = next((d for d in list_resp.json() if d["id"] == deck["id"]), None)
+    assert found is not None
+    assert found["video_url"] == uploaded["url"]
+    assert found["video_chapters"] == chapters
+
+    patch_resp = await auth_client.patch(
+        f"/api/decks/{deck['id']}",
+        json={"video_url": None, "video_chapters": []},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["video_url"] is None
+    assert patch_resp.json()["video_chapters"] == []
+
+
+
 

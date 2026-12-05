@@ -21,6 +21,7 @@ from app.routers.deps import current_user
 router = APIRouter(prefix="/api", tags=["media"])
 
 MAX_BYTES = 20 * 1024 * 1024
+MAX_VIDEO_BYTES = 250 * 1024 * 1024
 ALLOWED = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
@@ -29,6 +30,8 @@ ALLOWED = {
     "audio/mpeg": ".mp3",
     "audio/ogg": ".ogg",
     "audio/wav": ".wav",
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
 }
 
 # How much of the file is needed to recognise it.
@@ -59,6 +62,10 @@ def sniff_media_type(head: bytes) -> str | None:
         return "audio/mpeg"
     if len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0 and (head[1] & 0x06) != 0:
         return "audio/mpeg"
+    if len(head) >= 8 and head[4:8] == b"ftyp":
+        return "video/mp4"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):
+        return "video/webm"
     return None
 
 
@@ -96,25 +103,32 @@ async def upload_media(
     name = f"{secrets.token_urlsafe(12)}{ALLOWED[content_type]}"
     dest = dest_dir / name
 
+    max_bytes = MAX_VIDEO_BYTES if content_type.startswith("video/") else MAX_BYTES
     size = 0
     chunk = head
     with dest.open("wb") as fh:
         while chunk:
             size += len(chunk)
-            if size > MAX_BYTES or (quota and used + size > quota):
+            if size > max_bytes or (quota and used + size > quota):
                 fh.close()
                 dest.unlink(missing_ok=True)
+                limit_mb = max_bytes // (1024 * 1024)
                 detail = (
-                    "file exceeds 20 MB"
-                    if size > MAX_BYTES
+                    f"file exceeds {limit_mb} MB"
+                    if size > max_bytes
                     else f"media storage is full ({settings.media_quota_mb} MB)"
                 )
                 raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail)
             fh.write(chunk)
             chunk = await file.read(1 << 20)
 
+    media_kind = (
+        "video"
+        if content_type.startswith("video/")
+        else ("audio" if content_type.startswith("audio/") else "image")
+    )
     return {
         "url": f"/media/{user.id}/{name}",
-        "kind": "audio" if content_type.startswith("audio/") else "image",
+        "kind": media_kind,
         "bytes": size,
     }

@@ -435,6 +435,13 @@ export interface User {
   can_use_antigravity?: boolean
 }
 
+export interface DeckVideoChapter {
+  id?: string
+  title: string
+  start: number
+  end?: number | null
+}
+
 export interface Deck {
   id: string
   name: string
@@ -455,6 +462,8 @@ export interface Deck {
   source_documents?: Array<Record<string, any>>
   grading_standard_override?: GradingStandardId | null
   grading_rubric_override?: string | null
+  video_url?: string | null
+  video_chapters?: DeckVideoChapter[]
   stats?: DeckStats | null
 }
 
@@ -1415,8 +1424,47 @@ export interface SyncStatus {
 }
 
 export interface SyncEvent<T = any> {
-  type: 'CONNECTED' | 'PONG' | 'CARD_REVIEWED' | 'QUEUE_INVALIDATED' | 'DECK_MUTATED' | 'SESSION_TICK'
+  type:
+    | 'CONNECTED'
+    | 'PONG'
+    | 'CARD_REVIEWED'
+    | 'QUEUE_INVALIDATED'
+    | 'DECK_MUTATED'
+    | 'SESSION_TICK'
+    | 'IDE_FEEDBACK'
   data: T
+}
+
+export interface IdeContextSyncPayload {
+  kind: 'card' | 'extract' | 'none'
+  card_id?: string | null
+  extract_id?: string | null
+  deck_id?: string | null
+  deck_name?: string | null
+  url?: string | null
+  revealed: boolean
+  front?: string | null
+  back?: string | null
+  is_code_card: boolean
+  language?: string | null
+  starter_code?: string | null
+  starter_tests?: string | null
+  reference_tests?: string | null
+  typed_answer: string
+  test_code: string
+  active_editor_tab?: string | null
+  cursor_line?: number | null
+  highlighted_text?: string | null
+  highlight_context?: string | null
+  highlight_source?: string | null
+  code_run_result?: Record<string, any> | null
+  grading_result?: Record<string, any> | null
+  guide_history?: Array<Record<string, any>>
+  discuss_history?: Array<Record<string, any>>
+  qa_history?: Array<Record<string, any>>
+  lesson_summary?: string | null
+  active_weaknesses?: string[]
+  pending_request?: string | null
 }
 
 export interface ExplainCodeSelectionRequest {

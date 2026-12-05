@@ -79,6 +79,11 @@ class Settings(BaseSettings):
     # `alembic upgrade head` yourself.
     auto_migrate: bool = True
 
+    # Real-time Antigravity IDE bridge (local-only live card/highlight state + feedback channel).
+    ide_bridge_enabled: bool = True
+    ide_bridge_context_file: str = str(Path(__file__).resolve().parents[2] / ".ide_live_context.json")
+    ide_bridge_token_file: str = str(Path(__file__).resolve().parents[2] / ".ide_bridge_token")
+
     # Per-account ceiling for uploaded media, in megabytes. 0 = unlimited.
     media_quota_mb: int = 2048
 

@@ -128,6 +128,8 @@ class Deck(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     grading_standard_override: Mapped[str | None] = mapped_column(Text, nullable=True)
     grading_rubric_override: Mapped[str | None] = mapped_column(Text, nullable=True)
+    video_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    video_chapters: Mapped[list | None] = mapped_column(JSONType, nullable=True, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

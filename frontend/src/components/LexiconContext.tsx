@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, ReactNode, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { LexiconGlossItem } from '../api/types'
+import { reportIdeSelection, triggerIdeRequest } from '../utils/ideBridge'
 import { LexiconPopover } from './LexiconPopover'
 
 export interface ActiveDeckContext {
@@ -211,22 +212,25 @@ export function LexiconProvider({ children }: { children: ReactNode }) {
       }
 
       const rawText = sel.toString().trim()
-      if (rawText.length >= 2 && rawText.length <= 60 && !rawText.includes('\n')) {
+      if (rawText.length >= 2) {
         try {
           const range = sel.getRangeAt(0)
-          const rect = range.getBoundingClientRect()
-          if (rect.width > 0 && rect.height > 0) {
-            const parentBlock = range.commonAncestorContainer.parentElement
-            const contextText = parentBlock?.textContent?.slice(0, 500) || rawText
+          const parentBlock = range.commonAncestorContainer.parentElement
+          const contextText = parentBlock?.textContent?.slice(0, 1200) || rawText
+          reportIdeSelection(rawText, contextText, doc === document ? 'prose' : 'popout')
 
-            setSelectionPill({
-              text: rawText,
-              contextText,
-              x: rect.left + rect.width / 2,
-              y: Math.max(10, rect.top - 8),
-              targetDoc: doc,
-            })
-            return
+          if (rawText.length <= 60 && !rawText.includes('\n')) {
+            const rect = range.getBoundingClientRect()
+            if (rect.width > 0 && rect.height > 0) {
+              setSelectionPill({
+                text: rawText,
+                contextText: contextText.slice(0, 500),
+                x: rect.left + rect.width / 2,
+                y: Math.max(10, rect.top - 8),
+                targetDoc: doc,
+              })
+              return
+            }
           }
         } catch {
           // Ignore invalid selection ranges
@@ -303,7 +307,7 @@ export function LexiconProvider({ children }: { children: ReactNode }) {
           zIndex: 9998,
           transform: 'translate(-50%, -100%)',
         }}
-        className="animate-in fade-in zoom-in-95 duration-100"
+        className="animate-in fade-in zoom-in-95 duration-100 flex items-center gap-1.5"
       >
         <button
           type="button"
@@ -329,6 +333,27 @@ export function LexiconProvider({ children }: { children: ReactNode }) {
                 : selectionPill.text}&rdquo;
             </strong>
           </span>
+        </button>
+        <button
+          type="button"
+          data-lexicon-trigger="true"
+          onMouseDown={(e) => {
+            e.stopPropagation()
+          }}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            triggerIdeRequest('Explain this highlighted text in the context of the current card.', {
+              text: selectionPill.text,
+              context: selectionPill.contextText,
+              source: selectionPill.targetDoc === document ? 'prose' : 'popout',
+            })
+            setSelectionPill(null)
+          }}
+          className="flex items-center gap-1 rounded-full border border-emerald-400/50 bg-[#0d241b]/95 px-2.5 py-1 text-xs font-semibold text-emerald-200 shadow-xl backdrop-blur hover:bg-[#133528] hover:border-emerald-300 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+          title="Highlight is synced live — click to tag as a pending prompt for Antigravity IDE"
+        >
+          <span>→ IDE</span>
         </button>
       </div>
     ) : null

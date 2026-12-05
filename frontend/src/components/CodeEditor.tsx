@@ -15,6 +15,7 @@ import { hexToRgb, DEFAULT_TARGET_HIGHLIGHT_COLOR } from '../utils/expectedCodeU
 import { useOptionalLexicon } from './LexiconContext'
 import { AddToDefinitionsPrompt } from './AddToDefinitionsPrompt'
 import { extractTermDefinitionsFromQA, isTermInGlosses } from '../utils/lexiconExtractor'
+import { reportIdeSelection, triggerIdeRequest } from '../utils/ideBridge'
 import { storage } from '../utils/storage'
 
 const QA_DRAWER_HEIGHT_STORAGE_KEY = 'ars.codeEditor.qaDrawerHeight'
@@ -932,9 +933,16 @@ export function CodeEditor({
       const end = textarea.selectionEnd ?? 0
       if (start !== end) {
         const text = textarea.value
-        const slice = text.slice(Math.min(start, end), Math.max(start, end))
+        const lo = Math.min(start, end)
+        const hi = Math.max(start, end)
+        const slice = text.slice(lo, hi)
         if (slice.trim().length > 0) {
           setSelectedText(slice)
+          reportIdeSelection(
+            slice,
+            text.slice(Math.max(0, lo - 400), Math.min(text.length, hi + 400)),
+            'code_editor',
+          )
           if (editorContainerRef.current) {
             const containerRect = editorContainerRef.current.getBoundingClientRect()
             if (e && 'clientX' in e && (e as React.MouseEvent).clientX) {
@@ -2684,6 +2692,27 @@ export function CodeEditor({
                     <kbd className="px-1 py-0.2 rounded bg-black/60 text-[0.625rem] font-mono text-indigo-300 border border-indigo-500/30">Alt+L</kbd>
                   </button>
                 )}
+
+              {/* Option 4: Sync highlight + request directly to Antigravity IDE */}
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                }}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  triggerIdeRequest('Explain this highlighted code in the context of the current card.', {
+                    text: selectedText,
+                    context: code.slice(0, 2000),
+                    source: 'code_editor',
+                  })
+                }}
+                className="flex items-center gap-1 rounded-full bg-[#10241c]/95 hover:bg-[#173629] text-emerald-200 border border-emerald-400/50 px-2.5 py-1 text-xs font-semibold shadow-2xl transition cursor-pointer ring-2 ring-emerald-500/20 hover:scale-105 backdrop-blur-md"
+                title="Highlight is synced live — click to tag as a pending prompt for Antigravity IDE"
+              >
+                <span>→ IDE</span>
+              </button>
             </div>
           )}
 

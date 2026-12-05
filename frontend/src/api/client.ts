@@ -29,6 +29,7 @@ import type {
   Grade,
   GradingStandardPreset,
   HardwareProfile,
+  IdeContextSyncPayload,
   ImportRecord,
   JsonImportNote,
   JsonImportRequest,
@@ -235,6 +236,8 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
 
 const post = <T,>(path: string, body?: unknown, init: RequestOptions = {}) =>
   request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body), ...init })
+const put = <T,>(path: string, body: unknown, init: RequestOptions = {}) =>
+  request<T>(path, { method: 'PUT', body: JSON.stringify(body), ...init })
 const patch = <T,>(path: string, body: unknown) =>
   request<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 
@@ -816,6 +819,10 @@ export const api = {
   ) => patch<import('./types').TutorSessionOut>(`/api/tutor/sessions/${sessionId}`, body),
   deleteTutorSession: (sessionId: string) =>
     request<void>(`/api/tutor/sessions/${sessionId}`, { method: 'DELETE' }),
+
+  // ── real-time Antigravity IDE bridge ─────────────────────────────────────
+  syncIdeContext: (payload: IdeContextSyncPayload) =>
+    put<{ status: string; updated_at: string }>('/api/ide/context', payload),
 }
 
 /** Fresh id for one attempt at a card (see `confirmReview`). */
