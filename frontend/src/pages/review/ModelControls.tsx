@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { SubmitAnswerResponse, VramMetrics } from '../../api/types'
-import { getModelDisplayInfo, isAllowedGradingModel, isAntigravityModel } from '../../api/types'
+import {
+  ANTIGRAVITY_MODELS,
+  getModelDisplayInfo,
+  isAllowedGradingModel,
+  isAntigravityModel,
+} from '../../api/types'
+import { useAuth } from '../../hooks/useAuth'
 
 const LOCAL_MODEL_OPTIONS = ['qwen3.5:9b', 'qwen2.5-coder:7b', 'qwen3.5:4b'] as const
 
@@ -235,7 +241,14 @@ export function DiscreteModelSelector({
     }
   }, [open, activeModel, isAgyActive])
 
-  const models = LOCAL_MODEL_OPTIONS
+  const { user } = useAuth()
+  const canUseAntigravity = Boolean(user?.can_use_antigravity)
+  const agyPresetIds = ANTIGRAVITY_MODELS.map((m) => m.id)
+  const agyExtras = installedModels.filter(
+    (m) => isAntigravityModel(m) && !agyPresetIds.includes(m.toLowerCase()),
+  )
+  const agyModels = canUseAntigravity ? [...agyPresetIds, ...agyExtras] : []
+  const models = [...agyModels, ...LOCAL_MODEL_OPTIONS]
 
   const currentInfo = getModelInfo(activeModel)
   const isFast = currentInfo.badge?.toLowerCase().includes('fast') || currentInfo.badge?.toLowerCase().includes('speed')
@@ -286,7 +299,9 @@ export function DiscreteModelSelector({
           <div className="flex items-center justify-between pb-2 border-b border-slate-800">
             <div className="flex items-center gap-1.5">
               <span className="font-semibold text-slate-100">AI Grading Engine</span>
-              <span className="text-[0.625rem] text-slate-400 font-mono">Local Ollama</span>
+              <span className="text-[0.625rem] text-slate-400 font-mono">
+                {canUseAntigravity ? 'Antigravity + Ollama' : 'Local Ollama'}
+              </span>
             </div>
             <span className="flex items-center gap-1 text-[0.625rem] text-emerald-400 font-medium">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />

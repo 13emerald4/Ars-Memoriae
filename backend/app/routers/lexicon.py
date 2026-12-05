@@ -31,6 +31,7 @@ async def lookup_term(
             deck_name=body.deck_name,
             thematic_nature=body.thematic_nature,
             user=user,
+            model=body.model,
         )
     except GradingUnavailable as exc:
         raise HTTPException(

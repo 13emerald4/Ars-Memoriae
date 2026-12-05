@@ -164,6 +164,24 @@ ALLOWED_QWEN_CODER_SIZES: tuple[str, ...] = ("7b", "3b", "1.5b")
 ANTIGRAVITY_MODEL_PREFIX = "antigravity:"
 ANTIGRAVITY_CATALOG: tuple[dict[str, str], ...] = (
     {
+        "id": "antigravity:gemini-4-hydrogen-low",
+        "slug": "gemini-4-hydrogen-low",
+        "name": "Gemini 4 Hydrogen (Low)",
+        "tier": "Fast / Low Thinking",
+    },
+    {
+        "id": "antigravity:gemini-4-hydrogen-medium",
+        "slug": "gemini-4-hydrogen-medium",
+        "name": "Gemini 4 Hydrogen (Medium)",
+        "tier": "Balanced Thinking",
+    },
+    {
+        "id": "antigravity:gemini-4-hydrogen-high",
+        "slug": "gemini-4-hydrogen-high",
+        "name": "Gemini 4 Hydrogen (High)",
+        "tier": "Deep Thinking",
+    },
+    {
         "id": "antigravity:gemini-3.8-flash-low",
         "slug": "gemini-3.8-flash-low",
         "name": "Gemini 3.8 Flash (Low)",

@@ -41,6 +41,9 @@ class _FakeSubprocess:
 
 
 def test_antigravity_model_allowlist_and_schema_conversion():
+    assert is_antigravity_model("antigravity:gemini-4-hydrogen-low") is True
+    assert is_antigravity_model("antigravity:gemini-4-hydrogen-medium") is True
+    assert is_antigravity_model("antigravity:gemini-4-hydrogen-high") is True
     assert is_antigravity_model("antigravity:gemini-3.8-flash-medium") is True
     assert is_antigravity_model("ANTIGRAVITY:Claude-Sonnet-4-6") is True
     assert is_antigravity_model("antigravity:gpt-oss-120b-medium") is True
@@ -70,6 +73,7 @@ def test_antigravity_model_allowlist_and_schema_conversion():
     assert lowered["properties"]["matched_points"]["items"]["type"] == "string"
 
     # Pydantic validators permit Antigravity models and still reject unknown ones.
+    assert UserUpdate(grading_model="antigravity:gemini-4-hydrogen-medium").grading_model == "antigravity:gemini-4-hydrogen-medium"
     assert UserUpdate(grading_model="antigravity:gemini-3.8-flash-low").grading_model == "antigravity:gemini-3.8-flash-low"
     assert SubmitAnswerRequest(typed_answer="x", latency_ms=100, model="antigravity:claude-sonnet-4-6").model == "antigravity:claude-sonnet-4-6"
     assert SocraticRequest(model="antigravity:gemini-3.8-flash-medium").model == "antigravity:gemini-3.8-flash-medium"

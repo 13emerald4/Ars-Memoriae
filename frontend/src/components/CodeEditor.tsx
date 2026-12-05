@@ -3,12 +3,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api/client'
 import {
+  ANTIGRAVITY_MODELS,
   getModelDisplayInfo,
   isAntigravityModel,
   type DeckDocMessage,
   type ExplainCodeSelectionResponse,
   type LexiconGlossItem,
 } from '../api/types'
+import { useAuth } from '../hooks/useAuth'
 import type { DiffStats, TokenSegment } from './AnswerComparison'
 import { checkLineLogic, type LogicWarning } from '../utils/logicGuard'
 import { hexToRgb, DEFAULT_TARGET_HIGHLIGHT_COLOR } from '../utils/expectedCodeUtils'
@@ -586,6 +588,8 @@ export function CodeEditor({
   const highlightRef = useRef<HTMLPreElement | null>(null)
   const lineNumbersRef = useRef<HTMLDivElement | null>(null)
   const editorContainerRef = useRef<HTMLDivElement | null>(null)
+  const { user } = useAuth()
+  const canUseAntigravity = Boolean(user?.can_use_antigravity)
   const lexiconCtx = useOptionalLexicon()
 
   const [cursorLine, setCursorLine] = useState(1)
@@ -1852,6 +1856,7 @@ export function CodeEditor({
                     new Set([
                       ...(activeModel ? [activeModel] : []),
                       ...(selectedModel ? [selectedModel] : []),
+                      ...(canUseAntigravity ? ANTIGRAVITY_MODELS.map((a) => a.id) : []),
                       ...availableModels,
                     ]),
                   ).map((m) => (

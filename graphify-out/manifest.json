@@ -306,9 +306,9 @@
     "semantic_hash": ""
   },
   "backend/app/routers/lexicon.py": {
-    "mtime": 1795612658.267068,
-    "seen": 1795613813.343434,
-    "ast_hash": "b3a15241ca205b951a8fd4c617b9f6dc",
+    "mtime": 1796441582.8131976,
+    "seen": 1796441743.7213414,
+    "ast_hash": "870a666b58eb9ccf2fbb1a9c70876ab4",
     "semantic_hash": ""
   },
   "backend/app/routers/llm.py": {
@@ -414,9 +414,9 @@
     "semantic_hash": ""
   },
   "backend/app/schemas/lexicon.py": {
-    "mtime": 1795612658.2776005,
-    "seen": 1795613813.343434,
-    "ast_hash": "6f6010c4b451def3d265b7e776a549f6",
+    "mtime": 1796441582.761856,
+    "seen": 1796441743.7213414,
+    "ast_hash": "7c4d891e59394b8877662ddea650b529",
     "semantic_hash": ""
   },
   "backend/app/schemas/review.py": {
@@ -492,9 +492,9 @@
     "semantic_hash": ""
   },
   "backend/app/services/grading_service.py": {
-    "mtime": 1796325404.729665,
-    "seen": 1796325490.5583477,
-    "ast_hash": "48f02c4fab409c6dfa44bede7d6b489a",
+    "mtime": 1796441582.7163193,
+    "seen": 1796441743.7213414,
+    "ast_hash": "678d4f2a2d3fb0951db8ca78230d998e",
     "semantic_hash": ""
   },
   "backend/app/services/graph_service.py": {
@@ -540,9 +540,9 @@
     "semantic_hash": ""
   },
   "backend/app/services/lexicon_service.py": {
-    "mtime": 1795612658.289598,
-    "seen": 1795613813.343434,
-    "ast_hash": "670fe8090938907c455a4e299394b1e4",
+    "mtime": 1796441582.8918562,
+    "seen": 1796441743.7213414,
+    "ast_hash": "b4268d77cded79fe451a22e7ea7a6983",
     "semantic_hash": ""
   },
   "backend/app/services/neuro_service.py": {
@@ -1188,15 +1188,15 @@
     "semantic_hash": ""
   },
   "frontend/src/api/client.ts": {
-    "mtime": 1796430011.3937714,
-    "seen": 1796430205.7829936,
-    "ast_hash": "c86b4361b3a5549e73768ba3158089ba",
+    "mtime": 1796441618.7711864,
+    "seen": 1796441743.7213414,
+    "ast_hash": "712dcf9c0cc958b72e5dcbbd97399d22",
     "semantic_hash": ""
   },
   "frontend/src/api/types.ts": {
-    "mtime": 1796430004.2950375,
-    "seen": 1796430205.7829936,
-    "ast_hash": "9dcb3385549cd8c7c20214490acfdffa",
+    "mtime": 1796441618.729033,
+    "seen": 1796441743.7213414,
+    "ast_hash": "19f97f44a6ae5b3587911f80dc06fa58",
     "semantic_hash": ""
   },
   "frontend/src/components/AddToDefinitionsPrompt.tsx": {
@@ -1218,9 +1218,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/CodeEditor.tsx": {
-    "mtime": 1796430025.8453276,
-    "seen": 1796430205.7829936,
-    "ast_hash": "8b5c046525d1dee75fd244bc2ad068f7",
+    "mtime": 1796441619.0890622,
+    "seen": 1796441743.7213414,
+    "ast_hash": "839432f4cc42837fc5a44b5509231aa3",
     "semantic_hash": ""
   },
   "frontend/src/components/CodeSocraticTutor.tsx": {
@@ -1290,9 +1290,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/LexiconPopover.tsx": {
-    "mtime": 1796163369.8241937,
-    "seen": 1796163560.898136,
-    "ast_hash": "36bc1c53f43a01f0f2b81e80cd57119e",
+    "mtime": 1796441640.4335997,
+    "seen": 1796441743.7213414,
+    "ast_hash": "1514de713ee1a66a5fede716e6725872",
     "semantic_hash": ""
   },
   "frontend/src/components/MarginLexiconPanel.tsx": {
@@ -1806,9 +1806,9 @@
     "semantic_hash": ""
   },
   "backend/tests/test_antigravity_engine.py": {
-    "mtime": 1796325424.192042,
-    "seen": 1796325490.5583477,
-    "ast_hash": "c59eb18db6225cfce0e2c694e024e632",
+    "mtime": 1796441625.889965,
+    "seen": 1796441743.7213414,
+    "ast_hash": "4cb64413652bb8c380d9ffda1e3983f8",
     "semantic_hash": ""
   },
   "backend/scripts/import_all_cpsc210_subtrees.py": {
@@ -1998,9 +1998,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/review/ModelControls.tsx": {
-    "mtime": 1795980997.780475,
-    "seen": 1795981086.603779,
-    "ast_hash": "cb9a12bee72ecf5c7c039e6b77495e0c",
+    "mtime": 1796441618.9236486,
+    "seen": 1796441743.7213414,
+    "ast_hash": "273a5415dba17306e113a54da05841b6",
     "semantic_hash": ""
   },
   "frontend/src/pages/review/Panels.tsx": {

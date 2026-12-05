@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.services.grading_service import validate_grading_model_name
 
 
 class LexiconLookupRequest(BaseModel):
@@ -13,6 +15,12 @@ class LexiconLookupRequest(BaseModel):
     card_id: str | None = None
     deck_name: str | None = None
     thematic_nature: str | None = None
+    model: str | None = None
+
+    @field_validator("model")
+    @classmethod
+    def _validate_model(cls, v: str | None) -> str | None:
+        return validate_grading_model_name(v)
 
 
 class LexiconEntryOut(BaseModel):

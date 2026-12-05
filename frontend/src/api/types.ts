@@ -1141,6 +1141,27 @@ export const ANTIGRAVITY_MODEL_PREFIX = 'antigravity:'
 
 export const ANTIGRAVITY_MODELS: AntigravityModelOption[] = [
   {
+    id: 'antigravity:gemini-4-hydrogen-low',
+    slug: 'gemini-4-hydrogen-low',
+    name: 'Gemini 4 Hydrogen (Low)',
+    tier: 'Fast / Low Thinking',
+    desc: 'Fastest Gemini 4 Hydrogen thinking level with low subscription quota cost',
+  },
+  {
+    id: 'antigravity:gemini-4-hydrogen-medium',
+    slug: 'gemini-4-hydrogen-medium',
+    name: 'Gemini 4 Hydrogen (Medium)',
+    tier: 'Balanced Thinking',
+    desc: 'Balanced Gemini 4 Hydrogen reasoning for grading, definitions, and tutoring',
+  },
+  {
+    id: 'antigravity:gemini-4-hydrogen-high',
+    slug: 'gemini-4-hydrogen-high',
+    name: 'Gemini 4 Hydrogen (High)',
+    tier: 'Deep Thinking',
+    desc: 'Highest-depth Gemini 4 Hydrogen thinking for nuance, math, and code review',
+  },
+  {
     id: 'antigravity:gemini-3.8-flash-low',
     slug: 'gemini-3.8-flash-low',
     name: 'Gemini 3.8 Flash (Low)',

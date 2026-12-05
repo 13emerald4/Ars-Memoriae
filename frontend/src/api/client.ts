@@ -741,7 +741,7 @@ export const api = {
     term: string,
     context?: string | null,
     cardId?: string | null,
-    options?: { deckName?: string | null; thematicNature?: string | null },
+    options?: { deckName?: string | null; thematicNature?: string | null; model?: string | null },
   ) =>
     post<LexiconEntry>(
       '/api/lexicon/lookup',
@@ -751,8 +751,9 @@ export const api = {
         card_id: cardId,
         deck_name: options?.deckName,
         thematic_nature: options?.thematicNature,
+        model: options?.model ?? undefined,
       },
-      { trace: { operation: 'Lexicon Lookup' } },
+      { trace: { operation: 'Lexicon Lookup', model: options?.model ?? null } },
     ),
   getRecentLexicon: () => request<RecentLexiconItem[]>('/api/lexicon/recent'),
   syncStatus: () => request<SyncStatus>('/api/sync/status'),

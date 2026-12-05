@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { api } from '../api/client'
-import type { LexiconEntry, LexiconGlossItem, RecentLexiconItem } from '../api/types'
+import {
+  ALL_GENERATION_MODEL_OPTIONS,
+  isAllowedGradingModel,
+  isAntigravityModel,
+  type LexiconEntry,
+  type LexiconGlossItem,
+  type RecentLexiconItem,
+} from '../api/types'
+import { useAuth } from '../hooks/useAuth'
 import { AddToDefinitionsPrompt } from './AddToDefinitionsPrompt'
 import { useOptionalLexicon } from './LexiconContext'
 import { isTermInGlosses, looksLikeCodeTerm } from '../utils/lexiconExtractor'
@@ -66,6 +74,20 @@ export function LexiconPopover({
   onClose,
   onLookupNewTerm,
 }: LexiconPopoverProps) {
+  const { user, refresh } = useAuth()
+  const canUseAntigravity = Boolean(user?.can_use_antigravity)
+  const lexiconModelOptions = ALL_GENERATION_MODEL_OPTIONS.filter(
+    (m) => canUseAntigravity || m.provider !== 'antigravity',
+  )
+  const [selectedModel, setSelectedModel] = useState<string>(() =>
+    user?.grading_model &&
+    isAllowedGradingModel(user.grading_model) &&
+    (canUseAntigravity || !isAntigravityModel(user.grading_model))
+      ? user.grading_model
+      : 'qwen2.5-coder:3b',
+  )
+  const selectedModelRef = useRef(selectedModel)
+  selectedModelRef.current = selectedModel
   const lexiconCtx = useOptionalLexicon()
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
@@ -114,8 +136,9 @@ export function LexiconPopover({
     return () => window.removeEventListener('resize', onWinResize)
   }, [])
 
-  const doLookup = useCallback(async (lookupWord: string) => {
+  const doLookup = useCallback(async (lookupWord: string, modelOverride?: string) => {
     if (!lookupWord.trim()) return
+    const targetModel = modelOverride || selectedModelRef.current
     setLoading(true)
     setError(null)
     setAddError(null)
@@ -124,6 +147,7 @@ export function LexiconPopover({
       const res = await api.lookupLexicon(lookupWord.trim(), context, cardId, {
         deckName,
         thematicNature,
+        model: targetModel,
       })
       setEntry(res)
     } catch (err) {
@@ -285,7 +309,28 @@ export function LexiconPopover({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <select
+            aria-label="Lexicon definition model"
+            value={selectedModel}
+            onChange={(e) => {
+              const nextModel = e.target.value
+              setSelectedModel(nextModel)
+              void api.updateMe({ grading_model: nextModel }).then(() => refresh?.()).catch(() => {})
+              const targetTerm = entry?.term || initialTerm
+              if (targetTerm?.trim()) {
+                void doLookup(targetTerm, nextModel)
+              }
+            }}
+            className="max-w-[140px] truncate rounded bg-slate-900 border border-slate-700/80 px-1.5 py-0.5 text-[0.625rem] font-mono text-slate-200 cursor-pointer focus:border-sky-400 focus:outline-none"
+            title="Select model for definitions & grading"
+          >
+            {lexiconModelOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.name}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() => setShowRecent(!showRecent)}

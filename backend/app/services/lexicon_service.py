@@ -218,6 +218,7 @@ async def lookup_term(
     deck_name: str | None = None,
     thematic_nature: str | None = None,
     user: User | None = None,
+    model: str | None = None,
 ) -> dict:
     clean_term = term.strip()
     norm_term = clean_term.lower()
@@ -275,7 +276,7 @@ async def lookup_term(
     ]
     is_spanish = any(ind in combined_ctx_lower for ind in spanish_indicators)
 
-    service = GradingService.for_user(user) if user else GradingService(model=settings.default_grading_model)
+    service = GradingService.for_user(user, model) if user else GradingService(model=settings.default_grading_model)
     model_name = service.model
 
     # 1. Check database cache with domain and active-model validation
