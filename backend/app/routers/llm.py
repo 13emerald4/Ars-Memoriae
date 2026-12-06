@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import asyncio
 
+from datetime import UTC, datetime
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import get_db
 from app.models import User
 from app.routers.deps import current_user
+from app.services.antigravity_usage_service import (
+    clear_antigravity_usage_logs,
+    enrich_subscription_with_in_app_usage,
+    fetch_antigravity_subscription_quota,
+    flush_pending_quota_probes,
+    summarize_antigravity_token_usage,
+)
 from app.services.grading_service import (
     GradingService,
     GradingUnavailable,
@@ -180,4 +191,48 @@ async def pull_model(body: PullModelRequest, user: User = Depends(current_user))
         "status": data.get("status", "success"),
         "models_installed": combined,
     }
+
+
+@router.get("/llm/antigravity/usage")
+async def antigravity_usage(
+    refresh: bool = False,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return live Antigravity subscription quota (`agy usage`) and Ars Memoriae `agy` token ledger."""
+    if not is_antigravity_authorized(user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Antigravity subscription telemetry is only available for authorized owner accounts.",
+        )
+
+    await flush_pending_quota_probes()
+    active_model = GradingService.for_user(user).model
+    subscription, tokens = await asyncio.gather(
+        fetch_antigravity_subscription_quota(active_model=active_model, force_refresh=refresh),
+        summarize_antigravity_token_usage(db, user.id),
+    )
+    subscription = await enrich_subscription_with_in_app_usage(db, user.id, subscription)
+    return {
+        "checked_at": datetime.now(UTC).isoformat(),
+        "active_model": active_model,
+        "subscription": subscription,
+        "tokens": tokens,
+    }
+
+
+@router.delete("/llm/antigravity/usage/logs")
+async def reset_antigravity_usage_logs(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Clear local Ars Memoriae `agy` token usage logs for the authorized owner."""
+    if not is_antigravity_authorized(user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Antigravity subscription telemetry is only available for authorized owner accounts.",
+        )
+    deleted = await clear_antigravity_usage_logs(db, user.id)
+    return {"ok": True, "deleted": deleted}
+
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import ipaddress
 import json
 import logging
@@ -27,6 +28,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -615,6 +617,21 @@ def _is_cuda_kernel_corruption_error(detail: str) -> bool:
     return "illegal memory access" in low or "cuda error: unknown error" in low
 
 
+_ACTIVE_AGY_FEATURE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_ACTIVE_AGY_FEATURE", default=None
+)
+
+
+@contextlib.contextmanager
+def antigravity_feature_scope(feature: str):
+    """Tag all nested `agy` CLI invocations in this async task with a feature slug."""
+    token = _ACTIVE_AGY_FEATURE.set(feature)
+    try:
+        yield
+    finally:
+        _ACTIVE_AGY_FEATURE.reset(token)
+
+
 class GradingService:
     def __init__(
         self,
@@ -623,12 +640,17 @@ class GradingService:
         base_url: str | None = None,
         *,
         allow_antigravity: bool = False,
+        user_id: uuid.UUID | None = None,
+        default_feature: str = "assistant",
     ) -> None:
         self.allow_antigravity = allow_antigravity
         self.model = resolve_model(model, allow_antigravity=allow_antigravity)
         self.escalation_model = escalation_model or settings.escalation_grading_model
         self.base_url = (base_url or settings.ollama_base_url).rstrip("/")
+        self.user_id = user_id
+        self.default_feature = default_feature
         self.last_used_model: str | None = None
+        self.last_usage: dict[str, Any] | None = None
 
     @classmethod
     def for_user(
@@ -655,11 +677,14 @@ class GradingService:
             if escalation_model is not None
             else resolved
         )
+        raw_uid = getattr(user, "id", None) if user is not None else None
+        uid = raw_uid if isinstance(raw_uid, uuid.UUID) else None
         return cls(
             model=resolved,
             escalation_model=resolved_escalation,
             base_url=base_url,
             allow_antigravity=authorized,
+            user_id=uid,
         )
 
     # ── transport ───────────────────────────────────────────────────────────
@@ -973,8 +998,28 @@ class GradingService:
         if norm_schema is not None:
             cmd.extend(["--json-schema", json.dumps(norm_schema, separators=(",", ":"))])
 
+        from app.services.antigravity_usage_service import (
+            capture_pre_call_quota_snapshot,
+            extract_agy_envelope_usage,
+            record_antigravity_usage,
+        )
+
+        feature = str(
+            kwargs.get("feature")
+            or _ACTIVE_AGY_FEATURE.get()
+            or self.default_feature
+            or "assistant"
+        )
+        should_measure_quota = self.user_id is not None and not kwargs.get("skip_quota_probe")
+        pre_quota = (
+            await capture_pre_call_quota_snapshot(model)
+            if should_measure_quota
+            else None
+        )
         envelope: dict[str, Any] | None = None
+        elapsed_ms = 0
         for attempt in range(2):
+            t_start = time.perf_counter()
             try:
                 returncode, stdout_b, stderr_b = await _run_cli_subprocess(
                     cmd,
@@ -987,6 +1032,7 @@ class GradingService:
                 ) from exc
             except OSError as exc:
                 raise GradingUnavailable(f"Failed to launch Antigravity CLI ('{exe}'): {exc}") from exc
+            elapsed_ms = max(1, int(round((time.perf_counter() - t_start) * 1000.0)))
 
             stdout = stdout_b.decode("utf-8", errors="replace").strip()
             stderr = stderr_b.decode("utf-8", errors="replace").strip()
@@ -1028,10 +1074,31 @@ class GradingService:
                 if attempt == 0 and not is_non_retryable:
                     await asyncio.sleep(1.0)
                     continue
+                if envelope is not None and extract_agy_envelope_usage(envelope, elapsed_ms)["total_tokens"] > 0:
+                    self.last_usage = await record_antigravity_usage(
+                        user_id=self.user_id,
+                        model=model,
+                        feature=feature,
+                        envelope=envelope,
+                        elapsed_ms=elapsed_ms,
+                        status="error",
+                        pre_quota_snapshot=pre_quota,
+                        measure_quota_delta=should_measure_quota,
+                    )
                 raise GradingUnavailable(f"Antigravity CLI generation failed: {err_msg}")
             break
 
         self.last_used_model = model
+        self.last_usage = await record_antigravity_usage(
+            user_id=self.user_id,
+            model=model,
+            feature=feature,
+            envelope=envelope,
+            elapsed_ms=elapsed_ms,
+            status="ok",
+            pre_quota_snapshot=pre_quota,
+            measure_quota_delta=should_measure_quota,
+        )
         if envelope is not None:
             if norm_schema is not None and isinstance(envelope.get("structured_output"), (dict, list)):
                 return json.dumps(envelope["structured_output"])
@@ -1139,10 +1206,11 @@ class GradingService:
         extra_kwargs: dict[str, Any] = {}
         if num_ctx is not None:
             extra_kwargs["num_ctx"] = num_ctx
-        if allow_smaller_model:
-            raw = await self._generate(prompt, target_model, SCORE_SCHEMA, allow_smaller_model=True, **extra_kwargs)
-        else:
-            raw = await self._generate(prompt, target_model, SCORE_SCHEMA, **extra_kwargs)
+        with antigravity_feature_scope("grading"):
+            if allow_smaller_model:
+                raw = await self._generate(prompt, target_model, SCORE_SCHEMA, allow_smaller_model=True, **extra_kwargs)
+            else:
+                raw = await self._generate(prompt, target_model, SCORE_SCHEMA, **extra_kwargs)
         return _normalize_result(parse_json(raw))
 
     async def grade_with_escalation(
@@ -1218,11 +1286,12 @@ class GradingService:
         model: str | None = None,
         thinking_budget: int | None = None,
     ) -> list[dict]:
-        raw = await self._generate(
-            CARD_GEN_PROMPT.format(passage=passage[:8000], max_cards=max_cards),
-            model or self.model,
-            thinking_budget=thinking_budget,
-        )
+        with antigravity_feature_scope("card_generation"):
+            raw = await self._generate(
+                CARD_GEN_PROMPT.format(passage=passage[:8000], max_cards=max_cards),
+                model or self.model,
+                thinking_budget=thinking_budget,
+            )
         data = parse_json(raw)
         cards = data.get("cards") if isinstance(data, dict) else None
         if not isinstance(cards, list):
@@ -1245,13 +1314,14 @@ class GradingService:
         ungrounded quote is kept but flagged, and the UI falls back to showing
         the real passage instead of a sentence the model may have invented.
         """
-        raw = await self._generate(
-            DOC_CARD_GEN_PROMPT.format(
-                passage=passage[:8000], max_cards=max_cards, locator=locator or "this document"
-            ),
-            model or self.model,
-            thinking_budget=thinking_budget,
-        )
+        with antigravity_feature_scope("card_generation"):
+            raw = await self._generate(
+                DOC_CARD_GEN_PROMPT.format(
+                    passage=passage[:8000], max_cards=max_cards, locator=locator or "this document"
+                ),
+                model or self.model,
+                thinking_budget=thinking_budget,
+            )
         data = parse_json(raw)
         cards = data.get("cards") if isinstance(data, dict) else None
         if not isinstance(cards, list):
@@ -1313,70 +1383,71 @@ class GradingService:
             + f"\n\n{difficulty_guide}"
             + lang_directive
         )
-        raw = await self._generate(base_prompt, model or self.model)
-        try:
-            data = parse_json(raw)
-        except GradingUnavailable:
-            # Retry once if the model returned truncated/unparseable JSON
+        with antigravity_feature_scope("lesson"):
             raw = await self._generate(base_prompt, model or self.model)
-            data = parse_json(raw)
-        lesson = str(data.get("lesson", "")).strip() if isinstance(data, dict) else ""
-        if not lesson:
-            raise GradingUnavailable("lesson generation returned nothing")
-        points = [str(p).strip() for p in (data.get("key_points") or []) if str(p).strip()]
-
-        # If a non-English (e.g. Spanish) card received an English lesson/takeaways from a local model,
-        # retry once with an explicit language correction so cached lessons stay in the card's language.
-        if card_lang == "es" and (_looks_english(lesson) or _looks_english(" ".join(points))):
-            retry_prompt = (
-                base_prompt
-                + "\n\nCORRECCIÓN OBLIGATORIA DE IDIOMA: Tu respuesta anterior estuvo en inglés, "
-                "pero la tarjeta está en ESPAÑOL. Reescribe TODO el JSON ('lesson' y 'key_points') "
-                "estrictamente en ESPAÑOL, sin ninguna palabra en inglés."
-            )
             try:
-                raw_es = await self._generate(retry_prompt, model or self.model)
-                data_es = parse_json(raw_es)
-                if isinstance(data_es, dict):
-                    lesson_es = str(data_es.get("lesson", "")).strip()
-                    points_es = [str(p).strip() for p in (data_es.get("key_points") or []) if str(p).strip()]
-                    if lesson_es and not _looks_english(lesson_es):
-                        lesson = lesson_es
-                    if points_es and not _looks_english(" ".join(points_es)):
-                        points = points_es
-            except Exception:
-                pass
+                data = parse_json(raw)
+            except GradingUnavailable:
+                # Retry once if the model returned truncated/unparseable JSON
+                raw = await self._generate(base_prompt, model or self.model)
+                data = parse_json(raw)
+            lesson = str(data.get("lesson", "")).strip() if isinstance(data, dict) else ""
+            if not lesson:
+                raise GradingUnavailable("lesson generation returned nothing")
+            points = [str(p).strip() for p in (data.get("key_points") or []) if str(p).strip()]
 
-        # Guard against small local models returning only 1-2 takeaways by requesting
-        # a fuller breakdown when fewer than 3 key points are produced.
-        if len(points) < 3:
-            enrich_prompt = (
-                "Extract 3 to 6 concise, distinct, concrete key takeaways (each one line) "
-                "covering EVERY major concept, branch, term, and exception in the material below. "
-                "Write in the same language as the question/answer. Never return fewer than 3 items "
-                "if multiple facts or parts are present.\n\n"
-                f"Question: {front}\n"
-                f"Expected answer: {back}\n"
-                f"Lesson:\n{lesson}\n\n"
-                f"Source passage(s):\n{joined[:4000]}\n\n"
-                'Respond with ONLY a JSON object: {"key_points": ["point 1", "point 2", "point 3"]}'
-                + lang_directive
-            )
-            try:
-                raw_kp = await self._generate(enrich_prompt, model or self.model)
-                kp_data = parse_json(raw_kp)
-                if isinstance(kp_data, dict):
-                    enriched = [
-                        str(p).strip()
-                        for p in (kp_data.get("key_points") or [])
-                        if str(p).strip()
-                    ]
-                    if len(enriched) > len(points) and not (
-                        card_lang == "es" and _looks_english(" ".join(enriched))
-                    ):
-                        points = enriched
-            except Exception:
-                pass
+            # If a non-English (e.g. Spanish) card received an English lesson/takeaways from a local model,
+            # retry once with an explicit language correction so cached lessons stay in the card's language.
+            if card_lang == "es" and (_looks_english(lesson) or _looks_english(" ".join(points))):
+                retry_prompt = (
+                    base_prompt
+                    + "\n\nCORRECCIÓN OBLIGATORIA DE IDIOMA: Tu respuesta anterior estuvo en inglés, "
+                    "pero la tarjeta está en ESPAÑOL. Reescribe TODO el JSON ('lesson' y 'key_points') "
+                    "estrictamente en ESPAÑOL, sin ninguna palabra en inglés."
+                )
+                try:
+                    raw_es = await self._generate(retry_prompt, model or self.model)
+                    data_es = parse_json(raw_es)
+                    if isinstance(data_es, dict):
+                        lesson_es = str(data_es.get("lesson", "")).strip()
+                        points_es = [str(p).strip() for p in (data_es.get("key_points") or []) if str(p).strip()]
+                        if lesson_es and not _looks_english(lesson_es):
+                            lesson = lesson_es
+                        if points_es and not _looks_english(" ".join(points_es)):
+                            points = points_es
+                except Exception:
+                    pass
+
+            # Guard against small local models returning only 1-2 takeaways by requesting
+            # a fuller breakdown when fewer than 3 key points are produced.
+            if len(points) < 3:
+                enrich_prompt = (
+                    "Extract 3 to 6 concise, distinct, concrete key takeaways (each one line) "
+                    "covering EVERY major concept, branch, term, and exception in the material below. "
+                    "Write in the same language as the question/answer. Never return fewer than 3 items "
+                    "if multiple facts or parts are present.\n\n"
+                    f"Question: {front}\n"
+                    f"Expected answer: {back}\n"
+                    f"Lesson:\n{lesson}\n\n"
+                    f"Source passage(s):\n{joined[:4000]}\n\n"
+                    'Respond with ONLY a JSON object: {"key_points": ["point 1", "point 2", "point 3"]}'
+                    + lang_directive
+                )
+                try:
+                    raw_kp = await self._generate(enrich_prompt, model or self.model)
+                    kp_data = parse_json(raw_kp)
+                    if isinstance(kp_data, dict):
+                        enriched = [
+                            str(p).strip()
+                            for p in (kp_data.get("key_points") or [])
+                            if str(p).strip()
+                        ]
+                        if len(enriched) > len(points) and not (
+                            card_lang == "es" and _looks_english(" ".join(enriched))
+                        ):
+                            points = enriched
+                except Exception:
+                    pass
 
         # Deterministic fallback: if still < 3 points, supplement from structured lines
         # in the expected answer or distinct sentences from the generated lesson.
@@ -1437,28 +1508,29 @@ class GradingService:
             )
             + lang_directive
         )
-        raw = await self._generate(
-            hint_prompt,
-            model or self.model,
-            schema={"type": "OBJECT", "properties": {"hint": {"type": "STRING"}}, "required": ["hint"]},
-            allow_smaller_model=allow_smaller_model,
-        )
-        data = parse_json(raw)
-        hint = str(data.get("hint", "")).strip() if isinstance(data, dict) else ""
-        if card_lang == "es" and hint and _looks_english(hint):
-            try:
-                raw_es = await self._generate(
-                    hint_prompt + "\n\nRESPONDE ESTRICTAMENTE EN ESPAÑOL.",
-                    model or self.model,
-                    schema={"type": "OBJECT", "properties": {"hint": {"type": "STRING"}}, "required": ["hint"]},
-                    allow_smaller_model=allow_smaller_model,
-                )
-                data_es = parse_json(raw_es)
-                hint_es = str(data_es.get("hint", "")).strip() if isinstance(data_es, dict) else ""
-                if hint_es and not _looks_english(hint_es):
-                    hint = hint_es
-            except Exception:
-                pass
+        with antigravity_feature_scope("weakness_hint"):
+            raw = await self._generate(
+                hint_prompt,
+                model or self.model,
+                schema={"type": "OBJECT", "properties": {"hint": {"type": "STRING"}}, "required": ["hint"]},
+                allow_smaller_model=allow_smaller_model,
+            )
+            data = parse_json(raw)
+            hint = str(data.get("hint", "")).strip() if isinstance(data, dict) else ""
+            if card_lang == "es" and hint and _looks_english(hint):
+                try:
+                    raw_es = await self._generate(
+                        hint_prompt + "\n\nRESPONDE ESTRICTAMENTE EN ESPAÑOL.",
+                        model or self.model,
+                        schema={"type": "OBJECT", "properties": {"hint": {"type": "STRING"}}, "required": ["hint"]},
+                        allow_smaller_model=allow_smaller_model,
+                    )
+                    data_es = parse_json(raw_es)
+                    hint_es = str(data_es.get("hint", "")).strip() if isinstance(data_es, dict) else ""
+                    if hint_es and not _looks_english(hint_es):
+                        hint = hint_es
+                except Exception:
+                    pass
         if not hint:
             hint = (
                 f"Presta atención a tus dificultades anteriores: {', '.join(active_weaknesses[:2])}."
@@ -1548,30 +1620,31 @@ class GradingService:
             )
             + lang_directive
         )
-        raw = await self._generate(
-            socratic_prompt,
-            model or self.model,
-            allow_smaller_model=allow_smaller_model,
-        )
-        data = parse_json(raw)
-        message = str(data.get("message", "")).strip() if isinstance(data, dict) else ""
-        if not message:
-            raise GradingUnavailable("guide returned no message")
+        with antigravity_feature_scope("socratic_guide"):
+            raw = await self._generate(
+                socratic_prompt,
+                model or self.model,
+                allow_smaller_model=allow_smaller_model,
+            )
+            data = parse_json(raw)
+            message = str(data.get("message", "")).strip() if isinstance(data, dict) else ""
+            if not message:
+                raise GradingUnavailable("guide returned no message")
 
-        if card_lang == "es" and _looks_english(message):
-            try:
-                raw_es = await self._generate(
-                    socratic_prompt + "\n\nRESPONDE ESTRICTAMENTE EN ESPAÑOL.",
-                    model or self.model,
-                    allow_smaller_model=allow_smaller_model,
-                )
-                data_es = parse_json(raw_es)
-                msg_es = str(data_es.get("message", "")).strip() if isinstance(data_es, dict) else ""
-                if msg_es and not _looks_english(msg_es):
-                    data = data_es
-                    message = msg_es
-            except Exception:
-                pass
+            if card_lang == "es" and _looks_english(message):
+                try:
+                    raw_es = await self._generate(
+                        socratic_prompt + "\n\nRESPONDE ESTRICTAMENTE EN ESPAÑOL.",
+                        model or self.model,
+                        allow_smaller_model=allow_smaller_model,
+                    )
+                    data_es = parse_json(raw_es)
+                    msg_es = str(data_es.get("message", "")).strip() if isinstance(data_es, dict) else ""
+                    if msg_es and not _looks_english(msg_es):
+                        data = data_es
+                        message = msg_es
+                except Exception:
+                    pass
 
         if leaks_reference_answer(back, message):
             log.warning("socratic guide reply echoed the reference answer; substituting a nudge")
@@ -1616,19 +1689,20 @@ class GradingService:
             execution_summary=execution_summary,
         )
 
-        raw = await self._generate(
-            SOCRATIC_LINE_HINT_PROMPT.format(
-                front=front,
-                back=back,
-                code_with_lines=code_with_lines,
-                line_number=clamped_line,
-                current_line_text=current_line_text or "(empty / cursor here)",
-                code_before=code_before,
-                work_section=work_section,
-            ),
-            model or self.model,
-            allow_smaller_model=allow_smaller_model,
-        )
+        with antigravity_feature_scope("line_hint"):
+            raw = await self._generate(
+                SOCRATIC_LINE_HINT_PROMPT.format(
+                    front=front,
+                    back=back,
+                    code_with_lines=code_with_lines,
+                    line_number=clamped_line,
+                    current_line_text=current_line_text or "(empty / cursor here)",
+                    code_before=code_before,
+                    work_section=work_section,
+                ),
+                model or self.model,
+                allow_smaller_model=allow_smaller_model,
+            )
         data = parse_json(raw)
         hint = str(data.get("hint", "")).strip() if isinstance(data, dict) else ""
         target_concept = str(data.get("target_concept", "")).strip() if isinstance(data, dict) else None
@@ -1761,11 +1835,12 @@ class GradingService:
             + lang_directive
         )
         target_model = model or self.model
-        raw = await self._generate(
-            discuss_prompt,
-            target_model,
-            allow_smaller_model=allow_smaller_model,
-        )
+        with antigravity_feature_scope("answer_discussion"):
+            raw = await self._generate(
+                discuss_prompt,
+                target_model,
+                allow_smaller_model=allow_smaller_model,
+            )
         reply = ""
         try:
             data = parse_json(raw)
@@ -1796,10 +1871,11 @@ class GradingService:
     ) -> dict:
         answers = "\n".join(f"- {a}" for a in failed_answers[:8]) or "- (none recorded)"
         target_model = self.model
-        raw = await self._generate(
-            LEECH_PROMPT.format(front=front, back=back, lapses=lapses, failed_answers=answers),
-            target_model,
-        )
+        with antigravity_feature_scope("leech_remediation"):
+            raw = await self._generate(
+                LEECH_PROMPT.format(front=front, back=back, lapses=lapses, failed_answers=answers),
+                target_model,
+            )
         data = parse_json(raw)
         kind = data.get("kind") if isinstance(data, dict) else None
         if kind not in ("rewrite", "split", "ambiguous"):
@@ -1840,7 +1916,8 @@ class GradingService:
             },
             "required": ["cards"],
         }
-        raw = await self._generate(prompt, self.model, response_schema=schema)
+        with antigravity_feature_scope("card_decomposition"):
+            raw = await self._generate(prompt, self.model, response_schema=schema)
         data = parse_json(raw)
         cards = data.get("cards") if isinstance(data, dict) else []
         out = []

@@ -7,7 +7,6 @@ import {
   getModelDisplayInfo,
   isAntigravityModel,
   type DeckDocMessage,
-  type ExplainCodeSelectionResponse,
   type LexiconGlossItem,
 } from '../api/types'
 import { useAuth } from '../hooks/useAuth'
@@ -16,7 +15,7 @@ import { checkLineLogic, type LogicWarning } from '../utils/logicGuard'
 import { hexToRgb, DEFAULT_TARGET_HIGHLIGHT_COLOR } from '../utils/expectedCodeUtils'
 import { useOptionalLexicon } from './LexiconContext'
 import { AddToDefinitionsPrompt } from './AddToDefinitionsPrompt'
-import { extractTermDefinitionsFromQA, isTermInGlosses } from '../utils/lexiconExtractor'
+import { extractTermDefinitionsFromQA } from '../utils/lexiconExtractor'
 import { reportIdeSelection, triggerIdeRequest } from '../utils/ideBridge'
 import { storage } from '../utils/storage'
 
@@ -308,171 +307,6 @@ function renderDiffSegment(text: string, type: string): string {
   return escapeHtml(leadingWs) + coreHtml + escapeHtml(trailingWs)
 }
 
-function renderDocExplanation(text: string) {
-  const paragraphs = text.split(/\n\s*\n/)
-  return paragraphs.map((p, idx) => {
-    const trimmed = p.trim()
-    if (!trimmed) return null
-
-    const isVerbatim = trimmed.includes('Verbatim Specification') || trimmed.startsWith('>')
-    const isMeaningApp = trimmed.includes('Meaning & Application') || trimmed.includes('Relevant Rules') || trimmed.includes('Documentation Details') || trimmed.includes('→ Explanation.')
-    const isCitedDoc = trimmed.includes('Cited Document') || trimmed.includes('Found in Docs')
-    const isKeyTakeaway = trimmed.includes('Key Takeaway')
-
-    // Citation is already shown in the top header badge; suppress redundant box
-    if (isCitedDoc) {
-      return null
-    }
-
-    // If it's a verbatim specification block
-    if (isVerbatim) {
-      let quoteText = trimmed
-      if (quoteText.includes('**→ Verbatim Specification.**')) {
-        quoteText = quoteText.replace(/\*\*→\s*Verbatim Specification\.\*\*/i, '').trim()
-      }
-      quoteText = quoteText.replace(/^>\s*/gm, '').trim()
-
-      return (
-        <div
-          key={idx}
-          className="rounded-lg border-l-4 border-emerald-400 bg-emerald-950/30 border-y border-r border-emerald-500/20 p-3 shadow-sm space-y-1.5"
-        >
-          <div className="flex items-center gap-1.5 text-emerald-400 font-bold text-[0.625rem] tracking-wider uppercase">
-            <span>Verbatim Specification</span>
-          </div>
-          <div className="font-mono text-[0.75rem] leading-relaxed text-emerald-100/95 whitespace-pre-wrap pl-0.5">
-            {quoteText}
-          </div>
-        </div>
-      )
-    }
-
-    // If it's a Meaning & Application block
-    if (isMeaningApp) {
-      let bodyText = trimmed
-      if (bodyText.includes('**→ Meaning & Application.**')) {
-        bodyText = bodyText.replace(/\*\*→\s*Meaning\s*(?:&|and)\s*Application\.\*\*/i, '').trim()
-      } else if (bodyText.includes('**→ Relevant Rules.**')) {
-        bodyText = bodyText.replace(/\*\*→\s*Relevant Rules\.\*\*/i, '').trim()
-      } else if (bodyText.includes('**→ Documentation Details.**')) {
-        bodyText = bodyText.replace(/\*\*→\s*Documentation Details\.\*\*/i, '').trim()
-      }
-      // Clean up punctuation spacing around inline backticks: e.g. " `token` ," -> " `token`,"
-      bodyText = bodyText.replace(/\s+([,.:;?!])/g, '$1')
-
-      const parts = bodyText.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
-
-      return (
-        <div
-          key={idx}
-          className="rounded-lg bg-black/40 border border-white/5 p-3.5 space-y-1.5 shadow-sm"
-        >
-          <div className="flex items-center gap-1.5 text-emerald-300 font-bold text-[0.6875rem] tracking-wider uppercase">
-            <span>Meaning & Application</span>
-          </div>
-          <div className="text-[0.8125rem] leading-6 text-slate-100 font-sans">
-            {parts.map((part, pIdx) => {
-              if (part.startsWith('**') && part.endsWith('**')) {
-                return (
-                  <strong key={pIdx} className="text-emerald-300 font-semibold">
-                    {part.slice(2, -2)}
-                  </strong>
-                )
-              }
-              if (part.startsWith('`') && part.endsWith('`')) {
-                return (
-                  <code
-                    key={pIdx}
-                    className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 font-mono text-[0.75rem] border border-emerald-500/25 inline-block my-0.5"
-                  >
-                    {part.slice(1, -1)}
-                  </code>
-                )
-              }
-              return <span key={pIdx}>{part}</span>
-            })}
-          </div>
-        </div>
-      )
-    }
-
-    // Key takeaway block
-    if (isKeyTakeaway) {
-      let bodyText = trimmed
-      if (bodyText.includes('**→ Key Takeaway.**')) {
-        bodyText = bodyText.replace(/\*\*→\s*Key Takeaway\.\*\*/i, '').trim()
-      }
-      bodyText = bodyText.replace(/\s+([,.:;?!])/g, '$1')
-      const parts = bodyText.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
-
-      return (
-        <div
-          key={idx}
-          className="flex items-start gap-2.5 rounded-lg bg-sky-950/30 border border-sky-500/30 px-3.5 py-2.5 text-sky-100 shadow-sm"
-        >
-          <div className="text-[0.75rem] leading-relaxed text-sky-100/90 font-sans">
-            <span className="font-semibold text-sky-300 mr-1.5">Key Takeaway:</span>
-            {parts.map((part, pIdx) => {
-              if (part.startsWith('**') && part.endsWith('**')) {
-                return (
-                  <strong key={pIdx} className="text-sky-200 font-semibold">
-                    {part.slice(2, -2)}
-                  </strong>
-                )
-              }
-              if (part.startsWith('`') && part.endsWith('`')) {
-                return (
-                  <code
-                    key={pIdx}
-                    className="px-1.5 py-0.5 rounded bg-black/60 text-sky-200 font-mono text-[0.6875rem] border border-sky-500/20"
-                  >
-                    {part.slice(1, -1)}
-                  </code>
-                )
-              }
-              return <span key={pIdx}>{part}</span>
-            })}
-          </div>
-        </div>
-      )
-    }
-
-    // Parse simple inline bolding (**text**) and code (`code`)
-    const parts = trimmed.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
-
-    return (
-      <div
-        key={idx}
-        className="p-3 rounded-lg bg-black/30 border border-white/10 text-slate-200 text-[0.8125rem] leading-relaxed"
-      >
-        <p>
-          {parts.map((part, pIdx) => {
-            if (part.startsWith('**') && part.endsWith('**')) {
-              const boldContent = part.slice(2, -2)
-              return (
-                <strong key={pIdx} className="text-white font-semibold">
-                  {boldContent}
-                </strong>
-              )
-            }
-            if (part.startsWith('`') && part.endsWith('`')) {
-              return (
-                <code
-                  key={pIdx}
-                  className="px-1.5 py-0.5 rounded bg-black/60 text-emerald-200 font-mono text-[0.6875rem] border border-emerald-500/20"
-                >
-                  {part.slice(1, -1)}
-                </code>
-              )
-            }
-            return <span key={pIdx}>{part}</span>
-          })}
-        </p>
-      </div>
-    )
-  })
-}
-
 function renderFormattedMarkdown(text: string) {
   const paragraphs = text.split(/\n\s*\n/)
   return paragraphs.map((p, idx) => {
@@ -624,20 +458,11 @@ export function CodeEditor({
     }
   }, [initialScrollLine])
 
-  // Selection & Deck Documentation Search state
+  // Selection state
   const [selectedText, setSelectedText] = useState('')
   const [floatingPillPos, setFloatingPillPos] = useState<{ top: number; left: number } | null>(null)
-  const [isSearchingDocs, setIsSearchingDocs] = useState(false)
-  const [docSearchResult, setDocSearchResult] = useState<
-    (ExplainCodeSelectionResponse & { selectedSnippet: string }) | null
-  >(null)
-  const [docSearchError, setDocSearchError] = useState<string | null>(null)
-  const [docAddStatus, setDocAddStatus] = useState<'idle' | 'saving' | 'added' | 'dismissed'>('idle')
-  const [docAddError, setDocAddError] = useState<string | null>(null)
-  const [showDocMatches, setShowDocMatches] = useState(false)
   const [selectedModel, setSelectedModel] = useState<string | null>(() => activeModel || null)
   const [availableModels, setAvailableModels] = useState<string[]>([])
-  const [copiedDocResult, setCopiedDocResult] = useState(false)
 
   // Sync internal selectedModel whenever parent activeModel switches
   useEffect(() => {
@@ -973,90 +798,6 @@ export function CodeEditor({
     [floatingPillPos, updateCursorPosition]
   )
 
-  const triggerDocSearch = useCallback(
-    async (codeToSearch?: string, modelOverride?: string) => {
-      const targetModel = modelOverride || activeModel || selectedModel || undefined
-
-      let text = (codeToSearch ?? selectedText).trim()
-      if (!text && textareaRef.current) {
-        const start = textareaRef.current.selectionStart ?? 0
-        const end = textareaRef.current.selectionEnd ?? 0
-        if (start !== end) {
-          text = code.slice(Math.min(start, end), Math.max(start, end)).trim()
-        }
-      }
-      // If still empty, fall back to current line
-      if (!text) {
-        const lineList = code.split('\n')
-        text = (lineList[cursorLine - 1] ?? '').trim()
-      }
-      if (!text) {
-        setDocSearchError('Please select or position cursor on code to search documentation.')
-        return
-      }
-
-      setIsSearchingDocs(true)
-      setDocSearchError(null)
-      setDocAddStatus('idle')
-      setDocAddError(null)
-      try {
-        const activeCardId = cardId ?? lexiconCtx?.activeDeckContext?.cardId ?? null
-        const res = await api.explainCodeSelection({
-          selected_code: text,
-          full_code: code,
-          language,
-          context,
-          mode: 'docs',
-          model: targetModel,
-          deck_id: deckId,
-          card_id: activeCardId,
-          user_code: userCode ?? code,
-          user_test_code: userTestCode,
-          execution_summary: executionSummary,
-          revealed,
-        })
-        setDocSearchResult({ ...res, selectedSnippet: text })
-        if (res.available_models && res.available_models.length > 0) {
-          setAvailableModels(res.available_models)
-        }
-        if (res.model_used && !activeModel && !selectedModel) {
-          setSelectedModel(res.model_used)
-        }
-      } catch (err: any) {
-        setDocSearchError(
-          err?.message ||
-            `Failed to search deck documentation on ${targetModel || 'selected model'}.`
-        )
-      } finally {
-        setIsSearchingDocs(false)
-      }
-    },
-    [
-      activeModel,
-      cardId,
-      code,
-      context,
-      cursorLine,
-      deckId,
-      executionSummary,
-      language,
-      lexiconCtx,
-      revealed,
-      selectedModel,
-      selectedText,
-      userCode,
-      userTestCode,
-    ]
-  )
-
-  const handleCopyDocResult = () => {
-    if (docSearchResult?.explanation) {
-      void navigator.clipboard.writeText(docSearchResult.explanation)
-      setCopiedDocResult(true)
-      setTimeout(() => setCopiedDocResult(false), 2000)
-    }
-  }
-
   const handleAskQuestion = useCallback(
     async (overrideQuestion?: string) => {
       const q = (overrideQuestion ?? qaInput).trim()
@@ -1071,7 +812,7 @@ export function CodeEditor({
       setQaError(null)
 
       try {
-        const snippet = docSearchResult?.selectedSnippet || activeQaSnippet || selectedText || ''
+        const snippet = activeQaSnippet || selectedText || ''
         const activeCardId = cardId ?? lexiconCtx?.activeDeckContext?.cardId ?? null
         const res = await api.askDeckQuestion({
           question: q,
@@ -1138,7 +879,6 @@ export function CodeEditor({
       code,
       context,
       deckId,
-      docSearchResult?.selectedSnippet,
       executionSummary,
       isAskingQuestion,
       language,
@@ -1459,16 +1199,11 @@ export function CodeEditor({
 
   // Handle Tab, Shift+Tab, Enter (auto-indent), auto-closing brackets, and shortcuts
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Escape to dismiss doc search tray, QA panel, or line hint
+    // Escape to dismiss QA panel or line hint
     if (e.key === 'Escape') {
-      if (docSearchResult || isSearchingDocs || docSearchError || isQaOpen) {
+      if (isQaOpen) {
         e.preventDefault()
         e.stopPropagation()
-        setDocSearchResult(null)
-        setDocSearchError(null)
-        setDocAddStatus('idle')
-        setDocAddError(null)
-        setIsSearchingDocs(false)
         setIsQaOpen(false)
         setActiveQaSnippet('')
         if (!onSharedQaHistoryChange) {
@@ -1487,15 +1222,7 @@ export function CodeEditor({
       }
     }
 
-    // Alt + D or Alt + E: Search Deck Documentation for selection
-    if (e.altKey && (e.code === 'KeyD' || e.code === 'KeyE')) {
-      e.preventDefault()
-      e.stopPropagation()
-      void triggerDocSearch()
-      return
-    }
-
-    // Alt + Q: Directly Ask Local LLM about selection (using docs + pre-training)
+    // Alt + Q: Directly Ask LLM about selection (using docs + pre-training)
     if (e.altKey && e.code === 'KeyQ') {
       e.preventDefault()
       e.stopPropagation()
@@ -1689,64 +1416,8 @@ export function CodeEditor({
 
   const activeCardIdForLexicon = lexiconCtx?.activeDeckContext?.cardId
   useEffect(() => {
-    setDocAddStatus('idle')
-    setDocAddError(null)
     setDismissedQaPrompts({})
   }, [activeCardIdForLexicon])
-
-  const docSnippetTerm = (docSearchResult?.selectedSnippet || '').trim()
-  const docHasSubstantiveDefinition = Boolean(
-    docSearchResult &&
-      docSnippetTerm.length >= 1 &&
-      docSnippetTerm.length <= 80 &&
-      !docSearchResult.explanation?.includes('No documentation attached to this deck') &&
-      (docSearchResult.occams_razor ||
-        docSearchResult.explanation ||
-        docSearchResult.verbatim_passage ||
-        docSearchResult.doc_citation)
-  )
-  const isDocSnippetInCard =
-    docAddStatus === 'added' ||
-    isTermInGlosses(lexiconCtx?.activeDeckContext?.existingGlosses, docSnippetTerm)
-
-  const handleAddDocResultToCard = async () => {
-    if (!docSearchResult || !docSnippetTerm) return
-    setDocAddStatus('saving')
-    setDocAddError(null)
-    const cleanDef = (
-      docSearchResult.occams_razor ||
-      docSearchResult.socratic_insight ||
-      docSearchResult.explanation ||
-      ''
-    )
-      .replace(/\*\*→[^*]+\*\*/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 420)
-    const ctxParts = [
-      docSearchResult.doc_citation ? `Cited: ${docSearchResult.doc_citation}` : '',
-      docSearchResult.socratic_insight && docSearchResult.occams_razor
-        ? docSearchResult.socratic_insight
-        : '',
-    ].filter(Boolean)
-    try {
-      await saveGlossToActiveCard({
-        term: docSnippetTerm,
-        definition: cleanDef || docSnippetTerm,
-        domain: language || 'Code',
-        context_explanation: ctxParts.join(' — ') || undefined,
-        example: docSearchResult.verbatim_passage?.slice(0, 240) || undefined,
-        source: docSearchResult.doc_citation
-          ? `Deck Docs (${docSearchResult.doc_citation})`
-          : 'Deck Docs (Local LLM)',
-        pinned_at: new Date().toISOString(),
-      })
-      setDocAddStatus('added')
-    } catch (err) {
-      setDocAddStatus('idle')
-      setDocAddError(err instanceof Error ? err.message : 'Failed to save definition')
-    }
-  }
 
   const getFallbackQaCandidate = (tIdx: number) => {
     const prevTurn = qaHistory[tIdx - 1]
@@ -1798,9 +1469,9 @@ export function CodeEditor({
   }
 
   const renderDrawerContent = (inPopup = false) => {
-    const activeSnippet = docSearchResult?.selectedSnippet || activeQaSnippet
+    const activeSnippet = activeQaSnippet
     const activeModelDisplay = getModelDisplayInfo(
-      selectedModel || activeModel || docSearchResult?.model_used || 'Qwen 2.5 Coder',
+      selectedModel || activeModel || 'Qwen 2.5 Coder',
     )
 
     return (
@@ -1813,23 +1484,10 @@ export function CodeEditor({
         <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-emerald-500/20 bg-[#08100d]">
           <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
             <span className="flex items-center gap-1.5 font-semibold text-xs tracking-wide whitespace-nowrap shrink-0">
-              {docSearchResult ? (
-                <>
-                  <span className="text-emerald-200 font-bold">Deck Docs</span>
-                  {docSearchResult?.doc_citation && (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 font-mono text-[0.625rem] font-semibold border border-emerald-500/40">
-                      {docSearchResult.doc_citation}
-                    </span>
-                  )}
-                </>
-              ) : (
-                <>
-                  <span className="text-sky-200 font-bold">Ask Local LLM</span>
-                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-sky-950/90 text-sky-300 font-sans text-[0.625rem] font-semibold border border-sky-500/35">
-                    Docs + Pre-training
-                  </span>
-                </>
-              )}
+              <span className="text-sky-200 font-bold">Ask LLM</span>
+              <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-sky-950/90 text-sky-300 font-sans text-[0.625rem] font-semibold border border-sky-500/35">
+                Docs + Pre-training
+              </span>
               {inPopup && (
                 <span className="px-1.5 py-0.5 rounded bg-sky-900/60 text-sky-200 font-mono text-[0.625rem] border border-sky-500/30">
                   External Window
@@ -1840,16 +1498,13 @@ export function CodeEditor({
             {(availableModels.length > 0 || selectedModel || activeModel) && (
               <div className="flex items-center gap-1 shrink-0">
                 <select aria-label="Model for this question"
-                  value={selectedModel || activeModel || docSearchResult?.model_used || availableModels[0] || ''}
+                  value={selectedModel || activeModel || availableModels[0] || ''}
                   onChange={(e) => {
                     const newModel = e.target.value
                     setSelectedModel(newModel)
                     onActiveModelChange?.(newModel)
-                    if (docSearchResult?.selectedSnippet) {
-                      void triggerDocSearch(docSearchResult.selectedSnippet, newModel)
-                    }
                   }}
-                  title="Select Local LLM / Documentation model"
+                  title="Select LLM model"
                   className="h-6 rounded bg-[#0c3124] px-2 text-[0.625rem] font-mono text-emerald-200 border border-emerald-500/30 focus:outline-none cursor-pointer"
                 >
                   {Array.from(
@@ -1871,36 +1526,6 @@ export function CodeEditor({
 
           {/* Header Action Controls */}
           <div className="flex items-center gap-1 shrink-0">
-            {!docSearchResult && !isSearchingDocs && (activeQaSnippet || selectedText) && (
-              <button
-                type="button"
-                onClick={() => void triggerDocSearch(activeQaSnippet || selectedText)}
-                title="Search attached deck documentation for this snippet (Alt+D)"
-                className="h-6 rounded px-2 text-[0.6875rem] font-medium text-emerald-300 hover:text-emerald-100 hover:bg-emerald-500/20 transition cursor-pointer flex items-center gap-1 whitespace-nowrap"
-              >
-                <span className="hidden sm:inline">Search Docs</span>
-              </button>
-            )}
-            {docSearchResult && !isSearchingDocs && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleCopyDocResult}
-                  title="Copy document findings"
-                  className="h-6 rounded px-2 text-[0.6875rem] font-medium text-emerald-300 hover:text-emerald-100 hover:bg-emerald-500/20 transition cursor-pointer whitespace-nowrap"
-                >
-                  {copiedDocResult ? 'Copied' : 'Copy'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void triggerDocSearch(docSearchResult.selectedSnippet)}
-                  title="Re-search documentation"
-                  className="h-6 rounded px-2 text-[0.6875rem] font-medium text-emerald-300 hover:text-emerald-100 hover:bg-emerald-500/20 transition cursor-pointer whitespace-nowrap"
-                >
-                  Re-search
-                </button>
-              </>
-            )}
             {qaHistory.length > 0 && (
               <button
                 type="button"
@@ -1969,11 +1594,6 @@ export function CodeEditor({
                 if (inPopup) {
                   handleDockBack()
                 }
-                setDocSearchResult(null)
-                setDocSearchError(null)
-                setDocAddStatus('idle')
-                setDocAddError(null)
-                setIsSearchingDocs(false)
                 setIsQaOpen(false)
                 setActiveQaSnippet('')
                 if (!onSharedQaHistoryChange) {
@@ -2007,30 +1627,10 @@ export function CodeEditor({
           style={{ scrollbarGutter: 'stable', overscrollBehavior: 'contain' }}
           className="flex-1 min-h-0 min-w-0 overflow-y-auto px-3 py-2.5 space-y-2.5 font-sans"
         >
-          {isSearchingDocs ? (
-            <div className="flex items-center gap-2 text-emerald-300/85 text-xs py-2">
-              <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin shrink-0" />
-              <span>
-                Searching deck documentation for selected code using {activeModelDisplay.label}…
-              </span>
-            </div>
-          ) : docSearchError ? (
-            <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/40 text-rose-300 text-xs flex items-center justify-between gap-2">
-              <span>{docSearchError}</span>
-              <button
-                type="button"
-                onClick={() => void triggerDocSearch()}
-                className="underline font-semibold shrink-0 hover:text-rose-100 cursor-pointer"
-              >
-                Retry
-              </button>
-            </div>
-          ) : (
-            <>
-              {!docSearchResult && isQaOpen && qaHistory.length === 0 && (
+              {isQaOpen && qaHistory.length === 0 && (
                 <div className="p-2.5 rounded-lg bg-sky-950/30 border border-sky-500/25 text-sky-200 text-xs flex items-start gap-2">
                   <div className="min-w-0">
-                    <p className="font-medium text-sky-100">Ask Local LLM Directly</p>
+                    <p className="font-medium text-sky-100">Ask LLM Directly</p>
                     <p className="text-[0.6875rem] text-sky-300/80 leading-relaxed">
                       Grounded in the card prompt, your live code, unit tests, execution output, attached course docs, and pre-trained programming knowledge.
                     </p>
@@ -2038,64 +1638,12 @@ export function CodeEditor({
                 </div>
               )}
 
-              {docSearchResult?.explanation && renderDocExplanation(docSearchResult.explanation)}
-
-              {lexiconCtx?.activeDeckContext?.cardId &&
-                docHasSubstantiveDefinition &&
-                (isDocSnippetInCard || docAddStatus !== 'dismissed') && (
-                  <AddToDefinitionsPrompt
-                    term={docSnippetTerm}
-                    alreadyAdded={isDocSnippetInCard}
-                    saving={docAddStatus === 'saving'}
-                    error={docAddError}
-                    compact={true}
-                    onConfirm={() => void handleAddDocResultToCard()}
-                    onDismiss={() => setDocAddStatus('dismissed')}
-                  />
-                )}
-
-              {docSearchResult?.doc_matches && docSearchResult.doc_matches.length > 0 && (
-                <div className="pt-2 border-t border-emerald-500/20">
-                  <button
-                    type="button"
-                    onClick={() => setShowDocMatches(!showDocMatches)}
-                    className="flex items-center gap-1.5 text-[0.6875rem] font-medium text-emerald-300/80 hover:text-emerald-200 transition cursor-pointer py-0.5"
-                  >
-                    <span className="text-[0.5625rem]">{showDocMatches ? '▼' : '▶'}</span>
-                    <span>
-                      {showDocMatches ? 'Hide' : 'Show'} Matched Course Excerpt
-                      {docSearchResult.doc_matches.length > 1 ? 's' : ''} ({docSearchResult.doc_matches.length})
-                    </span>
-                  </button>
-                  {showDocMatches && (
-                    <div className="mt-2 space-y-2">
-                      {docSearchResult.doc_matches.map((m, mIdx) => (
-                        <div
-                          key={m.extract_id || mIdx}
-                          className="p-2 rounded bg-black/60 border border-emerald-500/20 text-slate-300 text-[0.6875rem] font-mono leading-relaxed"
-                        >
-                          <div className="flex items-center justify-between text-emerald-400 font-semibold mb-1 text-[0.625rem]">
-                            <span>{m.source_title}</span>
-                            <span className="bg-emerald-950 px-1.5 py-0.2 rounded border border-emerald-500/30">
-                              {m.locator || 'General'}
-                            </span>
-                          </div>
-                          <div className="text-slate-300 whitespace-pre-wrap font-mono text-[0.6875rem] line-clamp-4 hover:line-clamp-none transition">
-                            {m.content}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
               {qaHistory.length > 0 && (
                 <div className="space-y-2.5 pt-1">
                   <div className="flex items-center justify-between text-[0.625rem] text-emerald-400/75 font-semibold uppercase tracking-wider">
                     <span>
-                       {docSearchResult ? 'Follow-up Discussion' : 'Discussion'} ·{' '}
-                      {isAntigravityModel(selectedModel || docSearchResult?.model_used) ? 'Antigravity' : 'Local'} ·{' '}
+                      Discussion ·{' '}
+                      {isAntigravityModel(selectedModel) ? 'Antigravity' : 'Local'} ·{' '}
                       {activeModelDisplay.short}
                     </span>
                   </div>
@@ -2115,7 +1663,7 @@ export function CodeEditor({
                           <span className={isUser ? 'text-emerald-300' : 'text-emerald-400'}>
                             {isUser
                               ? ' You'
-                              : ` ${getModelDisplayInfo(selectedModel || docSearchResult?.model_used || 'Local LLM').label}`}
+                              : ` ${getModelDisplayInfo(selectedModel || 'Local LLM').label}`}
                           </span>
                           {turn.citation && !isUser ? (
                             <span className="px-1.5 py-0.2 rounded bg-black/60 text-emerald-300 font-mono text-[0.5625rem] border border-emerald-500/30">
@@ -2200,12 +1748,9 @@ export function CodeEditor({
                   </button>
                 </div>
               )}
-            </>
-          )}
         </div>
 
         {/* Pinned Bottom Input Form */}
-        {!isSearchingDocs && !docSearchError && (
           <div className="shrink-0 border-t border-emerald-500/20 bg-[#08100d] px-3 py-2 space-y-1.5">
             {qaHistory.length === 0 && !isAskingQuestion && (
               <div className="flex items-center flex-wrap gap-1.5">
@@ -2264,7 +1809,6 @@ export function CodeEditor({
               </button>
             </form>
           </div>
-        )}
       </div>
     )
   }
@@ -2333,25 +1877,7 @@ export function CodeEditor({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* Search Deck Docs Button */}
-              <button
-                type="button"
-                onClick={() => void triggerDocSearch()}
-                disabled={isSearchingDocs}
-                className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium transition cursor-pointer shrink-0 whitespace-nowrap ${
-                  isSearchingDocs
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse'
-                    : selectedText.trim()
-                    ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50 hover:bg-emerald-600/40 shadow-sm ring-1 ring-emerald-500/30'
-                    : 'bg-[#182822] hover:bg-[#1e332b] text-emerald-300 border border-emerald-500/30 hover:text-emerald-200'
-                }`}
-                title="Search and ground selected code against attached deck documentation (Alt+D)"
-              >
-                <span>{isSearchingDocs ? 'Searching Docs…' : selectedText.trim() ? 'Search Docs' : 'Deck Docs'}</span>
-                <span className="text-[0.625rem] text-emerald-300/90 font-mono hidden md:inline">(Alt+D)</span>
-              </button>
-
-              {/* Ask Local LLM Button */}
+              {/* Ask LLM Button */}
               <button
                 type="button"
                 onClick={() => handleTriggerAskLlm()}
@@ -2495,7 +2021,7 @@ export function CodeEditor({
       <div
         className={`relative flex font-mono text-sm bg-[#1a1a1a] ${
           fillHeight
-            ? !isPoppedOut && (isSearchingDocs || docSearchResult || docSearchError || isQaOpen)
+            ? !isPoppedOut && isQaOpen
               ? 'flex-1 min-h-[72px]'
               : 'flex-1 min-h-[140px]'
             : ''
@@ -2626,8 +2152,8 @@ export function CodeEditor({
             }}
           />
 
-          {/* Floating Action Pill on Selection: Search Docs + Ask LLM + Define */}
-          {floatingPillPos && selectedText.trim().length > 0 && !isSearchingDocs && (
+          {/* Floating Action Pill on Selection: Ask LLM + Define + IDE */}
+          {floatingPillPos && selectedText.trim().length > 0 && (
             <div
               style={{
                 position: 'absolute',
@@ -2638,26 +2164,7 @@ export function CodeEditor({
               }}
               className="animate-in fade-in zoom-in-95 duration-150 pointer-events-auto select-none flex flex-wrap justify-center max-w-[95%] items-center gap-1.5"
             >
-              {/* Option 1: Search Attached Deck Docs */}
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  // Prevent mousedown from collapsing the textarea selection
-                  e.preventDefault()
-                }}
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  void triggerDocSearch(selectedText)
-                }}
-                className="flex items-center gap-1.5 rounded-full bg-[#09221a]/95 hover:bg-[#0e3328] text-emerald-200 border border-emerald-400/60 px-3 py-1 text-xs font-semibold shadow-2xl transition cursor-pointer ring-2 ring-emerald-500/25 hover:scale-105 backdrop-blur-md"
-                title="Search attached deck documentation for this selected code (Alt+D)"
-              >
-                <span>Search Docs</span>
-                <kbd className="px-1 py-0.2 rounded bg-black/60 text-[0.625rem] font-mono text-emerald-300 border border-emerald-500/30">Alt+D</kbd>
-              </button>
-
-              {/* Option 2: Directly Ask Local LLM (Docs + Pre-training) */}
+              {/* Option 1: Directly Ask LLM (Docs + Pre-training) */}
               <button
                 type="button"
                 onMouseDown={(e) => {
@@ -2756,7 +2263,7 @@ export function CodeEditor({
       </div>
 
       {/* If popped out, render into separate window portal for secondary monitor */}
-      {isPoppedOut && popupWindowRef.current && (isSearchingDocs || docSearchResult || docSearchError || isQaOpen) && (
+      {isPoppedOut && popupWindowRef.current && isQaOpen && (
         createPortal(
           renderDrawerContent(true),
           popupWindowRef.current.document.getElementById('ars-popout-root') || popupWindowRef.current.document.body
@@ -2764,14 +2271,14 @@ export function CodeEditor({
       )}
 
       {/* Main window docked banner when popped out */}
-      {isPoppedOut && (isSearchingDocs || docSearchResult || docSearchError || isQaOpen) && (
+      {isPoppedOut && isQaOpen && (
         <div className="border-t border-sky-500/30 bg-[#07161f] px-4 py-2.5 text-xs text-sky-200 flex items-center justify-between shadow-lg animate-in fade-in">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-base select-none">⧉</span>
-            <span className="font-semibold text-sky-100 whitespace-nowrap">Local LLM & Docs active in separate window</span>
-            {(docSearchResult?.selectedSnippet || activeQaSnippet) && (
+            <span className="font-semibold text-sky-100 whitespace-nowrap">Ask LLM active in separate window</span>
+            {activeQaSnippet && (
               <span className="font-mono text-[0.625rem] text-sky-300 bg-black/60 px-2 py-0.5 rounded truncate max-w-xs border border-sky-500/25">
-                {(docSearchResult?.selectedSnippet || activeQaSnippet).replace(/\s+/g, ' ').slice(0, 40)}…
+                {activeQaSnippet.replace(/\s+/g, ' ').slice(0, 40)}…
               </span>
             )}
           </div>
@@ -2794,8 +2301,8 @@ export function CodeEditor({
         </div>
       )}
 
-      {/* Inline Deck Documentation Search & Local LLM Q&A Callout Tray (when NOT popped out) */}
-      {!isPoppedOut && (isSearchingDocs || docSearchResult || docSearchError || isQaOpen) && (
+      {/* Inline Ask LLM Callout Tray (when NOT popped out) */}
+      {!isPoppedOut && isQaOpen && (
         <div
           ref={qaDrawerRef}
           style={
@@ -2967,21 +2474,7 @@ export function CodeEditor({
                 <kbd className="rounded bg-[#282828] px-1 py-0.5 text-emerald-300 border border-emerald-500/30">Alt+G</kbd> Grade
               </span>
             )}
-            {/* Search Deck Docs footer button */}
-            <button
-              type="button"
-              onClick={() => void triggerDocSearch()}
-              className={`cursor-pointer transition flex items-center gap-1 shrink-0 h-5 px-1.5 rounded border whitespace-nowrap ${
-                selectedText.trim()
-                  ? 'text-emerald-300 font-semibold bg-emerald-500/15 border-emerald-500/40'
-                  : 'text-emerald-400/90 hover:text-emerald-200 border-transparent hover:bg-emerald-500/10'
-              }`}
-              title="Search attached deck documentation for selected code (Alt+D)"
-            >
-              <kbd className="rounded bg-[#282828] px-1 py-0.2 text-emerald-300 border border-emerald-500/30 leading-tight">Alt+D</kbd>
-              <span>{selectedText.trim() ? 'Search Docs' : 'Docs'}</span>
-            </button>
-            {/* Ask Local LLM footer button */}
+            {/* Ask LLM footer button */}
             <button
               type="button"
               onClick={() => handleTriggerAskLlm()}

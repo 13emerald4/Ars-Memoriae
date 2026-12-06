@@ -464,6 +464,7 @@ async def list_decks(
             grading_rubric_override=d.grading_rubric_override,
             video_url=d.video_url,
             video_chapters=list(d.video_chapters or []),
+            video_variants=dict(d.video_variants or {}),
             stats=total_stats[d.id].to_out(str(d.id), d.name) if d.id in total_stats else None,
         )
         for d in decks
@@ -497,6 +498,7 @@ async def create_deck(
         grading_rubric_override=body.grading_rubric_override,
         video_url=body.video_url,
         video_chapters=body.video_chapters or [],
+        video_variants=body.video_variants or {},
     )
     db.add(deck)
     await db.commit()
@@ -523,6 +525,7 @@ async def create_deck(
         grading_rubric_override=deck.grading_rubric_override,
         video_url=deck.video_url,
         video_chapters=list(deck.video_chapters or []),
+        video_variants=dict(deck.video_variants or {}),
     )
 
 
@@ -658,6 +661,7 @@ async def update_deck(
         grading_rubric_override=deck.grading_rubric_override,
         video_url=deck.video_url,
         video_chapters=list(deck.video_chapters or []),
+        video_variants=dict(deck.video_variants or {}),
     )
 
 

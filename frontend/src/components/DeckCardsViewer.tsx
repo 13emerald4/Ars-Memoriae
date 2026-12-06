@@ -2049,7 +2049,7 @@ export function DeckCardsViewer({
                   <div className="p-6 rounded-xl border border-dashed border-ink-line/60 bg-[#131b2c]/30 text-center text-slate-400 space-y-1">
                     <p className="font-medium text-slate-300">No documents attached yet</p>
                     <p className="text-[0.6875rem]">
-                      Upload course notes, specification PDFs, or source code above. You can then highlight any code block and press Alt+D to search these documents.
+                      Upload course notes, specification PDFs, or source code above. You can then highlight any code block and press Alt+Q (Ask LLM) to query these documents alongside your code.
                     </p>
                   </div>
                 ) : (
@@ -2113,7 +2113,7 @@ export function DeckCardsViewer({
             {/* Footer */}
             <div className="flex items-center justify-between border-t border-ink-line/80 bg-[#142034] px-5 py-3 text-xs">
               <span className="text-slate-400">
-                Tip: In the code editor, select any code and press <kbd className="px-1 py-0.5 rounded bg-black/50 text-emerald-300 border border-emerald-500/30 font-mono">Alt+D</kbd> to search docs or <kbd className="px-1 py-0.5 rounded bg-black/50 text-sky-300 border border-sky-500/30 font-mono">Alt+Q</kbd> to ask the local LLM.
+                Tip: In the code editor, select any code and press <kbd className="px-1 py-0.5 rounded bg-black/50 text-sky-300 border border-sky-500/30 font-mono">Alt+Q</kbd> to ask the LLM (grounded in your deck docs and pre-training).
               </span>
               <button
                 type="button"

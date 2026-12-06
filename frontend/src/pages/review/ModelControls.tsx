@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
-import type { SubmitAnswerResponse, VramMetrics } from '../../api/types'
+import type { AntigravityUsageResponse, SubmitAnswerResponse, VramMetrics } from '../../api/types'
 import {
   ANTIGRAVITY_MODELS,
   getModelDisplayInfo,
   isAllowedGradingModel,
   isAntigravityModel,
 } from '../../api/types'
+import { AntigravityCompactTelemetry } from '../../components/AntigravityUsagePanel'
 import { useAuth } from '../../hooks/useAuth'
 
 const LOCAL_MODEL_OPTIONS = ['qwen3.5:9b', 'qwen2.5-coder:7b', 'qwen3.5:4b'] as const
@@ -178,10 +179,14 @@ export function DiscreteModelSelector({
   const popoverRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [vram, setVram] = useState<VramMetrics | null>(null)
+  const [agyUsage, setAgyUsage] = useState<AntigravityUsageResponse | null>(null)
+  const [agyLoading, setAgyLoading] = useState(false)
   const [pullingModel, setPullingModel] = useState<string | null>(null)
   const [pullError, setPullError] = useState<string | null>(null)
   const [extraInstalled, setExtraInstalled] = useState<string[]>([])
   const isAgyActive = isAntigravityModel(activeModel)
+  const { user } = useAuth()
+  const canUseAntigravity = Boolean(user?.can_use_antigravity)
 
   const effectiveInstalled =
     extraInstalled.length > 0
@@ -232,17 +237,29 @@ export function DiscreteModelSelector({
     return () => pop.removeEventListener('toggle', handleToggle)
   }, [])
 
+  const refreshAgyUsage = useCallback((force = false) => {
+    if (!canUseAntigravity) return
+    setAgyLoading(true)
+    api
+      .antigravityUsage(force)
+      .then(setAgyUsage)
+      .catch(() => {})
+      .finally(() => setAgyLoading(false))
+  }, [canUseAntigravity])
+
   useEffect(() => {
     if (!open) return
     if (isAgyActive) {
       setVram(null)
+      refreshAgyUsage(false)
     } else {
       api.vramStatus(activeModel).then(setVram).catch(() => {})
+      if (canUseAntigravity) {
+        refreshAgyUsage(false)
+      }
     }
-  }, [open, activeModel, isAgyActive])
+  }, [open, activeModel, isAgyActive, canUseAntigravity, refreshAgyUsage])
 
-  const { user } = useAuth()
-  const canUseAntigravity = Boolean(user?.can_use_antigravity)
   const agyPresetIds = ANTIGRAVITY_MODELS.map((m) => m.id)
   const agyExtras = installedModels.filter(
     (m) => isAntigravityModel(m) && !agyPresetIds.includes(m.toLowerCase()),
@@ -308,6 +325,16 @@ export function DiscreteModelSelector({
               {isAgyActive ? 'Subscription' : 'Quantized'}
             </span>
           </div>
+
+          {/* Live Antigravity Subscription & App Token Telemetry (when Antigravity active) */}
+          {isAgyActive && canUseAntigravity && (
+            <AntigravityCompactTelemetry
+              activeModel={activeModel}
+              usage={agyUsage}
+              loading={agyLoading}
+              onRefresh={() => refreshAgyUsage(true)}
+            />
+          )}
 
           {/* Live VRAM Telemetry inside Discrete Switcher (Ollama only) */}
           {!isAgyActive && vram && (

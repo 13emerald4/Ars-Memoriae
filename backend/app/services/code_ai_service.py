@@ -330,6 +330,7 @@ class CodeAiService:
     @classmethod
     def for_user(cls, user: Any | None, requested_model: str | None = None) -> CodeAiService:
         grading_svc = GradingService.for_user(user, requested_model)
+        grading_svc.default_feature = "code_lab"
         svc = cls.__new__(cls)
         svc.grading_service = grading_svc
         return svc
@@ -571,12 +572,15 @@ class CodeAiService:
             doc_excerpts=doc_excerpts_str,
         )
 
+        from app.services.grading_service import antigravity_feature_scope
+
         try:
-            raw_response = await self.grading_service._generate(
-                prompt=prompt,
-                model=target_model,
-                allow_smaller_model=False,
-            )
+            with antigravity_feature_scope("deck_docs"):
+                raw_response = await self.grading_service._generate(
+                    prompt=prompt,
+                    model=target_model,
+                    allow_smaller_model=False,
+                )
             raw = raw_response.strip()
         except Exception as e:
             log.warning("Deck docs query generation failed: %s", e)
@@ -725,12 +729,15 @@ class CodeAiService:
             question=question.strip(),
         )
 
+        from app.services.grading_service import antigravity_feature_scope
+
         try:
-            raw_response = await self.grading_service._generate(
-                prompt=prompt,
-                model=target_model,
-                allow_smaller_model=False,
-            )
+            with antigravity_feature_scope("deck_docs"):
+                raw_response = await self.grading_service._generate(
+                    prompt=prompt,
+                    model=target_model,
+                    allow_smaller_model=False,
+                )
             raw = raw_response.strip()
         except Exception as e:
             log.warning("Deck docs question generation failed: %s", e)

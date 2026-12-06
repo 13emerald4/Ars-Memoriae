@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import type { LlmDiagnosticsResponse, LlmEngineStatusResponse, LlmPingResponse, VramMetrics } from '../api/types'
+import { isAntigravityModel } from '../api/types'
+import { AntigravityUsagePanel } from './AntigravityUsagePanel'
 import { NativeDialog } from './NativeDialog'
 import {
   buildDiagnosticReport,
@@ -188,6 +190,7 @@ export function LlmDiagnosticsModal({
   )
 
   const thinkingActive = isThinkingModel(activeModel)
+  const isAgy = isAntigravityModel(activeModel)
 
   const handleCopyReport = async () => {
     const report = buildDiagnosticReport(traces, serverDiag, activeModel)
@@ -290,13 +293,21 @@ export function LlmDiagnosticsModal({
 
         {/* Summary Telemetry Tiles */}
         <div className="grid gap-3 border-b border-slate-800 bg-slate-950/90 px-5 py-3.5 md:grid-cols-3">
-          {/* Tile 1: Engine / Ollama */}
+          {/* Tile 1: Engine / Ollama or Antigravity CLI */}
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
             <div className="flex items-center justify-between text-[0.6875rem]">
-              <span className="font-semibold uppercase tracking-wide text-slate-400">Backend &amp; Ollama</span>
+              <span className="font-semibold uppercase tracking-wide text-slate-400">
+                {isAgy ? 'Backend & Antigravity' : 'Backend & Ollama'}
+              </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-[0.625rem] font-semibold border ${
-                  serverDiag?.ollama.reachable
+                  probing
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                    : isAgy
+                    ? fallbackStatus?.connected !== false
+                      ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-200'
+                      : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                    : serverDiag?.ollama.reachable
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                     : serverDiag?.backend_mode === 'heuristic'
                     ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
@@ -305,6 +316,10 @@ export function LlmDiagnosticsModal({
               >
                 {probing
                   ? 'Checking…'
+                  : isAgy
+                  ? fallbackStatus?.connected === false
+                    ? 'Sign-In Required'
+                    : 'agy Subscription'
                   : serverDiag?.ollama.reachable
                   ? `Ollama ${serverDiag.ollama.version ?? 'Connected'}`
                   : serverDiag?.backend_mode === 'heuristic'
@@ -313,10 +328,14 @@ export function LlmDiagnosticsModal({
               </span>
             </div>
             <div className="text-xs font-mono text-slate-200 truncate">
-              {serverDiag?.ollama.base_url || fallbackStatus?.base_url || 'http://127.0.0.1:11434'}
+              {isAgy
+                ? 'Antigravity Subscription (agy CLI)'
+                : serverDiag?.ollama.base_url || fallbackStatus?.base_url || 'http://127.0.0.1:11434'}
             </div>
             <div className="text-[0.6875rem] text-slate-400">
-              {serverDiag?.ollama.latency_ms != null
+              {isAgy
+                ? fallbackStatus?.error || 'Runs via local agy CLI using your subscription quota.'
+                : serverDiag?.ollama.latency_ms != null
                 ? `Probe RTT: ${serverDiag.ollama.latency_ms}ms`
                 : serverDiag?.ollama.error
                 ? serverDiag.ollama.error
@@ -619,6 +638,12 @@ export function LlmDiagnosticsModal({
 
           {tab === 'engine' && (
             <div className="space-y-4">
+              {isAgy && (
+                <div className="-mt-4">
+                  <AntigravityUsagePanel activeModel={activeModel} compact />
+                </div>
+              )}
+
               {serverDiag && serverDiag.hints.length > 0 && (
                 <div className="rounded-xl border border-sky-500/30 bg-sky-950/20 p-3.5 space-y-1.5 text-xs">
                   <div className="font-semibold text-sky-200">Live Observations</div>

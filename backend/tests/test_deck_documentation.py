@@ -494,5 +494,50 @@ async def test_deck_video_and_media_upload(auth_client: AsyncClient):
     assert patch_resp.json()["video_chapters"] == []
 
 
+@pytest.mark.asyncio
+async def test_deck_video_variants_crud(auth_client) -> None:
+    variants = {
+        "easy": {
+            "video_url": "/media/videos/cpsc210/LA01.1_easy.mp4",
+            "chapters": [{"id": "la01-01", "title": "Task 1", "start": 0.0, "end": 60.0}],
+        },
+        "medium": {
+            "video_url": "/media/videos/cpsc210/LA01.1_medium.mp4",
+            "chapters": [{"id": "la01-01", "title": "Task 1", "start": 0.0, "end": 75.0}],
+        },
+        "hard": {
+            "video_url": "/media/videos/cpsc210/LA01.1_hard.mp4",
+            "chapters": [{"id": "la01-01", "title": "Task 1", "start": 0.0, "end": 85.0}],
+        },
+    }
+    create_resp = await auth_client.post(
+        "/api/decks",
+        json={
+            "name": "LA01.1 — Variants",
+            "video_url": variants["medium"]["video_url"],
+            "video_chapters": variants["medium"]["chapters"],
+            "video_variants": variants,
+        },
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    deck = create_resp.json()
+    assert deck["video_variants"] == variants
+
+    list_resp = await auth_client.get("/api/decks")
+    assert list_resp.status_code == 200
+    found = next((d for d in list_resp.json() if d["id"] == deck["id"]), None)
+    assert found is not None
+    assert found["video_variants"] == variants
+
+    patch_resp = await auth_client.patch(
+        f"/api/decks/{deck['id']}",
+        json={"video_url": None, "video_chapters": [], "video_variants": {}},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["video_variants"] == {}
+    assert patch_resp.json()["video_url"] is None
+
+
+
 
 

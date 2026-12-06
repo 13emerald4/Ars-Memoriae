@@ -233,8 +233,13 @@ async def test_all_ai_endpoints_route_to_antigravity_subscription(auth_client, m
             return json.dumps({"hint": "Recall the base case first."})
         if '"message"' in p_low and '"on_track"' in p_low:
             return json.dumps({"message": "What invariant must hold on entry?", "on_track": True})
-        if '"lesson"' in p_low and '"key_points"' in p_low:
-            return json.dumps({"lesson": "Debt minimization follows balance sheet stress.", "key_points": ["Pay debt"]})
+        if '"lesson"' in p_low and '"key_points"' in p_low and '"cards"' not in p_low:
+            return json.dumps(
+                {
+                    "lesson": "Debt minimization follows balance sheet stress.",
+                    "key_points": ["Pay debt", "Repair balance sheet", "Conserve cash"],
+                }
+            )
         if '"definition"' in p_low and '"related_terms"' in p_low:
             return json.dumps(
                 {
@@ -738,11 +743,15 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
                     "test_cases": [],
                 }
             )
-        if '"lesson"' in p_low and '"key_points"' in p_low:
+        if '"lesson"' in p_low and '"key_points"' in p_low and '"cards"' not in p_low:
             return json.dumps(
                 {
                     "lesson": f"Lesson from {model}: balance sheet repair drives deleveraging.",
-                    "key_points": [f"Point from {model}"],
+                    "key_points": [
+                        f"Point 1 from {model}",
+                        f"Point 2 from {model}",
+                        f"Point 3 from {model}",
+                    ],
                 }
             )
         if '"definition"' in p_low and '"related_terms"' in p_low:
@@ -1008,6 +1017,303 @@ async def test_antigravity_cli_falls_back_on_selector_event_loop(monkeypatch):
     assert rc == 0
     assert out.decode("utf-8").strip() == "gemini-3.8-flash-low"
     assert err == b""
+
+
+def test_parse_agy_usage_json_and_tsv_fallback():
+    from datetime import UTC, datetime
+    from app.services.antigravity_usage_service import parse_agy_usage_output
+
+    now = datetime(2026, 12, 5, 19, 15, 0, tzinfo=UTC)
+    sample_json = json.dumps(
+        {
+            "conversation_id": "",
+            "status": "SUCCESS",
+            "response": "",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "description": "Within each group, models share a weekly limit and a 5-hour limit.",
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "description": "Gemini 4 Neon, Carbon, Hydrogen",
+                            "buckets": [
+                                {
+                                    "id": "gemini-weekly",
+                                    "name": "Weekly Limit Remaining",
+                                    "window": "weekly",
+                                    "remaining_fraction": 0.7452,
+                                    "reset_time": "2026-12-10T23:33:26Z",
+                                },
+                                {
+                                    "id": "gemini-5h",
+                                    "name": "Five Hour Limit Remaining",
+                                    "window": "5h",
+                                    "remaining_fraction": 0.923,
+                                    "reset_time": "2026-12-05T23:36:35Z",
+                                },
+                            ],
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "description": "Claude Opus 5.5, Claude Sonnet 5.5",
+                            "buckets": [
+                                {
+                                    "id": "3p-weekly",
+                                    "name": "Weekly Limit Remaining",
+                                    "window": "weekly",
+                                    "remaining_fraction": 0.5,
+                                    "reset_time": "2026-12-11T06:43:51Z",
+                                },
+                                {
+                                    "id": "3p-5h",
+                                    "name": "Five Hour Limit Remaining",
+                                    "window": "5h",
+                                    "remaining_fraction": 1.0,
+                                    "reset_time": "1970-01-01T00:00:00Z",
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+        }
+    )
+
+    parsed = parse_agy_usage_output(
+        sample_json,
+        active_model="antigravity:gemini-4-carbon-high",
+        now=now,
+    )
+    assert len(parsed["groups"]) == 2
+    g_gemini, g_3p = parsed["groups"]
+    assert g_gemini["matches_active_model"] is True
+    assert g_3p["matches_active_model"] is False
+    assert g_gemini["buckets"][0]["remaining_pct"] == 74.5
+    assert g_gemini["buckets"][0]["used_pct"] == 25.5
+    assert g_gemini["buckets"][0]["window_started"] is True
+    assert g_gemini["buckets"][1]["reset_in"] == "4h 21m"
+
+    # Unstarted 5h bucket uses epoch 1970-01-01T00:00:00Z with 100% remaining
+    unstarted = g_3p["buckets"][1]
+    assert unstarted["remaining_pct"] == 100.0
+    assert unstarted["window_started"] is False
+    assert unstarted["reset_at"] is None
+    assert "first request" in unstarted["reset_in"].lower()
+
+    # Claude active model highlights third-party group
+    parsed_claude = parse_agy_usage_output(
+        sample_json,
+        active_model="antigravity:claude-sonnet-4-6",
+        now=now,
+    )
+    assert parsed_claude["groups"][0]["matches_active_model"] is False
+    assert parsed_claude["groups"][1]["matches_active_model"] is True
+
+    # TSV fallback
+    tsv_out = (
+        "Gemini Models\tWeekly Limit Remaining\t80%\t2026-12-10T23:33:26Z\n"
+        "Gemini Models\tFive Hour Limit Remaining\t95%\t2026-12-05T23:36:35Z\n"
+    )
+    parsed_tsv = parse_agy_usage_output(tsv_out, active_model="antigravity:gemini-3.8-flash-low", now=now)
+    assert len(parsed_tsv["groups"]) == 1
+    assert parsed_tsv["groups"][0]["buckets"][0]["remaining_pct"] == 80.0
+    assert parsed_tsv["groups"][0]["buckets"][1]["remaining_pct"] == 95.0
+
+
+@pytest.mark.asyncio
+async def test_antigravity_usage_endpoint_tracks_tokens_and_enforces_owner(client, monkeypatch):
+    import uuid
+    from app.services.antigravity_usage_service import reset_antigravity_quota_tracking_state
+
+    reset_antigravity_quota_tracking_state()
+    owner_email = f"agy-owner-{uuid.uuid4().hex[:8]}@example.com"
+    other_email = f"agy-other-{uuid.uuid4().hex[:8]}@example.com"
+    monkeypatch.setattr(settings, "antigravity_allowed_emails", owner_email)
+    monkeypatch.setattr("app.services.grading_service.resolve_antigravity_executable", lambda: "agy")
+
+    reg_owner = await client.post("/api/auth/register", json={"email": owner_email, "password": "hunter2hunter2"})
+    owner_headers = {"Authorization": f"Bearer {reg_owner.json()['access_token']}"}
+    reg_other = await client.post("/api/auth/register", json={"email": other_email, "password": "hunter2hunter2"})
+    other_headers = {"Authorization": f"Bearer {reg_other.json()['access_token']}"}
+    client.cookies.clear()
+
+    # Non-owner is strictly forbidden from reading or clearing Antigravity telemetry
+    assert (await client.get("/api/llm/antigravity/usage", headers=other_headers)).status_code == 403
+    assert (await client.delete("/api/llm/antigravity/usage/logs", headers=other_headers)).status_code == 403
+
+    seen_subprocesses: list[list[str]] = []
+    quota_state = {"5h": 0.9000, "weekly": 0.7500}
+
+    async def fake_cli_subprocess(cmd, *, cwd, timeout):
+        seen_subprocesses.append(list(cmd))
+        if len(cmd) >= 2 and cmd[1] == "usage":
+            usage_payload = {
+                "status": "SUCCESS",
+                "command": {
+                    "name": "usage",
+                    "data": {
+                        "description": "Quota shared across models.",
+                        "groups": [
+                            {
+                                "name": "Gemini Models",
+                                "buckets": [
+                                    {
+                                        "id": "gemini-5h",
+                                        "name": "Five Hour Limit Remaining",
+                                        "window": "5h",
+                                        "remaining_fraction": quota_state["5h"],
+                                        "reset_time": "2099-01-01T00:00:00Z",
+                                    },
+                                    {
+                                        "id": "gemini-weekly",
+                                        "name": "Weekly Limit Remaining",
+                                        "window": "weekly",
+                                        "remaining_fraction": quota_state["weekly"],
+                                        "reset_time": "2099-01-05T00:00:00Z",
+                                    },
+                                ],
+                            }
+                        ],
+                    },
+                },
+            }
+            return 0, json.dumps(usage_payload).encode("utf-8"), b""
+
+        prompt_str = cmd[2] if len(cmd) > 2 else ""
+        if '"definition"' in prompt_str.lower():
+            # Simulate 0.3% 5h + 0.05% weekly consumed by lexicon lookup
+            quota_state["5h"] = round(quota_state["5h"] - 0.0030, 6)
+            quota_state["weekly"] = round(quota_state["weekly"] - 0.0005, 6)
+            env = {
+                "conversation_id": "conv-lex-1",
+                "status": "SUCCESS",
+                "duration_seconds": 1.2,
+                "usage": {
+                    "input_tokens": 300,
+                    "output_tokens": 90,
+                    "thinking_tokens": 50,
+                    "cache_read_tokens": 20,
+                    "total_tokens": 460,
+                },
+                "response": json.dumps(
+                    {
+                        "definition": "Amortized constant time.",
+                        "context_explanation": "Dynamic array doubling.",
+                        "example": "arr.append(x)",
+                        "domain": "Algorithms",
+                        "related_terms": ["Potential Method"],
+                    }
+                ),
+            }
+            return 0, json.dumps(env).encode("utf-8"), b""
+
+        # Simulate 0.5% 5h + 0.10% weekly consumed by grading
+        quota_state["5h"] = round(quota_state["5h"] - 0.0050, 6)
+        quota_state["weekly"] = round(quota_state["weekly"] - 0.0010, 6)
+        env = {
+            "conversation_id": "conv-grade-1",
+            "status": "SUCCESS",
+            "duration_seconds": 2.1,
+            "usage": {
+                "input_tokens": 500,
+                "output_tokens": 120,
+                "thinking_tokens": 180,
+                "cache_read_tokens": 0,
+                "total_tokens": 800,
+            },
+            "structured_output": {
+                "score": 95,
+                "confidence": 0.96,
+                "matched_points": ["Correct"],
+                "missed_points": [],
+                "overlooked_phrases": [],
+                "weaknesses": [],
+                "improvements": [],
+                "persistent_weaknesses": [],
+                "reasoning": "Spot on.",
+            },
+        }
+        return 0, json.dumps(env).encode("utf-8"), b""
+
+    monkeypatch.setattr("app.services.grading_service._run_cli_subprocess", fake_cli_subprocess)
+
+    await client.patch(
+        "/api/me",
+        headers=owner_headers,
+        json={"llm_grading_consent": True, "grading_model": "antigravity:gemini-4-hydrogen-medium"},
+    )
+    deck_id = (
+        await client.post("/api/decks", headers=owner_headers, json={"name": "Telemetry Deck"})
+    ).json()["id"]
+    await client.post(
+        "/api/notes",
+        headers=owner_headers,
+        json={
+            "deck_id": deck_id,
+            "template_kind": "basic",
+            "field_values": {"Front": "Amortized push complexity?", "Back": "O(1) amortized"},
+        },
+    )
+    card_id = (await client.get(f"/api/cards?deck_id={deck_id}", headers=owner_headers)).json()[0]["id"]
+
+    # 1. Trigger a card grade (800 total tokens) and a lexicon lookup (460 total tokens)
+    ans = await client.post(
+        f"/api/review/{card_id}/answer",
+        headers=owner_headers,
+        json={"typed_answer": "O(1) amortized", "latency_ms": 600},
+    )
+    assert ans.status_code == 200, ans.text
+
+    lex = await client.post(
+        "/api/lexicon/lookup",
+        headers=owner_headers,
+        json={"term": "Amortized PushTelemetryTerm", "card_id": card_id},
+    )
+    assert lex.status_code == 200, lex.text
+
+    # 2. Query /api/llm/antigravity/usage and verify live quota + per-call delta attribution
+    usage_resp = await client.get("/api/llm/antigravity/usage", headers=owner_headers)
+    assert usage_resp.status_code == 200, usage_resp.text
+    payload = usage_resp.json()
+
+    assert payload["active_model"] == "antigravity:gemini-4-hydrogen-medium"
+    assert payload["subscription"]["available"] is True
+    buckets = {b["window"]: b for b in payload["subscription"]["groups"][0]["buckets"]}
+    assert buckets["5h"]["remaining_pct"] == 89.2
+    assert buckets["5h"]["in_app_used_pct"] == pytest.approx(0.8, abs=0.01)
+    assert buckets["5h"]["in_app_calls"] == 2
+    assert buckets["weekly"]["remaining_pct"] == pytest.approx(74.85, abs=0.1)
+    assert buckets["weekly"]["in_app_used_pct"] == pytest.approx(0.15, abs=0.01)
+
+    win_5h = payload["tokens"]["windows"]["last_5h"]
+    assert win_5h["calls"] == 2
+    assert win_5h["input_tokens"] == 800
+    assert win_5h["output_tokens"] == 210
+    assert win_5h["thinking_tokens"] == 230
+    assert win_5h["cache_read_tokens"] == 20
+    assert win_5h["total_tokens"] == 1260
+    assert win_5h["quota_5h_delta_pct"] == pytest.approx(0.8, abs=0.01)
+    assert win_5h["quota_weekly_delta_pct"] == pytest.approx(0.15, abs=0.01)
+    assert win_5h["quota_measured_calls"] == 2
+
+    features = {f["feature"]: f for f in payload["tokens"]["by_feature"]}
+    assert features["grading"]["total_tokens"] == 800
+    assert features["grading"]["quota_5h_delta_pct"] == pytest.approx(0.5, abs=0.01)
+    assert features["lexicon"]["total_tokens"] == 460
+    assert features["lexicon"]["quota_5h_delta_pct"] == pytest.approx(0.3, abs=0.01)
+    assert len(payload["tokens"]["recent_calls"]) == 2
+
+    # 3. Clear local token logs
+    del_resp = await client.delete("/api/llm/antigravity/usage/logs", headers=owner_headers)
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] == 2
+
+    after_clear = (await client.get("/api/llm/antigravity/usage", headers=owner_headers)).json()
+    assert after_clear["tokens"]["windows"]["all_time"]["calls"] == 0
+    assert after_clear["tokens"]["windows"]["all_time"]["total_tokens"] == 0
+    assert after_clear["subscription"]["groups"][0]["buckets"][0]["in_app_calls"] == 0
+
 
 
 

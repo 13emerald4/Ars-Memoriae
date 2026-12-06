@@ -614,3 +614,34 @@ video::cue {
   font-size: 0.95rem;
   line-height: 1.35;
 }
+
+/* Native <progress> quota meters (styled per modern-web-guidance `progress`:
+   appearance: none + border reset + overflow: clip + separate -webkit/-moz rules). */
+progress.quota-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  display: block;
+  inline-size: 100%;
+  block-size: 0.5rem;
+  --quota-radius: 1e5px;
+  border-radius: var(--quota-radius);
+  background: var(--quota-track, rgba(30, 41, 59, 0.85));
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+progress.quota-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.quota-progress::-webkit-progress-value {
+  background: var(--quota-fill, #818cf8);
+  border-radius: var(--quota-radius);
+  transition: inline-size 0.3s ease;
+}
+
+progress.quota-progress::-moz-progress-bar {
+  background: var(--quota-fill, #818cf8);
+  border-radius: var(--quota-radius);
+  transition: inline-size 0.3s ease;
+}

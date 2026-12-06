@@ -166,6 +166,7 @@ class DeckCreate(BaseModel):
     grading_rubric_override: str | None = Field(default=None, max_length=4000)
     video_url: str | None = None
     video_chapters: list[dict] = Field(default_factory=list)
+    video_variants: dict[str, dict] = Field(default_factory=dict)
 
 
 class DeckUpdate(BaseModel):
@@ -183,6 +184,7 @@ class DeckUpdate(BaseModel):
     grading_rubric_override: str | None = Field(default=None, max_length=4000)
     video_url: str | None = None
     video_chapters: list[dict] | None = None
+    video_variants: dict[str, dict] | None = None
 
 
 class DeckReorderItem(BaseModel):
@@ -244,6 +246,7 @@ class DeckOut(BaseModel):
     grading_rubric_override: str | None = None
     video_url: str | None = None
     video_chapters: list[dict] = Field(default_factory=list)
+    video_variants: dict[str, dict] = Field(default_factory=dict)
     stats: DeckStatsOut | None = None
 
 

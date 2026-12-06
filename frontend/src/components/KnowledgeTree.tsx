@@ -48,6 +48,12 @@ interface KnowledgeTreeProps {
 }
 
 /** Formats a clean single-line display label for a card shown inside the tree. */
+function hasDeckVideo(deck?: Deck | null): boolean {
+  if (!deck) return false
+  if (deck.video_url) return true
+  return Object.values(deck.video_variants || {}).some((v) => Boolean(v?.video_url))
+}
+
 function formatTreeCardTitle(card: Card): string {
   if (card.title && card.title.trim()) {
     return card.title.trim()
@@ -619,7 +625,7 @@ export function KnowledgeTree({
           )}
 
           {/* Watch Lecture Video */}
-          {selectedNode?.originalDeck?.video_url && onOpenVideo && (
+          {hasDeckVideo(selectedNode?.originalDeck) && onOpenVideo && (
             <button
               type="button"
               className="px-2 py-1 rounded-md border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 hover:text-white transition flex items-center gap-1.5 text-xs font-medium cursor-pointer shadow-xs"
@@ -1404,7 +1410,7 @@ function KnowledgeTreeNodeComponent({
         )}
 
         {/* Video Attached Button */}
-        {node.originalDeck?.video_url && (
+        {hasDeckVideo(node.originalDeck) && (
           <button
             type="button"
             onClick={(e) => {

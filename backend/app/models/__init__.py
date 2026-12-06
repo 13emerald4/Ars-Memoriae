@@ -130,6 +130,7 @@ class Deck(Base):
     grading_rubric_override: Mapped[str | None] = mapped_column(Text, nullable=True)
     video_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     video_chapters: Mapped[list | None] = mapped_column(JSONType, nullable=True, default=list)
+    video_variants: Mapped[dict | None] = mapped_column(JSONType, nullable=True, default=dict)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -861,7 +862,58 @@ class TutorSession(Base):
     )
 
 
+class AntigravityUsageLog(Base):
+    """Per-invocation token & latency ledger for Antigravity subscription CLI (`agy -p`) calls."""
+
+    __tablename__ = "antigravity_usage_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    feature: Mapped[str] = mapped_column(
+        Text, nullable=False, default="assistant", server_default="assistant"
+    )
+    input_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    thinking_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    cache_read_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    total_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    duration_ms: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    conversation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="ok", server_default="ok"
+    )
+    quota_pool: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quota_5h_delta_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quota_weekly_delta_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quota_5h_reset_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quota_weekly_reset_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    __table_args__ = (
+        Index("idx_agy_usage_user_created", "user_id", "created_at"),
+        Index("idx_agy_usage_model", "model"),
+    )
+
+
 __all__ = [
+    "AntigravityUsageLog",
     "Base",
     "Card",
     "CardLesson",

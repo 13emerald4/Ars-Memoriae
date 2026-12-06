@@ -1150,6 +1150,7 @@ async def create_or_resume_session(
     ctx = await _load_card_context(db, user.id, focus_sub.get("card_id"))
     ref_material = _format_reference_material(ctx, focus_sub["title"])
     svc = GradingService.for_user(user, requested_model=effective_model)
+    svc.default_feature = "socratic_tutor"
 
     if phase == "diagnostic" and diag_queue:
         diff = diag_queue[0]["difficulty"]
@@ -1310,6 +1311,7 @@ async def process_tutor_turn(
     _require_llm_consent(user)
     effective_model = model or session.model_used or user.grading_model
     svc = GradingService.for_user(user, requested_model=effective_model)
+    svc.default_feature = "socratic_tutor"
     subskills = list(session.subskills or [])
     branches = list(session.branches or [])
 

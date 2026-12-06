@@ -75,6 +75,7 @@ async def mutate_prompt(
 
     instruction = MUTATION_PROMPTS[clean_mutation]
     service = GradingService.for_user(user)
+    service.default_feature = "neuroscience"
 
     sys_prompt = (
         "You are a cognitive neuroscience tutor specializing in memory reconsolidation "
@@ -138,6 +139,7 @@ async def generate_mnemonic_vignette(
     locus = card.spatial_locus or "a grand memory palace pedestal"
 
     service = GradingService.for_user(user)
+    service.default_feature = "neuroscience"
     sys_prompt = (
         "You are an ancient Roman memory grandmaster (Ars Memoriae) combined with a cognitive neuroscientist. "
         "You craft memorable mental imagery exploiting Dual Coding Theory and the Von Restorff (Bizarreness) Effect."
@@ -193,6 +195,7 @@ async def evaluate_pretest_prediction(
     )
 
     service = GradingService.for_user(user)
+    service.default_feature = "neuroscience"
     sys_prompt = (
         "You are an expert tutor evaluating a learner's pre-test hypothesis. "
         "They attempted to predict the answer before studying it."
@@ -270,6 +273,7 @@ async def generate_contrast_drill(
     title_b = " ".join(front_b.split())[:50]
 
     service = GradingService.for_user(user)
+    service.default_feature = "neuroscience"
     sys_prompt = (
         "You are a cognitive neuroscientist training Dentate Gyrus pattern separation. "
         "Two concepts frequently interfere because they appear superficially similar but require distinct responses."

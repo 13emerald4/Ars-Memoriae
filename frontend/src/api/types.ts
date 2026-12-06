@@ -442,6 +442,11 @@ export interface DeckVideoChapter {
   end?: number | null
 }
 
+export interface DeckVideoVariant {
+  video_url: string
+  chapters?: DeckVideoChapter[]
+}
+
 export interface Deck {
   id: string
   name: string
@@ -464,6 +469,7 @@ export interface Deck {
   grading_rubric_override?: string | null
   video_url?: string | null
   video_chapters?: DeckVideoChapter[]
+  video_variants?: Partial<Record<LessonDifficulty, DeckVideoVariant>> | null
   stats?: DeckStats | null
 }
 
@@ -1276,9 +1282,27 @@ export function getModelDisplayInfo(modelName: string): {
       }
     }
     const slug = cleanId.slice(ANTIGRAVITY_MODEL_PREFIX.length)
+    const prettySlug = slug
+      .replace(/^gemini-pro-orchestrator-(.+)$/, (_, v: string) => `Orchestrator (${v.charAt(0).toUpperCase()}${v.slice(1)})`)
+      .replace(/^gemini-pro-orchestrator$/, 'Orchestrator (Carbon)')
+      .replace(
+        /^(gemini|claude)-(opus|sonnet|4|3\.8|2\.5)-([a-z0-9.-]+?)-(low|medium|high|xhigh|max)$/,
+        (_, vendor: string, family: string, rest: string, effort: string) => {
+          const vCap = vendor.charAt(0).toUpperCase() + vendor.slice(1)
+          const fCap = family.charAt(0).toUpperCase() + family.slice(1)
+          const rCap = rest
+            .replace(/^(\d+)-(\d+)$/, '$1.$2')
+            .split('-')
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+            .join(' ')
+          const eCap = effort === 'xhigh' ? 'XHigh' : effort.charAt(0).toUpperCase() + effort.slice(1)
+          return `${vCap} ${fCap} ${rCap} (${eCap})`
+        },
+      )
+    const formatted = prettySlug !== slug ? prettySlug : `Antigravity (${slug})`
     return {
-      label: `Antigravity (${slug})`,
-      short: slug,
+      label: formatted,
+      short: prettySlug !== slug ? prettySlug.replace(' (Medium)', ' (Med)') : slug,
       archetype: '(Antigravity Subscription)',
       badge: 'Subscription',
       desc: 'Runs via local agy CLI on your Antigravity subscription',
@@ -1353,6 +1377,127 @@ export interface LlmEngineStatusResponse {
   error?: string | null
   vram?: VramMetrics | null
   providers?: LlmProvidersBreakdown
+}
+
+export interface AntigravityQuotaBucket {
+  id: string
+  name: string
+  window: string
+  description?: string | null
+  remaining_fraction: number
+  used_fraction: number
+  remaining_pct: number
+  used_pct: number
+  reset_at: string | null
+  window_started: boolean
+  reset_in: string
+  in_app_used_pct?: number | null
+  in_app_calls?: number
+  in_app_measured_calls?: number
+  in_app_tokens?: number
+}
+
+export interface AntigravityQuotaGroup {
+  id: string
+  name: string
+  pool?: string
+  description?: string | null
+  matches_active_model: boolean
+  buckets: AntigravityQuotaBucket[]
+}
+
+export interface AntigravitySubscriptionQuota {
+  available: boolean
+  cli_path?: string | null
+  cached?: boolean
+  description?: string | null
+  groups: AntigravityQuotaGroup[]
+  error?: string | null
+}
+
+export interface AntigravityTokenWindowSummary {
+  calls: number
+  input_tokens: number
+  output_tokens: number
+  thinking_tokens: number
+  cache_read_tokens: number
+  total_tokens: number
+  avg_duration_ms: number
+  quota_5h_delta_pct?: number
+  quota_weekly_delta_pct?: number
+  quota_measured_calls?: number
+}
+
+export interface AntigravityModelTokenRow {
+  model: string
+  calls: number
+  input_tokens: number
+  output_tokens: number
+  thinking_tokens: number
+  cache_read_tokens: number
+  total_tokens: number
+  avg_duration_ms: number
+  last_used_at: string | null
+  quota_5h_delta_pct?: number
+  quota_weekly_delta_pct?: number
+}
+
+export interface AntigravityFeatureTokenRow {
+  feature: string
+  label: string
+  calls: number
+  input_tokens: number
+  output_tokens: number
+  thinking_tokens: number
+  cache_read_tokens: number
+  total_tokens: number
+  quota_5h_delta_pct?: number
+  quota_weekly_delta_pct?: number
+}
+
+export interface AntigravityDailyTokenPoint {
+  date: string
+  calls: number
+  total_tokens: number
+}
+
+export interface AntigravityRecentCallRow {
+  id: string
+  created_at: string
+  model: string
+  feature: string
+  label: string
+  input_tokens: number
+  output_tokens: number
+  thinking_tokens: number
+  cache_read_tokens: number
+  total_tokens: number
+  duration_ms: number
+  status: string
+  conversation_id?: string | null
+  quota_pool?: string | null
+  quota_5h_delta_pct?: number | null
+  quota_weekly_delta_pct?: number | null
+}
+
+export interface AntigravityTokenLedger {
+  windows: {
+    last_5h: AntigravityTokenWindowSummary
+    last_24h: AntigravityTokenWindowSummary
+    last_7d: AntigravityTokenWindowSummary
+    all_time: AntigravityTokenWindowSummary
+  }
+  by_model: AntigravityModelTokenRow[]
+  by_feature: AntigravityFeatureTokenRow[]
+  daily_series: AntigravityDailyTokenPoint[]
+  recent_calls: AntigravityRecentCallRow[]
+}
+
+export interface AntigravityUsageResponse {
+  checked_at: string
+  active_model: string
+  subscription: AntigravitySubscriptionQuota
+  tokens: AntigravityTokenLedger
 }
 
 export interface OllamaLoadedModel {

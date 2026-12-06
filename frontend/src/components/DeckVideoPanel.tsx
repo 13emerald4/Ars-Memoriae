@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, API_BASE } from '../api/client'
-import type { Deck, DeckVideoChapter } from '../api/types'
+import type { Deck, DeckVideoChapter, LessonDifficulty } from '../api/types'
 import { getErrorMessage } from '../utils/errors'
 import { dialogs } from './dialogs'
 import { ErrorNote, Section } from './ui'
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const
 const CAPTIONS_STORAGE_KEY = 'ars_memoriae.video_captions_enabled'
+const VIDEO_DIFFICULTY_STORAGE_KEY = 'ars_memoriae.video_difficulty'
+
+const VIDEO_TIERS: Array<{ id: LessonDifficulty; label: string }> = [
+  { id: 'easy', label: 'Easy' },
+  { id: 'medium', label: 'Med' },
+  { id: 'hard', label: 'Hard' },
+]
 
 function formatClock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds))
@@ -44,14 +51,48 @@ function readStoredCaptions(): boolean {
   }
 }
 
+function readStoredDifficulty(): LessonDifficulty {
+  try {
+    const raw = window.localStorage.getItem(VIDEO_DIFFICULTY_STORAGE_KEY)
+    if (raw === 'easy' || raw === 'medium' || raw === 'hard') return raw
+    return 'medium'
+  } catch {
+    return 'medium'
+  }
+}
+
 function useVideoPlayer(deck: Deck | null) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [speed, setSpeed] = useState<number>(1)
   const [currentTime, setCurrentTime] = useState(0)
   const [captionsEnabled, setCaptionsEnabled] = useState<boolean>(readStoredCaptions)
   const [hasCaptions, setHasCaptions] = useState<boolean>(true)
+  const [selectedTier, setSelectedTier] = useState<LessonDifficulty>(readStoredDifficulty)
 
-  const captionsSrc = resolveCaptionsSrc(deck?.video_url)
+  const variants = deck?.video_variants || {}
+  const availableTiers = useMemo(
+    () => VIDEO_TIERS.filter((t) => Boolean(variants[t.id]?.video_url)),
+    [variants],
+  )
+
+  const activeTier: LessonDifficulty = useMemo(() => {
+    if (variants[selectedTier]?.video_url) return selectedTier
+    if (variants.medium?.video_url) return 'medium'
+    if (availableTiers.length > 0) return availableTiers[0].id
+    return selectedTier
+  }, [variants, selectedTier, availableTiers])
+
+  const activeVideoUrl =
+    (availableTiers.length > 0 ? variants[activeTier]?.video_url : null) ??
+    deck?.video_url ??
+    null
+
+  const activeChaptersRaw =
+    (availableTiers.length > 0 ? variants[activeTier]?.chapters : null) ??
+    deck?.video_chapters ??
+    []
+
+  const captionsSrc = resolveCaptionsSrc(activeVideoUrl)
 
   useEffect(() => {
     setHasCaptions(Boolean(captionsSrc))
@@ -62,7 +103,7 @@ function useVideoPlayer(deck: Deck | null) {
     if (videoRef.current) {
       videoRef.current.playbackRate = speed
     }
-  }, [deck?.id, speed])
+  }, [deck?.id, activeVideoUrl, speed])
 
   const syncTrackMode = (enabled: boolean) => {
     const el = videoRef.current
@@ -93,8 +134,8 @@ function useVideoPlayer(deck: Deck | null) {
   }, [deck?.id, captionsSrc, hasCaptions])
 
   const chapters = useMemo<DeckVideoChapter[]>(
-    () => [...(deck?.video_chapters || [])].sort((a, b) => a.start - b.start),
-    [deck?.video_chapters],
+    () => [...activeChaptersRaw].sort((a, b) => a.start - b.start),
+    [activeChaptersRaw],
   )
 
   const activeChapterIdx = useMemo(() => {
@@ -107,6 +148,15 @@ function useVideoPlayer(deck: Deck | null) {
     }
     return idx
   }, [chapters, currentTime])
+
+  const handleSelectTier = (tier: LessonDifficulty) => {
+    setSelectedTier(tier)
+    try {
+      window.localStorage.setItem(VIDEO_DIFFICULTY_STORAGE_KEY, tier)
+    } catch {
+      // ignore storage failures
+    }
+  }
 
   const handleSpeedChange = (nextSpeed: number) => {
     setSpeed(nextSpeed)
@@ -138,6 +188,10 @@ function useVideoPlayer(deck: Deck | null) {
 
   return {
     videoRef,
+    activeVideoUrl,
+    activeTier,
+    availableTiers,
+    variants,
     speed,
     captionsSrc,
     captionsEnabled,
@@ -147,10 +201,58 @@ function useVideoPlayer(deck: Deck | null) {
     chapters,
     activeChapterIdx,
     setCurrentTime,
+    handleSelectTier,
     handleSpeedChange,
     handleToggleCaptions,
     handleSeekChapter,
   }
+}
+
+function VideoDifficultySelector({
+  activeTier,
+  variants,
+  onSelect,
+}: {
+  activeTier: LessonDifficulty
+  variants: Partial<Record<LessonDifficulty, { video_url?: string }>>
+  onSelect: (tier: LessonDifficulty) => void
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Video difficulty"
+      className="inline-flex rounded-lg border border-slate-700 bg-slate-900/90 p-0.5 text-[0.6875rem]"
+    >
+      {VIDEO_TIERS.map((t) => {
+        const isActive = activeTier === t.id
+        const available = Boolean(variants[t.id]?.video_url)
+        return (
+          <button
+            key={t.id}
+            type="button"
+            disabled={!available}
+            onClick={() => onSelect(t.id)}
+            title={
+              available
+                ? `Switch to ${t.label} Socratic walkthrough`
+                : `${t.label} video unavailable`
+            }
+            className={`px-2 py-0.5 rounded font-semibold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              isActive
+                ? t.id === 'easy'
+                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40'
+                  : t.id === 'hard'
+                    ? 'bg-amber-500/25 text-amber-200 border border-amber-500/40'
+                    : 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {t.label}
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
 function SpeedSelector({
@@ -317,6 +419,10 @@ export function DeckVideoPanel({ deck, onChange }: { deck: Deck; onChange: () =>
 
   const {
     videoRef,
+    activeVideoUrl,
+    activeTier,
+    availableTiers,
+    variants,
     speed,
     captionsSrc,
     captionsEnabled,
@@ -326,6 +432,7 @@ export function DeckVideoPanel({ deck, onChange }: { deck: Deck; onChange: () =>
     chapters,
     activeChapterIdx,
     setCurrentTime,
+    handleSelectTier,
     handleSpeedChange,
     handleToggleCaptions,
     handleSeekChapter,
@@ -335,7 +442,7 @@ export function DeckVideoPanel({ deck, onChange }: { deck: Deck; onChange: () =>
     setError(null)
   }, [deck.id])
 
-  const videoSrc = resolveVideoSrc(deck.video_url)
+  const videoSrc = resolveVideoSrc(activeVideoUrl)
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -345,7 +452,22 @@ export function DeckVideoPanel({ deck, onChange }: { deck: Deck; onChange: () =>
     setError(null)
     try {
       const uploaded = await api.uploadMedia(file)
-      await api.updateDeck(deck.id, { video_url: uploaded.url })
+      if (availableTiers.length > 0) {
+        const nextVariants = {
+          ...(deck.video_variants || {}),
+          [activeTier]: {
+            ...(deck.video_variants?.[activeTier] || {}),
+            video_url: uploaded.url,
+          },
+        }
+        const patch: Record<string, unknown> = { video_variants: nextVariants }
+        if (activeTier === 'medium') {
+          patch.video_url = uploaded.url
+        }
+        await api.updateDeck(deck.id, patch)
+      } else {
+        await api.updateDeck(deck.id, { video_url: uploaded.url })
+      }
       onChange()
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Failed to upload video.'))
@@ -364,7 +486,7 @@ export function DeckVideoPanel({ deck, onChange }: { deck: Deck; onChange: () =>
     setRemoving(true)
     setError(null)
     try {
-      await api.updateDeck(deck.id, { video_url: null, video_chapters: [] })
+      await api.updateDeck(deck.id, { video_url: null, video_chapters: [], video_variants: {} })
       onChange()
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Failed to remove video.'))
@@ -423,6 +545,13 @@ export function DeckVideoPanel({ deck, onChange }: { deck: Deck; onChange: () =>
       actions={
         <div className="flex flex-wrap items-center gap-1.5">
           {filePicker}
+          {availableTiers.length > 0 && (
+            <VideoDifficultySelector
+              activeTier={activeTier}
+              variants={variants}
+              onSelect={handleSelectTier}
+            />
+          )}
           <CaptionsToggle
             enabled={captionsEnabled}
             visible={Boolean(captionsSrc && hasCaptions)}
@@ -479,6 +608,10 @@ export function DeckVideoPanel({ deck, onChange }: { deck: Deck; onChange: () =>
 export function DeckVideoModal({ deck, onClose }: { deck: Deck | null; onClose: () => void }) {
   const {
     videoRef,
+    activeVideoUrl,
+    activeTier,
+    availableTiers,
+    variants,
     speed,
     captionsSrc,
     captionsEnabled,
@@ -488,6 +621,7 @@ export function DeckVideoModal({ deck, onClose }: { deck: Deck | null; onClose: 
     chapters,
     activeChapterIdx,
     setCurrentTime,
+    handleSelectTier,
     handleSpeedChange,
     handleToggleCaptions,
     handleSeekChapter,
@@ -502,7 +636,7 @@ export function DeckVideoModal({ deck, onClose }: { deck: Deck | null; onClose: 
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [deck, onClose])
 
-  const videoSrc = resolveVideoSrc(deck?.video_url)
+  const videoSrc = resolveVideoSrc(activeVideoUrl)
   if (!deck || !videoSrc) return null
 
   return (
@@ -528,7 +662,14 @@ export function DeckVideoModal({ deck, onClose }: { deck: Deck | null; onClose: 
               </p>
             )}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {availableTiers.length > 0 && (
+              <VideoDifficultySelector
+                activeTier={activeTier}
+                variants={variants}
+                onSelect={handleSelectTier}
+              />
+            )}
             <CaptionsToggle
               enabled={captionsEnabled}
               visible={Boolean(captionsSrc && hasCaptions)}

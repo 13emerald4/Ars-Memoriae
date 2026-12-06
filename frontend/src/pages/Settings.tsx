@@ -26,6 +26,7 @@ import { FullscreenButton, useFullscreen } from '../components/FullscreenContext
 
 import { useTheme, THEME_REGISTRY, FONT_SIZES, type CognitiveTheme, type FontSize } from '../components/ThemeContext'
 import InteractiveTutorialModal from '../components/InteractiveTutorialModal'
+import { AntigravityUsagePanel } from '../components/AntigravityUsagePanel'
 import { LlmDiagnosticsModal } from '../components/LlmDiagnosticsModal'
 import { storage } from '../utils/storage'
 
@@ -755,6 +756,10 @@ function QwenCoderPanel({ user, onChange }: { user: User; onChange: () => Promis
               })}
             </div>
           </div>
+
+          {canUseAntigravity && (
+            <AntigravityUsagePanel activeModel={activeModelId} />
+          )}
 
           {canUseAntigravity && (
             <div className="mt-4 pt-3 border-t border-ink-line space-y-2.5">

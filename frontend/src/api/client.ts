@@ -283,6 +283,14 @@ export const api = {
     post<{ ok: boolean; model: string; status: string; models_installed: string[] }>('/api/llm/pull', {
       model,
     }),
+  antigravityUsage: (refresh = false) =>
+    request<import('./types').AntigravityUsageResponse>(
+      `/api/llm/antigravity/usage${refresh ? '?refresh=true' : ''}`,
+    ),
+  clearAntigravityUsageLogs: () =>
+    request<{ ok: boolean; deleted: number }>('/api/llm/antigravity/usage/logs', {
+      method: 'DELETE',
+    }),
 
   // ── queue (§9) ──────────────────────────────────────────────────────────
   // `branch` scopes the session to one knowledge-tree subtree;
