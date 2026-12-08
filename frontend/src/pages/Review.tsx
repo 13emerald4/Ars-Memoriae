@@ -3057,52 +3057,18 @@ export default function Review() {
                             type="button"
                             onClick={() => {
                               setTileLeftTab('solution')
-                              setTileRightTab('tests')
+                              setTileRightTab('reference')
                             }}
                             className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
-                              tileLeftTab === 'solution' && tileRightTab === 'tests'
+                              tileLeftTab === 'solution' && tileRightTab === 'reference'
                                 ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
-                            title="Classic TDD: Your Answer on left, Tests on right"
+                            title="Compare Your Answer alongside Solution"
                           >
                             <span>Your Answer</span>
                             <span className="text-slate-500">↔</span>
-                            <span>Tests</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTileLeftTab('reference')
-                              setTileRightTab('solution')
-                            }}
-                            className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
-                              tileLeftTab === 'reference' && tileRightTab === 'solution'
-                                ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
-                                : 'text-slate-400 hover:text-slate-200'
-                            }`}
-                            title="Compare Solution alongside Your Answer"
-                          >
                             <span>Solution</span>
-                            <span className="text-slate-500">↔</span>
-                            <span>Your Answer</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTileLeftTab('reference')
-                              setTileRightTab('tests')
-                            }}
-                            className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
-                              tileLeftTab === 'reference' && tileRightTab === 'tests'
-                                ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
-                                : 'text-slate-400 hover:text-slate-200'
-                            }`}
-                            title="Compare Solution alongside Tests"
-                          >
-                            <span>Solution</span>
-                            <span className="text-slate-500">↔</span>
-                            <span>Tests</span>
                           </button>
                           <button
                             type="button"
@@ -6473,52 +6439,18 @@ export default function Review() {
                                   type="button"
                                   onClick={() => {
                                     setTileLeftTab('solution')
-                                    setTileRightTab('tests')
+                                    setTileRightTab('reference')
                                   }}
                                   className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
-                                    tileLeftTab === 'solution' && tileRightTab === 'tests'
+                                    tileLeftTab === 'solution' && tileRightTab === 'reference'
                                       ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
                                       : 'text-slate-400 hover:text-slate-200'
                                   }`}
-                                  title="Classic TDD: Your Answer on left, Tests on right"
+                                  title="Compare Your Answer alongside Solution"
                                 >
                                   <span>Your Answer</span>
                                   <span className="text-slate-500">↔</span>
-                                  <span>Tests</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setTileLeftTab('reference')
-                                    setTileRightTab('solution')
-                                  }}
-                                  className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
-                                    tileLeftTab === 'reference' && tileRightTab === 'solution'
-                                      ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
-                                      : 'text-slate-400 hover:text-slate-200'
-                                  }`}
-                                  title="Compare Solution alongside Your Answer"
-                                >
                                   <span>Solution</span>
-                                  <span className="text-slate-500">↔</span>
-                                  <span>Your Answer</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setTileLeftTab('reference')
-                                    setTileRightTab('tests')
-                                  }}
-                                  className={`px-2 py-0.5 text-xs font-medium rounded transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
-                                    tileLeftTab === 'reference' && tileRightTab === 'tests'
-                                      ? 'bg-sky-600/40 text-sky-100 border border-sky-500/60 shadow-sm font-semibold'
-                                      : 'text-slate-400 hover:text-slate-200'
-                                  }`}
-                                  title="Compare Solution alongside Tests"
-                                >
-                                  <span>Solution</span>
-                                  <span className="text-slate-500">↔</span>
-                                  <span>Tests</span>
                                 </button>
                                 <button
                                   type="button"
