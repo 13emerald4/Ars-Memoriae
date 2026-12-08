@@ -4799,52 +4799,75 @@ export default function Review() {
           <div className="flex flex-col xl:flex-row items-start gap-4 xl:gap-0 w-full">
             <div
               ref={workbenchContainerRef}
-              className={`flex-1 w-full min-w-0 transition-colors ${
+              className={`w-full xl:w-auto xl:flex-1 min-w-0 transition-colors ${
                 workbenchLayout.isStacked
-                  ? 'flex flex-col gap-0'
-                  : 'flex flex-col lg:flex-row items-stretch gap-0 relative'
+                  ? isIdePoppedOut && popoutBoxCollapsed
+                    ? 'flex flex-col gap-3'
+                    : 'flex flex-col gap-0'
+                  : 'flex flex-col lg:flex-row items-stretch gap-3 lg:gap-0 relative'
               }`}
             >
             {/* Left Column: Problem & Review Pane */}
             {workbenchLayout.leftCollapsed ? (
-              <button
-                type="button"
-                className={`hidden lg:flex flex-col items-center py-4 px-2 bg-[#161a22] border border-ink-line rounded-xl cursor-pointer hover:bg-[#1c2230] hover:border-sky-500/50 transition-colors select-none shrink-0 self-stretch my-0.5 mx-1 shadow-md group focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
-                  workbenchLayout.columnsSwapped ? 'order-3' : 'order-1'
-                }`}
-                style={{ width: '42px' }}
-                onClick={workbenchLayout.toggleLeftCollapsed}
-                title="Click to expand Problem Description"
-                aria-label="Expand Problem Description panel"
-              >
-                <div
-                  className="w-6 h-6 rounded-full bg-sky-950 border border-sky-500/50 text-sky-300 flex items-center justify-center text-xs font-bold shadow group-hover:scale-110 transition-transform mb-3 shrink-0"
+              <>
+                <button
+                  type="button"
+                  onClick={workbenchLayout.toggleLeftCollapsed}
+                  className={`flex lg:hidden w-full items-center justify-between gap-2 rounded-xl border border-ink-line bg-[#161a22] px-3.5 py-2.5 text-xs font-semibold text-slate-300 hover:bg-[#1c2230] hover:border-sky-500/50 transition-colors shadow-md cursor-pointer ${
+                    workbenchLayout.columnsSwapped ? 'order-3' : 'order-1'
+                  }`}
+                  title="Click to expand Problem Description"
+                  aria-label="Expand Problem Description panel"
                 >
-                  {workbenchLayout.columnsSwapped ? '‹' : '›'}
-                </div>
-                <div className="flex-1 flex items-center justify-center">
-                  <span
-                    className="text-[0.6875rem] font-semibold text-slate-400 group-hover:text-sky-200 tracking-wider uppercase whitespace-nowrap"
-                    style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-                  >
-                    {revealed ? 'Assessment & Specs' : 'Problem Description'}
+                  <span className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-sky-950 border border-sky-500/50 text-sky-300 flex items-center justify-center text-xs font-bold">
+                      ▾
+                    </span>
+                    <span>{revealed ? 'Expand Assessment & Specs' : 'Expand Problem Description'}</span>
                   </span>
-                </div>
-                {revealed && (
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 my-1 shadow-sm ring-2 ring-emerald-500/40 animate-pulse" title="Assessment & Rubric Ready" />
-                )}
-                {currentFailureReminder && (
-                  <span
-                    className="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 my-1 flex items-center justify-center text-[0.625rem]"
-                    title={currentFailureReminder}
-                  >
-                    
+                  <span className="text-[0.625rem] text-slate-500 font-mono">
+                    {item.difficulty || 'Code'}
                   </span>
-                )}
-                <span className="text-[0.625rem] text-slate-500 mt-2 font-mono">
-                  {item.difficulty || 'Code'}
-                </span>
-              </button>
+                </button>
+                <button
+                  type="button"
+                  className={`hidden lg:flex flex-col items-center py-4 px-2 bg-[#161a22] border border-ink-line rounded-xl cursor-pointer hover:bg-[#1c2230] hover:border-sky-500/50 transition-colors select-none shrink-0 self-stretch my-0.5 mx-1 shadow-md group focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                    workbenchLayout.columnsSwapped ? 'order-3' : 'order-1'
+                  }`}
+                  style={{ width: '42px' }}
+                  onClick={workbenchLayout.toggleLeftCollapsed}
+                  title="Click to expand Problem Description"
+                  aria-label="Expand Problem Description panel"
+                >
+                  <div
+                    className="w-6 h-6 rounded-full bg-sky-950 border border-sky-500/50 text-sky-300 flex items-center justify-center text-xs font-bold shadow group-hover:scale-110 transition-transform mb-3 shrink-0"
+                  >
+                    {workbenchLayout.columnsSwapped ? '‹' : '›'}
+                  </div>
+                  <div className="flex-1 flex items-center justify-center">
+                    <span
+                      className="text-[0.6875rem] font-semibold text-slate-400 group-hover:text-sky-200 tracking-wider uppercase whitespace-nowrap"
+                      style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                    >
+                      {revealed ? 'Assessment & Specs' : 'Problem Description'}
+                    </span>
+                  </div>
+                  {revealed && (
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 my-1 shadow-sm ring-2 ring-emerald-500/40 animate-pulse" title="Assessment & Rubric Ready" />
+                  )}
+                  {currentFailureReminder && (
+                    <span
+                      className="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 my-1 flex items-center justify-center text-[0.625rem]"
+                      title={currentFailureReminder}
+                    >
+                      
+                    </span>
+                  )}
+                  <span className="text-[0.625rem] text-slate-500 mt-2 font-mono">
+                    {item.difficulty || 'Code'}
+                  </span>
+                </button>
+              </>
             ) : (
               <div
                 ref={problemPanelRef}
@@ -4868,8 +4891,8 @@ export default function Review() {
                   workbenchLayout.isStacked
                     ? 'w-full'
                     : isIdePoppedOut && popoutBoxCollapsed
-                      ? 'flex-1 self-start'
-                      : 'w-full lg:basis-[var(--left-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px] self-start'
+                      ? 'w-full lg:w-auto lg:flex-1 lg:self-start'
+                      : 'w-full lg:w-auto lg:basis-[var(--left-basis)] lg:shrink-0 lg:grow-0 lg:min-w-[120px] lg:self-start'
                 } ${workbenchLayout.columnsSwapped ? 'order-3' : 'order-1'}`}
               >
                 <div
@@ -4878,7 +4901,7 @@ export default function Review() {
                       ? 'h-full'
                       : workbenchLayout.isStacked
                         ? ''
-                        : 'max-h-[calc(100vh-140px)]'
+                        : 'lg:max-h-[calc(100dvh-140px)]'
                   }`}
                 >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
@@ -5563,9 +5586,11 @@ export default function Review() {
 
             {/* Right Column: Code Editor & Test Console */}
             {isIdePoppedOut && popoutBoxCollapsed ? (
-              workbenchLayout.isStacked ? (
+              <>
                 <div
-                  className={`w-full rounded-xl border border-ink-line bg-[#161a22]/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-md ${
+                  className={`${
+                    workbenchLayout.isStacked ? 'flex' : 'flex lg:hidden'
+                  } w-full rounded-xl border border-ink-line bg-[#161a22]/90 px-4 py-2.5 flex-wrap items-center justify-between gap-2 shadow-md ${
                     workbenchLayout.columnsSwapped ? 'order-1' : 'order-3'
                   }`}
                 >
@@ -5601,61 +5626,62 @@ export default function Review() {
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div
-                  className={`flex flex-col items-center py-4 px-1.5 bg-[#161a22] border border-ink-line rounded-xl select-none shrink-0 self-stretch my-0.5 mx-1 shadow-md min-h-[260px] ${
-                    workbenchLayout.columnsSwapped ? 'order-1' : 'order-3'
-                  }`}
-                  style={{ width: '44px' }}
-                >
-                  <button
-                    type="button"
-                    onClick={togglePopoutBoxCollapsed}
-                    className="w-6 h-6 rounded-full bg-sky-950 border border-sky-500/50 text-sky-300 flex items-center justify-center text-xs font-bold shadow hover:scale-110 transition-transform mb-3 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-                    title="Expand IDE Popped Out panel"
-                    aria-label="Expand IDE Popped Out panel"
+                {!workbenchLayout.isStacked && (
+                  <div
+                    className={`hidden lg:flex flex-col items-center py-4 px-1.5 bg-[#161a22] border border-ink-line rounded-xl select-none shrink-0 self-stretch my-0.5 mx-1 shadow-md min-h-[260px] ${
+                      workbenchLayout.columnsSwapped ? 'order-1' : 'order-3'
+                    }`}
+                    style={{ width: '44px' }}
                   >
-                    {workbenchLayout.columnsSwapped ? '›' : '‹'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={togglePopoutBoxCollapsed}
-                    className="flex-1 flex items-center justify-center cursor-pointer group focus:outline-none"
-                    title="Click to expand IDE Popped Out panel"
-                    aria-label="Expand IDE Popped Out panel"
-                  >
-                    <span
-                      className="text-[0.6875rem] font-semibold text-slate-400 group-hover:text-sky-200 tracking-wider uppercase whitespace-nowrap transition-colors"
-                      style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-                    >
-                      IDE Popped Out
-                    </span>
-                  </button>
-                  <div className="flex flex-col items-center gap-1.5 mt-3 shrink-0">
                     <button
                       type="button"
-                      onClick={() => idePopupRef.current?.focus()}
-                      className="w-7 h-7 rounded-lg bg-sky-950/70 border border-sky-500/40 text-sky-300 hover:bg-sky-900/80 hover:text-white flex items-center justify-center text-xs transition cursor-pointer"
-                      title="Bring separate IDE window to front"
-                      aria-label="Bring separate IDE window to front"
+                      onClick={togglePopoutBoxCollapsed}
+                      className="w-6 h-6 rounded-full bg-sky-950 border border-sky-500/50 text-sky-300 flex items-center justify-center text-xs font-bold shadow hover:scale-110 transition-transform mb-3 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                      title="Expand IDE Popped Out panel"
+                      aria-label="Expand IDE Popped Out panel"
                     >
-                      ⧉
+                      {workbenchLayout.columnsSwapped ? '›' : '‹'}
                     </button>
                     <button
                       type="button"
-                      onClick={handleDockBackIde}
-                      className="w-7 h-7 rounded-lg bg-slate-800/80 border border-slate-600/60 text-slate-300 hover:bg-slate-700 hover:text-white flex items-center justify-center text-xs transition cursor-pointer"
-                      title="Dock IDE back into this window (Esc / Alt+P)"
-                      aria-label="Dock IDE back into this window"
+                      onClick={togglePopoutBoxCollapsed}
+                      className="flex-1 flex items-center justify-center cursor-pointer group focus:outline-none"
+                      title="Click to expand IDE Popped Out panel"
+                      aria-label="Expand IDE Popped Out panel"
                     >
-                      ⤓
+                      <span
+                        className="text-[0.6875rem] font-semibold text-slate-400 group-hover:text-sky-200 tracking-wider uppercase whitespace-nowrap transition-colors"
+                        style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                      >
+                        IDE Popped Out
+                      </span>
                     </button>
+                    <div className="flex flex-col items-center gap-1.5 mt-3 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => idePopupRef.current?.focus()}
+                        className="w-7 h-7 rounded-lg bg-sky-950/70 border border-sky-500/40 text-sky-300 hover:bg-sky-900/80 hover:text-white flex items-center justify-center text-xs transition cursor-pointer"
+                        title="Bring separate IDE window to front"
+                        aria-label="Bring separate IDE window to front"
+                      >
+                        ⧉
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDockBackIde}
+                        className="w-7 h-7 rounded-lg bg-slate-800/80 border border-slate-600/60 text-slate-300 hover:bg-slate-700 hover:text-white flex items-center justify-center text-xs transition cursor-pointer"
+                        title="Dock IDE back into this window (Esc / Alt+P)"
+                        aria-label="Dock IDE back into this window"
+                      >
+                        ⤓
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )
+                )}
+              </>
             ) : (
             <div
-              className={`min-w-0 lg:min-w-[140px] lg:flex-1 ${
+              className={`w-full min-w-0 lg:w-auto lg:min-w-[140px] lg:flex-1 ${
                 workbenchLayout.columnsSwapped ? 'order-1' : 'order-3'
               } ${workbenchLayout.isStacked ? 'w-full' : ''}`}
             >

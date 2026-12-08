@@ -1392,9 +1392,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796430056.1673944,
-    "seen": 1796430205.7829936,
-    "ast_hash": "49e0432e1ae42a1d33eeeb7e2db03179",
+    "mtime": 1796691511.4321258,
+    "seen": 1796691578.6319494,
+    "ast_hash": "823fd09b8bd2048be8c7df200f5ffbde",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
@@ -2748,9 +2748,9 @@
     "semantic_hash": ""
   },
   ".agents/rules/ars-memoriae-live.md": {
-    "mtime": 1796430084.5104234,
-    "seen": 1796430205.783993,
-    "ast_hash": "0df5677946a055265d69d0adf3b23a00",
+    "mtime": 1796601152.47121,
+    "seen": 1796659689.1471364,
+    "ast_hash": "cc0559036d906e8f9a75f6791ddcafa4",
     "semantic_hash": ""
   },
   ".agents/skills/ars-memoriae-live/SKILL.md": {
@@ -2793,6 +2793,18 @@
     "mtime": 1796515143.9989688,
     "seen": 1796526778.9333868,
     "ast_hash": "63892794210bf43030bae6177982cc2c",
+    "semantic_hash": ""
+  },
+  "backend/scripts/import_mt3_hair_salon.py": {
+    "mtime": 1796660613.1151526,
+    "seen": 1796660643.500074,
+    "ast_hash": "b12cf199d9c2f74b450d08cf5db9018a",
+    "semantic_hash": ""
+  },
+  "typescript_socratic_guide.pdf": {
+    "mtime": 1796605755.4866571,
+    "seen": 1796659689.1471364,
+    "ast_hash": "ef3fd869af9c0bf1c7982a9f0f1dbcdb",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {
