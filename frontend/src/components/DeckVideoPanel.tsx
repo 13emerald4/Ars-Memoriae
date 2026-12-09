@@ -1,13 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { api, API_BASE } from '../api/client'
 import type { Deck, DeckVideoChapter, LessonDifficulty } from '../api/types'
 import { getErrorMessage } from '../utils/errors'
+import {
+  DEFAULT_VIDEO_SPEED,
+  DEFAULT_VIDEO_SPEED_PCT,
+  formatVideoSpeed,
+  MAX_VIDEO_SPEED_PCT,
+  MIN_VIDEO_SPEED_PCT,
+  normalizeVideoSpeed,
+  parseVideoSpeedInput,
+  percentToSpeed,
+  speedToPercent,
+  stepVideoSpeed,
+  VIDEO_SPEED_STEP_PCT,
+} from '../utils/videoSpeed'
 import { dialogs } from './dialogs'
 import { ErrorNote, Section } from './ui'
 
-const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const
 const CAPTIONS_STORAGE_KEY = 'ars_memoriae.video_captions_enabled'
 const VIDEO_DIFFICULTY_STORAGE_KEY = 'ars_memoriae.video_difficulty'
+const VIDEO_SPEED_STORAGE_KEY = 'ars_memoriae.video_playback_speed'
 
 const VIDEO_TIERS: Array<{ id: LessonDifficulty; label: string }> = [
   { id: 'easy', label: 'Easy' },
@@ -61,9 +74,21 @@ function readStoredDifficulty(): LessonDifficulty {
   }
 }
 
+function readStoredSpeed(): number {
+  try {
+    const raw = window.localStorage.getItem(VIDEO_SPEED_STORAGE_KEY)
+    if (!raw) return DEFAULT_VIDEO_SPEED
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed)) return DEFAULT_VIDEO_SPEED
+    return normalizeVideoSpeed(parsed)
+  } catch {
+    return DEFAULT_VIDEO_SPEED
+  }
+}
+
 function useVideoPlayer(deck: Deck | null) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const [speed, setSpeed] = useState<number>(1)
+  const [speed, setSpeed] = useState<number>(readStoredSpeed)
   const [currentTime, setCurrentTime] = useState(0)
   const [captionsEnabled, setCaptionsEnabled] = useState<boolean>(readStoredCaptions)
   const [hasCaptions, setHasCaptions] = useState<boolean>(true)
@@ -100,6 +125,9 @@ function useVideoPlayer(deck: Deck | null) {
 
   useEffect(() => {
     setCurrentTime(0)
+  }, [deck?.id, activeVideoUrl])
+
+  useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = speed
     }
@@ -159,9 +187,15 @@ function useVideoPlayer(deck: Deck | null) {
   }
 
   const handleSpeedChange = (nextSpeed: number) => {
-    setSpeed(nextSpeed)
+    const normalized = normalizeVideoSpeed(nextSpeed)
+    setSpeed(normalized)
+    try {
+      window.localStorage.setItem(VIDEO_SPEED_STORAGE_KEY, normalized.toFixed(2))
+    } catch {
+      // ignore storage failures
+    }
     if (videoRef.current) {
-      videoRef.current.playbackRate = nextSpeed
+      videoRef.current.playbackRate = normalized
     }
   }
 
@@ -262,22 +296,138 @@ function SpeedSelector({
   speed: number
   onChange: (next: number) => void
 }) {
+  const sliderId = useId()
+  const editInputRef = useRef<HTMLInputElement | null>(null)
+  const cancelledRef = useRef(false)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+
+  const speedPct = speedToPercent(speed)
+  const normalized = percentToSpeed(speedPct)
+  const formatted = formatVideoSpeed(normalized)
+
+  useEffect(() => {
+    if (editing) {
+      editInputRef.current?.focus()
+      editInputRef.current?.select()
+    }
+  }, [editing])
+
+  const startEditing = () => {
+    cancelledRef.current = false
+    setDraft(normalized.toFixed(2))
+    setEditing(true)
+  }
+
+  const commitDraft = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false
+      setEditing(false)
+      return
+    }
+    const parsed = parseVideoSpeedInput(draft)
+    if (parsed !== null) {
+      onChange(parsed)
+    }
+    setEditing(false)
+  }
+
+  const sliderVars = {
+    '--attr-min': MIN_VIDEO_SPEED_PCT,
+    '--attr-max': MAX_VIDEO_SPEED_PCT,
+    '--control-value': speedPct,
+  } as CSSProperties
+
   return (
-    <div className="flex items-center rounded-lg border border-slate-700 bg-slate-800/80 p-0.5 text-[0.6875rem]">
-      {SPEED_OPTIONS.map((opt) => (
+    <div
+      role="group"
+      aria-label="Playback speed"
+      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[0.6875rem]"
+    >
+      <button
+        type="button"
+        disabled={speedPct <= MIN_VIDEO_SPEED_PCT}
+        onClick={() => onChange(stepVideoSpeed(normalized, -VIDEO_SPEED_STEP_PCT))}
+        aria-label="Decrease playback speed by 1%"
+        title="Decrease speed by 1% (-0.01x)"
+        className="inline-flex h-5 w-5 items-center justify-center rounded font-mono text-slate-300 transition hover:bg-slate-700/80 hover:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        −
+      </button>
+
+      <label htmlFor={sliderId} className="sr-only">
+        Playback speed
+      </label>
+      <input
+        id={sliderId}
+        type="range"
+        min={MIN_VIDEO_SPEED_PCT}
+        max={MAX_VIDEO_SPEED_PCT}
+        step={VIDEO_SPEED_STEP_PCT}
+        value={speedPct}
+        aria-valuetext={`${formatted} (${speedPct}%)`}
+        onChange={(e) => onChange(percentToSpeed(Number(e.target.value)))}
+        onDoubleClick={() => onChange(DEFAULT_VIDEO_SPEED)}
+        title="Drag or use arrow keys to adjust speed in 1% increments (0.50x–2.50x). Double-click to reset to 1.00x."
+        style={sliderVars}
+        className="video-speed-slider w-24 sm:w-28"
+      />
+
+      <button
+        type="button"
+        disabled={speedPct >= MAX_VIDEO_SPEED_PCT}
+        onClick={() => onChange(stepVideoSpeed(normalized, VIDEO_SPEED_STEP_PCT))}
+        aria-label="Increase playback speed by 1%"
+        title="Increase speed by 1% (+0.01x)"
+        className="inline-flex h-5 w-5 items-center justify-center rounded font-mono text-slate-300 transition hover:bg-slate-700/80 hover:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        +
+      </button>
+
+      {editing ? (
+        <input
+          ref={editInputRef}
+          type="text"
+          inputMode="decimal"
+          aria-label="Exact playback speed"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitDraft}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitDraft()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              cancelledRef.current = true
+              setEditing(false)
+            }
+          }}
+          className="w-12 rounded border border-sky-500/60 bg-slate-900 px-1 py-0.5 text-center font-mono text-[0.6875rem] tabular-nums text-sky-100 outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+        />
+      ) : (
         <button
-          key={opt}
           type="button"
-          onClick={() => onChange(opt)}
-          className={`px-1.5 py-0.5 rounded transition cursor-pointer ${
-            speed === opt
-              ? 'bg-sky-500/25 text-sky-200 font-semibold'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
+          onClick={startEditing}
+          title="Click to type an exact speed (0.50x–2.50x or 50%–250%)"
+          className="min-w-[3.1rem] rounded bg-sky-500/20 px-1.5 py-0.5 text-center font-mono font-semibold tabular-nums text-sky-200 transition hover:bg-sky-500/30"
         >
-          {opt}x
+          {formatted}
         </button>
-      ))}
+      )}
+
+      {speedPct !== DEFAULT_VIDEO_SPEED_PCT && (
+        <button
+          type="button"
+          onClick={() => onChange(DEFAULT_VIDEO_SPEED)}
+          aria-label="Reset playback speed to 1.00x"
+          title="Reset speed to 1.00x"
+          className="rounded px-1 py-0.5 font-mono text-[0.625rem] text-slate-400 transition hover:bg-slate-700/80 hover:text-slate-100"
+        >
+          1x
+        </button>
+      )}
     </div>
   )
 }
@@ -630,7 +780,7 @@ export function DeckVideoModal({ deck, onClose }: { deck: Deck | null; onClose: 
   useEffect(() => {
     if (!deck) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)

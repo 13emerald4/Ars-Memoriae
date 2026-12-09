@@ -1392,9 +1392,9 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796691511.4321258,
-    "seen": 1796691578.6319494,
-    "ast_hash": "823fd09b8bd2048be8c7df200f5ffbde",
+    "mtime": 1796771665.3437502,
+    "seen": 1796840573.695466,
+    "ast_hash": "59ac5f35e40c3f83b8071afd6bf53c33",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
@@ -2700,9 +2700,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/DeckVideoPanel.tsx": {
-    "mtime": 1796514853.7812088,
-    "seen": 1796526778.934898,
-    "ast_hash": "9b2584a473e68ebb01f14bfd8fbfed23",
+    "mtime": 1796840566.3721504,
+    "seen": 1796840573.695466,
+    "ast_hash": "1aa9d4db90dbe4ae4842004ee6d6eff5",
     "semantic_hash": ""
   },
   "backend/app/routers/ide.py": {
@@ -2805,6 +2805,30 @@
     "mtime": 1796605755.4866571,
     "seen": 1796659689.1471364,
     "ast_hash": "ef3fd869af9c0bf1c7982a9f0f1dbcdb",
+    "semantic_hash": ""
+  },
+  "backend/data/span321_final_tema4.json": {
+    "mtime": 1796840450.441004,
+    "seen": 1796840573.695466,
+    "ast_hash": "f5874c2cd13c05fe4f0e8354ce1304e5",
+    "semantic_hash": ""
+  },
+  "backend/scripts/build_span321_final_deck.py": {
+    "mtime": 1796840512.9790144,
+    "seen": 1796840573.695466,
+    "ast_hash": "0eb0e16b8fd5db71f8203f3cb8b528ff",
+    "semantic_hash": ""
+  },
+  "frontend/src/utils/videoSpeed.ts": {
+    "mtime": 1796840516.3669412,
+    "seen": 1796840573.6965578,
+    "ast_hash": "a360d3857a9d7e5a540eb125cf6a2589",
+    "semantic_hash": ""
+  },
+  "frontend/src/__tests__/videoSpeed.test.ts": {
+    "mtime": 1796840598.5096843,
+    "seen": 1796840643.8160892,
+    "ast_hash": "1d9a47e950526e8498e807462e74f807",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {

@@ -645,3 +645,113 @@ progress.quota-progress::-moz-progress-bar {
   border-radius: var(--quota-radius);
   transition: inline-size 0.3s ease;
 }
+
+/* Native <input type="range"> for video playback speed (0.50x–2.50x in 1% steps).
+   Styled per modern-web-guidance `slider`: appearance: none, separate -webkit/-moz
+   pseudo-element blocks, CSS progress() with @supports calc() fallback, and high-contrast
+   track/focus states. */
+input[type='range'].video-speed-slider {
+  --slider-track-size: 0.3125rem;
+  --slider-thumb-size: 0.75rem;
+  --slider-track-radius: 999px;
+  --slider-thumb-radius: 50%;
+  --slider-track-color: #64748b;
+  --slider-fill-color: #38bdf8;
+  --slider-thumb-color: #e0f2fe;
+  --slider-direction: to right;
+  --attr-min: attr(min type(<number>), 50);
+  --attr-max: attr(max type(<number>), 250);
+  --control-value: attr(value type(<number>), 100);
+  --slider-progress: calc(
+    progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%
+  );
+
+  appearance: none;
+  inline-size: 100%;
+  block-size: 1.25rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].video-speed-slider:dir(rtl) {
+  --slider-direction: to left;
+}
+
+@supports not (opacity: progress(1, 0, 100)) {
+  input[type='range'].video-speed-slider {
+    --slider-progress: calc(
+      (var(--control-value) - var(--attr-min)) /
+        (var(--attr-max) - var(--attr-min)) * 100%
+    );
+  }
+}
+
+input[type='range'].video-speed-slider::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(
+    var(--slider-direction),
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+
+input[type='range'].video-speed-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc(
+    (var(--slider-track-size) - var(--slider-thumb-size)) / 2
+  );
+  border: 1.5px solid var(--slider-fill-color);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+}
+
+input[type='range'].video-speed-slider::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-color);
+}
+
+input[type='range'].video-speed-slider::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-fill-color);
+}
+
+input[type='range'].video-speed-slider::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 1.5px solid var(--slider-fill-color);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+}
+
+input[type='range'].video-speed-slider:focus-visible {
+  outline: 2px solid var(--slider-fill-color);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+@media (pointer: coarse) {
+  input[type='range'].video-speed-slider {
+    block-size: 2rem;
+    --slider-thumb-size: 1rem;
+  }
+}
+
+html[data-greyscale='true'] input[type='range'].video-speed-slider {
+  --slider-track-color: #71717a;
+  --slider-fill-color: #ffffff;
+  --slider-thumb-color: #ffffff;
+}
