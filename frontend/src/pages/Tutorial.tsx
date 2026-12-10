@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Bank, LearningAnalytics, Stats } from '../api/types'
 import { ErrorNote, Section, Spinner } from '../components/ui'
@@ -164,7 +164,6 @@ const EXPLORE_WHEN_READY: Extra[] = [
 
 export default function Tutorial() {
   const { user } = useAuth()
-  const navigate = useNavigate()
   const [stats, setStats] = useState<Stats | null>(null)
   const [analytics, setAnalytics] = useState<LearningAnalytics | null>(null)
   const [bank, setBank] = useState<Bank | null>(null)
@@ -317,9 +316,9 @@ export default function Tutorial() {
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{m.body}</p>
                 {!done && (
-                  <button className="btn mt-3 px-2.5 py-1 text-xs" onClick={() => navigate(m.route)}>
+                  <Link className="btn mt-3 px-2.5 py-1 text-xs" to={m.route}>
                     {m.routeLabel}
-                  </button>
+                  </Link>
                 )}
               </div>
             </div>
@@ -339,9 +338,9 @@ export default function Tutorial() {
                 {x.tag && <span className="chip text-[0.625rem] text-slate-500">{x.tag}</span>}
               </div>
               <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">{x.body}</p>
-              <button className="btn mt-3 px-2.5 py-1 text-xs" onClick={() => navigate(x.route)}>
+              <Link className="btn mt-3 px-2.5 py-1 text-xs" to={x.route}>
                 {x.routeLabel}
-              </button>
+              </Link>
             </div>
           ))}
         </div>
@@ -358,13 +357,13 @@ export default function Tutorial() {
             Ars Memoriae is actively developed! You can submit ideas, suggest adjustments, or request new features anytime directly from <strong className="text-slate-100">Settings → Feature Requests & Feedback</strong>.
           </p>
         </div>
-        <button
-          onClick={() => navigate('/settings')}
+        <Link
+          to="/settings"
           className="btn btn-secondary text-xs font-semibold px-3.5 py-1.5 shrink-0 flex items-center gap-1.5 cursor-pointer"
         >
           <span>Feature Requests</span>
           <span>→</span>
-        </button>
+        </Link>
       </div>
     </div>
   )

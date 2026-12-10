@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { Card, Deck, DeckStats, TreeNode } from '../api/types'
 import { CompactDeckDistributionBars } from './DeckReviewStatsBar'
+import { NativeDialog } from './NativeDialog'
 import { storage } from '../utils/storage'
 
 export type KnowledgeTreeTheme = 'modern' | 'classic'
@@ -799,7 +800,7 @@ export function KnowledgeTree({
         {/* Root Node */}
         <div className="relative">
           <div
-            className={`group relative flex items-center gap-2 py-1.5 px-2 rounded-lg cursor-pointer transition-all duration-150 ${
+            className={`group relative flex items-center gap-2 py-1.5 px-2 rounded-lg transition-all duration-150 ${
               selectedId === '__root__'
                 ? 'bg-sky-500/15 text-sky-100 border border-sky-500/35 shadow-xs ring-1 ring-sky-500/20'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800/60 border border-transparent'
@@ -810,18 +811,6 @@ export function KnowledgeTree({
             }`}
             onDragOver={(e) => handleDragOverNode(allNodesMap.get('__root__')!, e)}
             onDrop={(e) => handleDropOnNode(allNodesMap.get('__root__')!, e)}
-            onClick={() =>
-              handleNodeClick({
-                id: '__root__',
-                title: rootTitle,
-                kind: 'root',
-                parentId: null,
-                elementCount: rootTotals.elements,
-                dueCount: rootTotals.due,
-                newCount: rootTotals.newCards,
-                children: nodes,
-              })
-            }
           >
             {/* Expand / Collapse Chevron */}
             <button
@@ -835,7 +824,7 @@ export function KnowledgeTree({
               <ChevronIcon expanded={expanded.has('__root__')} />
             </button>
 
-            {/* Root Select Button (Icon + Title + Count) */}
+            {/* Root Select Button (Icon + Title) */}
             <button
               type="button"
               onClick={() =>
@@ -857,43 +846,21 @@ export function KnowledgeTree({
               {/* Glowing Lightbulb for Root */}
               <LightbulbIcon className="w-4 h-4" />
 
-              {/* Title & Count */}
+              {/* Title */}
               <span className="font-semibold truncate">
                 {rootTitle}
               </span>
-              <span
-                onClick={(e) => {
-                  if (onOpenCards) {
-                    e.stopPropagation()
-                    onOpenCards({
-                      id: '__root__',
-                      title: rootTitle,
-                      kind: 'root',
-                      parentId: null,
-                      elementCount: rootTotals.elements,
-                      dueCount: rootTotals.due,
-                      newCount: rootTotals.newCards,
-                      children: nodes,
-                    })
-                  }
-                }}
-                className={`text-xs font-mono tabular-nums px-1 py-0.5 rounded transition ${
-                  onOpenCards
-                    ? 'text-slate-400 hover:text-sky-300 hover:bg-sky-500/20 hover:ring-1 hover:ring-sky-500/40 cursor-pointer'
-                    : 'text-slate-400'
-                }`}
-                title={onOpenCards ? `Browse all ${rootTotals.elements} cards across all decks` : undefined}
-              >
-                ({rootTotals.elements})
-              </span>
+              {!onOpenCards && (
+                <span className="text-xs font-mono tabular-nums px-1 py-0.5 text-slate-400">
+                  ({rootTotals.elements})
+                </span>
+              )}
             </button>
 
-            {/* Quick jump to cards viewer button on Root */}
             {onOpenCards && (
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
+                onClick={() =>
                   onOpenCards({
                     id: '__root__',
                     title: rootTitle,
@@ -904,8 +871,36 @@ export function KnowledgeTree({
                     newCount: rootTotals.newCards,
                     children: nodes,
                   })
-                }}
-                className="p-1 rounded text-slate-400 hover:text-sky-300 hover:bg-sky-500/15 transition opacity-0 group-hover:opacity-100 focus:opacity-100 shrink-0 cursor-pointer"
+                }
+                className="text-xs font-mono tabular-nums px-1 py-0.5 rounded transition text-slate-400 hover:text-sky-300 hover:bg-sky-500/20 hover:ring-1 hover:ring-sky-500/40 cursor-pointer shrink-0"
+                title={`Browse all ${rootTotals.elements} cards across all decks`}
+                aria-label={`Browse all ${rootTotals.elements} cards in ${rootTitle}`}
+              >
+                ({rootTotals.elements})
+              </button>
+            )}
+
+            {/* Quick jump to cards viewer button on Root */}
+            {onOpenCards && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenCards({
+                    id: '__root__',
+                    title: rootTitle,
+                    kind: 'root',
+                    parentId: null,
+                    elementCount: rootTotals.elements,
+                    dueCount: rootTotals.due,
+                    newCount: rootTotals.newCards,
+                    children: nodes,
+                  })
+                }
+                className={`p-1 rounded text-slate-400 hover:text-sky-300 hover:bg-sky-500/15 transition shrink-0 cursor-pointer ${
+                  selectedId === '__root__'
+                    ? 'visible opacity-100'
+                    : 'invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 focus-visible:visible focus-visible:opacity-100'
+                }`}
                 title={`Browse all ${rootTotals.elements} cards across all decks`}
                 aria-label="Browse all cards across all decks"
               >
@@ -1056,14 +1051,13 @@ export function KnowledgeTree({
 
       {/* Begin Deck Mode Option Modal */}
       {studyModalNode && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => setStudyModalNode(null)}
+        <NativeDialog
+          open={Boolean(studyModalNode)}
+          onClose={() => setStudyModalNode(null)}
+          ariaLabel={`Begin deck ${studyModalNode.title}`}
+          className="w-full max-w-md"
         >
-          <div
-            className="relative w-full max-w-md rounded-2xl border border-sky-500/30 bg-[#0d131f] p-6 shadow-2xl text-left space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="relative w-full rounded-2xl border border-sky-500/30 bg-[#0d131f] p-6 shadow-2xl text-left space-y-4">
             <div className="flex items-center justify-between pb-1 border-b border-ink-line/60">
               <div>
                 <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-amber-400">
@@ -1198,7 +1192,7 @@ export function KnowledgeTree({
               </button>
             </div>
           </div>
-        </div>
+        </NativeDialog>
       )}
     </div>
   )
@@ -1295,7 +1289,7 @@ function KnowledgeTreeNodeComponent({
         onDragEnd={onDragEnd}
         onDragOver={(e) => onDragOver(node, e)}
         onDrop={(e) => onDrop(node, e)}
-        className={`group relative flex items-center gap-1.5 py-1.5 px-2 rounded-lg cursor-pointer transition-all duration-150 ${
+        className={`group relative flex items-center gap-1.5 py-1.5 px-2 rounded-lg transition-all duration-150 ${
           isSelected
             ? 'bg-sky-500/15 text-sky-100 border border-sky-500/35 shadow-xs ring-1 ring-sky-500/20'
             : 'text-slate-300 hover:text-white hover:bg-slate-800/60 border border-transparent'
@@ -1306,7 +1300,6 @@ function KnowledgeTreeNodeComponent({
             ? 'ring-2 ring-sky-400 bg-sky-500/20 border-sky-400 shadow-md'
             : ''
         }`}
-        onClick={() => onSelect(node)}
       >
         {/* Drop Indicators: Before and After insertion lines */}
         {isDropTarget && dropPosition === 'before' && (
@@ -1322,7 +1315,7 @@ function KnowledgeTreeNodeComponent({
 
         {/* Drag Handle Grip */}
         <span
-          className="opacity-0 group-hover:opacity-70 hover:!opacity-100 transition-opacity p-0.5 -ml-1 text-slate-500 hover:text-slate-200 cursor-grab active:cursor-grabbing shrink-0"
+          className="invisible opacity-0 group-hover:visible group-hover:opacity-70 hover:!opacity-100 transition-opacity p-0.5 -ml-1 text-slate-500 hover:text-slate-200 cursor-grab active:cursor-grabbing shrink-0"
           title="Drag to reorder or re-parent branch"
         >
           <DragGripIcon className="w-3.5 h-3.5" />
@@ -1344,7 +1337,7 @@ function KnowledgeTreeNodeComponent({
           <span className="w-3.5 shrink-0" aria-hidden="true" />
         )}
 
-        {/* Node Select Button (Icon + Title + Element Count) */}
+        {/* Node Select Button (Icon + Title) */}
         <button
           type="button"
           onClick={() => onSelect(node)}
@@ -1360,34 +1353,36 @@ function KnowledgeTreeNodeComponent({
             {node.title}
           </span>
 
-          {/* Count */}
-          <span
-            onClick={(e) => {
-              if (onOpenCards) {
-                e.stopPropagation()
-                onOpenCards(node)
-              }
-            }}
-            className={`text-[0.6875rem] font-mono tabular-nums shrink-0 px-1 py-0.5 rounded transition ${
-              onOpenCards
-                ? 'text-slate-400 hover:text-sky-300 hover:bg-sky-500/20 hover:ring-1 hover:ring-sky-500/40 cursor-pointer'
-                : 'text-slate-400'
-            }`}
-            title={onOpenCards ? `Browse all ${node.elementCount} cards in ${node.title}` : undefined}
+          {!onOpenCards && (
+            <span className="text-[0.6875rem] font-mono tabular-nums shrink-0 px-1 py-0.5 text-slate-400">
+              ({node.elementCount})
+            </span>
+          )}
+        </button>
+
+        {/* Count button as sibling (not nested inside select button) */}
+        {onOpenCards && (
+          <button
+            type="button"
+            onClick={() => onOpenCards(node)}
+            className="text-[0.6875rem] font-mono tabular-nums shrink-0 px-1 py-0.5 rounded transition text-slate-400 hover:text-sky-300 hover:bg-sky-500/20 hover:ring-1 hover:ring-sky-500/40 cursor-pointer"
+            title={`Browse all ${node.elementCount} cards in ${node.title}`}
+            aria-label={`Browse all ${node.elementCount} cards in ${node.title}`}
           >
             ({node.elementCount})
-          </span>
-        </button>
+          </button>
+        )}
 
         {/* Quick jump to cards viewer button */}
         {onOpenCards && (
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onOpenCards(node)
-            }}
-            className="p-1 rounded text-slate-400 hover:text-sky-300 hover:bg-sky-500/15 transition opacity-0 group-hover:opacity-100 focus:opacity-100 shrink-0 cursor-pointer"
+            onClick={() => onOpenCards(node)}
+            className={`p-1 rounded text-slate-400 hover:text-sky-300 hover:bg-sky-500/15 transition shrink-0 cursor-pointer ${
+              isSelected
+                ? 'visible opacity-100'
+                : 'invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 focus-visible:visible focus-visible:opacity-100'
+            }`}
             title={`Browse all ${node.elementCount} cards in ${node.title}`}
             aria-label={`Browse cards in ${node.title}`}
           >

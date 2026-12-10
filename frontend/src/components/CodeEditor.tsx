@@ -1199,7 +1199,7 @@ export function CodeEditor({
 
   // Handle Tab, Shift+Tab, Enter (auto-indent), auto-closing brackets, and shortcuts
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Escape to dismiss QA panel or line hint
+    // Escape to dismiss QA panel, line hint, or blur editor so Vimium exits Insert Mode cleanly
     if (e.key === 'Escape') {
       if (isQaOpen) {
         e.preventDefault()
@@ -1220,6 +1220,10 @@ export function CodeEditor({
         onDismissLineHint?.()
         return
       }
+      if (!e.defaultPrevented) {
+        e.currentTarget.blur()
+      }
+      return
     }
 
     // Alt + Q: Directly Ask LLM about selection (using docs + pre-training)
@@ -2123,7 +2127,7 @@ export function CodeEditor({
                         ? 'opacity-100'
                         : isCurrent
                         ? 'opacity-60 group-hover:opacity-100'
-                        : 'opacity-0 group-hover:opacity-100'
+                        : 'invisible opacity-0 group-hover:visible group-hover:opacity-100 focus-visible:visible focus-visible:opacity-100'
                     }`}
                   >
                     ?

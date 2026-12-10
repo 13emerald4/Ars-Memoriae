@@ -11,6 +11,7 @@ import {
   resolveConcordanceEntry,
   searchConcordance,
 } from '../services/concordance_engine'
+import { NativeDialog } from './NativeDialog'
 import { storage } from '../utils/storage'
 
 export const CONCORDANCE_ENABLED_STORAGE_KEY = 'fundamentals_concordance_enabled'
@@ -476,8 +477,13 @@ export function ConcordanceReader({
 
       {/* PINNED DETAILED CONCORDANCE MODAL */}
       {pinnedEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl border border-sky-500/40 bg-[#0d131f] shadow-2xl overflow-hidden">
+        <NativeDialog
+          open={Boolean(pinnedEntry)}
+          onClose={() => setPinnedEntry(null)}
+          ariaLabel={pinnedEntry.term}
+          className="w-full max-w-2xl"
+        >
+          <div className="w-full max-h-[85vh] flex flex-col rounded-2xl border border-sky-500/40 bg-[#0d131f] shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-sky-500/30 bg-[#121927] px-6 py-4">
               <div className="flex items-center gap-3">
@@ -609,13 +615,18 @@ export function ConcordanceReader({
               </button>
             </div>
           </div>
-        </div>
+        </NativeDialog>
       )}
 
       {/* FULL CONCORDANCE SEARCH / BROWSE MODAL */}
       {showLexiconModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border border-sky-500/40 bg-[#0d131f] shadow-2xl overflow-hidden">
+        <NativeDialog
+          open={showLexiconModal}
+          onClose={() => setShowLexiconModal(false)}
+          ariaLabel="MIT 6.0001 Computational Thinking Lexicon"
+          className="w-full max-w-4xl"
+        >
+          <div className="w-full max-h-[88vh] flex flex-col rounded-2xl border border-sky-500/40 bg-[#0d131f] shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between border-b border-sky-500/30 bg-[#121927] px-6 py-4">
               <div className="flex items-center gap-2.5">
                 <div>
@@ -644,7 +655,7 @@ export function ConcordanceReader({
                 onChange={(e) => setLexiconSearch(e.target.value)}
                 placeholder="Search any CS concept (e.g., Identity, Aliasing, Loop Invariant, Amortized, Topological Sort, Bitmask, Big-O, Memoization, Confusion Matrix)..."
                 className="w-full rounded-xl border border-sky-500/30 bg-[#0d131f] px-4 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
-                autoFocus
+                data-autofocus
               />
 
               {/* Category Filter Chips */}
@@ -669,13 +680,14 @@ export function ConcordanceReader({
             {/* Lexicon Grid List */}
             <div className="p-6 overflow-y-auto space-y-3 text-xs max-h-[550px]">
               {filteredLexicon.map((entry) => (
-                <div
+                <button
                   key={entry.id}
+                  type="button"
                   onClick={() => {
                     setShowLexiconModal(false)
                     setPinnedEntry(entry)
                   }}
-                  className="rounded-xl border border-ink-line/80 bg-[#080d14] p-4 space-y-2 hover:border-sky-500/50 hover:bg-sky-950/20 cursor-pointer transition"
+                  className="w-full text-left rounded-xl border border-ink-line/80 bg-[#080d14] p-4 space-y-2 hover:border-sky-500/50 hover:bg-sky-950/20 cursor-pointer transition"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -701,7 +713,7 @@ export function ConcordanceReader({
                     </span>
                     <span className="text-sky-400 font-semibold">{entry.occurrences.length} cross-chapter references &rarr;</span>
                   </div>
-                </div>
+                </button>
               ))}
 
               {filteredLexicon.length === 0 && (
@@ -711,7 +723,7 @@ export function ConcordanceReader({
               )}
             </div>
           </div>
-        </div>
+        </NativeDialog>
       )}
     </div>
   )

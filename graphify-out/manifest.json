@@ -1182,9 +1182,9 @@
     "semantic_hash": ""
   },
   "frontend/src/App.tsx": {
-    "mtime": 1796366665.5601807,
-    "seen": 1796423615.0669446,
-    "ast_hash": "6c47cf977a54af1e4c74794182819b55",
+    "mtime": 1796859337.8092344,
+    "seen": 1796859725.2254515,
+    "ast_hash": "8cd02fada63887f02ac3ae56bf5234a9",
     "semantic_hash": ""
   },
   "frontend/src/api/client.ts": {
@@ -1218,9 +1218,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/CodeEditor.tsx": {
-    "mtime": 1796526720.3939402,
-    "seen": 1796526778.934898,
-    "ast_hash": "3c3419e9dce20fefc886e300512a2f92",
+    "mtime": 1796859333.315431,
+    "seen": 1796859725.2254515,
+    "ast_hash": "8b0e936607d66ac149534328714a7fa6",
     "semantic_hash": ""
   },
   "frontend/src/components/CodeSocraticTutor.tsx": {
@@ -1236,9 +1236,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/ConcordanceReader.tsx": {
-    "mtime": 1795612658.3979616,
-    "seen": 1795613813.343434,
-    "ast_hash": "16753e8d66636a3c16e648f0ce472a3a",
+    "mtime": 1796859519.840901,
+    "seen": 1796859725.2254515,
+    "ast_hash": "1783d716f153d189a0ef3f8975578e98",
     "semantic_hash": ""
   },
   "frontend/src/components/CopyLearningSummaryButton.tsx": {
@@ -1248,9 +1248,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/DeckCardsViewer.tsx": {
-    "mtime": 1796526720.8463032,
-    "seen": 1796526778.934898,
-    "ast_hash": "0a04d601bd0336fa851344513c85f6f8",
+    "mtime": 1796859582.7547295,
+    "seen": 1796859725.2254515,
+    "ast_hash": "05e44b65baa2bbc776811898a5a7a8ec",
     "semantic_hash": ""
   },
   "frontend/src/components/DeckReviewStatsBar.tsx": {
@@ -1260,9 +1260,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/FullscreenContext.tsx": {
-    "mtime": 1795612658.3999598,
-    "seen": 1795613813.343434,
-    "ast_hash": "765faf9f614a2031ec6dfdef0b47815b",
+    "mtime": 1796859296.888705,
+    "seen": 1796859725.2254515,
+    "ast_hash": "994cd2740c599645b81247ff97959e5d",
     "semantic_hash": ""
   },
   "frontend/src/components/HighlightColorPicker.tsx": {
@@ -1272,15 +1272,15 @@
     "semantic_hash": ""
   },
   "frontend/src/components/InteractiveTutorialModal.tsx": {
-    "mtime": 1795612658.4009604,
-    "seen": 1795613813.343434,
-    "ast_hash": "13d90b27c361f5d89a9d8d1cfea496a9",
+    "mtime": 1796859520.012464,
+    "seen": 1796859725.2254515,
+    "ast_hash": "986f79ade20ae10c05e0b046d3df2368",
     "semantic_hash": ""
   },
   "frontend/src/components/KnowledgeTree.tsx": {
-    "mtime": 1796514853.8799083,
-    "seen": 1796526778.934898,
-    "ast_hash": "59c1a073de6c002a46dba6b0028e09ad",
+    "mtime": 1796859437.4837143,
+    "seen": 1796859725.2254515,
+    "ast_hash": "7f5c75e51d718a297ead8bf02a235471",
     "semantic_hash": ""
   },
   "frontend/src/components/LexiconContext.tsx": {
@@ -1314,9 +1314,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/SavedCardsDrawer.tsx": {
-    "mtime": 1796163373.1834388,
-    "seen": 1796163560.898136,
-    "ast_hash": "24d23c08eddfc31e1851dd23a4375510",
+    "mtime": 1796859436.6611512,
+    "seen": 1796859725.2254515,
+    "ast_hash": "cf0a5f61a2b16977dcf24b887a7cae1d",
     "semantic_hash": ""
   },
   "frontend/src/components/SessionTimer.tsx": {
@@ -1338,9 +1338,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/ui.tsx": {
-    "mtime": 1795612658.4119582,
-    "seen": 1795613813.343434,
-    "ast_hash": "94940dbdacb60b0f54f75dcac9dd0bb7",
+    "mtime": 1796859436.1690712,
+    "seen": 1796859725.2254515,
+    "ast_hash": "a0835d885a9b543a0dc835f8368877e5",
     "semantic_hash": ""
   },
   "frontend/src/hooks/useAuth.tsx": {
@@ -1362,21 +1362,21 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/CodeLab.tsx": {
-    "mtime": 1796341150.6710427,
-    "seen": 1796341266.9245832,
-    "ast_hash": "70f94407bd2811caaf3936bfa41bc829",
+    "mtime": 1796859519.6569178,
+    "seen": 1796859725.2254515,
+    "ast_hash": "cc2131819ae672c1fae8264bd759500d",
     "semantic_hash": ""
   },
   "frontend/src/pages/Decks.tsx": {
-    "mtime": 1796423531.5237408,
-    "seen": 1796423615.0669446,
-    "ast_hash": "4d1338c037861eb1caf0d8efbbde4222",
+    "mtime": 1796859539.9351518,
+    "seen": 1796859725.2254515,
+    "ast_hash": "1be0d9169c3af6bbb0532f046153f1b0",
     "semantic_hash": ""
   },
   "frontend/src/pages/FundamentalsStudio.tsx": {
-    "mtime": 1796341152.6999817,
-    "seen": 1796341266.9245832,
-    "ast_hash": "03707b825eb013d32682b91d2b9d9808",
+    "mtime": 1796859463.7971723,
+    "seen": 1796859725.2254515,
+    "ast_hash": "b828a91451037e8c2693c5bd95a5d1e3",
     "semantic_hash": ""
   },
   "frontend/src/pages/Login.tsx": {
@@ -1386,39 +1386,39 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/Read.tsx": {
-    "mtime": 1795612658.4189637,
-    "seen": 1795613813.343434,
-    "ast_hash": "a22cf7909a89659b2e7d9aa5d4160d4e",
+    "mtime": 1796859543.0219681,
+    "seen": 1796859725.2254515,
+    "ast_hash": "bd1d24cffbf7be88c52041c53a278b6a",
     "semantic_hash": ""
   },
   "frontend/src/pages/Review.tsx": {
-    "mtime": 1796771665.3437502,
-    "seen": 1796840573.695466,
-    "ast_hash": "59ac5f35e40c3f83b8071afd6bf53c33",
+    "mtime": 1796859541.7359097,
+    "seen": 1796859725.2254515,
+    "ast_hash": "1a1b49ac289c03f1b15b2e4e8efbb8ae",
     "semantic_hash": ""
   },
   "frontend/src/pages/Settings.tsx": {
-    "mtime": 1796498845.459155,
-    "seen": 1796499087.9390397,
-    "ast_hash": "07f62c5c15530e7c54a4abbb32f144a7",
+    "mtime": 1796859521.1249652,
+    "seen": 1796859725.2254515,
+    "ast_hash": "02ea658c2a3c232355d0a75f17611297",
     "semantic_hash": ""
   },
   "frontend/src/pages/Stats.tsx": {
-    "mtime": 1795612658.422956,
-    "seen": 1795613813.343434,
-    "ast_hash": "083a882bb6cfa7fdcffd05bee4f53121",
+    "mtime": 1796859464.2752697,
+    "seen": 1796859725.2254515,
+    "ast_hash": "38850e0996dff2283c0b15e9dca1033e",
     "semantic_hash": ""
   },
   "frontend/src/pages/Tree.tsx": {
-    "mtime": 1795612658.422956,
-    "seen": 1795613813.343434,
-    "ast_hash": "01bcfbc72cfaf641bdf0b0fe9dca0597",
+    "mtime": 1796859543.5998154,
+    "seen": 1796859725.2254515,
+    "ast_hash": "725f2e46074e8d66589c0594978543de",
     "semantic_hash": ""
   },
   "frontend/src/pages/Tutorial.tsx": {
-    "mtime": 1795612658.4239628,
-    "seen": 1795613813.343434,
-    "ast_hash": "eaf9cf7f2219ca584fdefd3ebd27312a",
+    "mtime": 1796859582.4621403,
+    "seen": 1796859725.2254515,
+    "ast_hash": "6c10e0d621bc5a6aef129a587cbe77dd",
     "semantic_hash": ""
   },
   "frontend/src/services/concordance_engine.ts": {
@@ -1998,15 +1998,15 @@
     "semantic_hash": ""
   },
   "frontend/src/pages/review/ModelControls.tsx": {
-    "mtime": 1796498845.3208666,
-    "seen": 1796499087.9390397,
-    "ast_hash": "fbfe87baa17d26abb122715ad1cf3623",
+    "mtime": 1796859520.4069922,
+    "seen": 1796859725.2254515,
+    "ast_hash": "6bad08c3fbd423f10f8640cd657a0ada",
     "semantic_hash": ""
   },
   "frontend/src/pages/review/Panels.tsx": {
-    "mtime": 1795822771.5370796,
-    "seen": 1795823149.7125494,
-    "ast_hash": "537057ea2c677365b929fed1a628cb27",
+    "mtime": 1796859542.4767888,
+    "seen": 1796859725.2254515,
+    "ast_hash": "e9603ed3a70c71df3839099c3bd3e0b8",
     "semantic_hash": ""
   },
   "frontend/src/pages/review/SessionHeader.tsx": {
@@ -2232,9 +2232,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/CommandPalette.tsx": {
-    "mtime": 1795612658.3969603,
-    "seen": 1795613813.343434,
-    "ast_hash": "c0b86bee74302a8d779ab807ebb29ba1",
+    "mtime": 1796859315.25945,
+    "seen": 1796859725.2254515,
+    "ast_hash": "5892a7941d4ec85ae5f516f2effd2767",
     "semantic_hash": ""
   },
   "frontend/src/components/LlmDiagnosticsModal.tsx": {
@@ -2262,9 +2262,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/WorkspaceCustomizerDrawer.tsx": {
-    "mtime": 1795612658.4099648,
-    "seen": 1795613813.343434,
-    "ast_hash": "a7347a18aace2de6ef25f41eb4ffceba",
+    "mtime": 1796859315.19527,
+    "seen": 1796859725.2254515,
+    "ast_hash": "43df07ab5b2cabb56f6fed386760c22d",
     "semantic_hash": ""
   },
   "frontend/src/pages/review/LlmActivityBanner.tsx": {
@@ -2700,9 +2700,9 @@
     "semantic_hash": ""
   },
   "frontend/src/components/DeckVideoPanel.tsx": {
-    "mtime": 1796840566.3721504,
-    "seen": 1796840573.695466,
-    "ast_hash": "1aa9d4db90dbe4ae4842004ee6d6eff5",
+    "mtime": 1796859437.0710883,
+    "seen": 1796859725.2254515,
+    "ast_hash": "e38176ac391df27588c595e1f3ec14cb",
     "semantic_hash": ""
   },
   "backend/app/routers/ide.py": {
@@ -2829,6 +2829,24 @@
     "mtime": 1796840598.5096843,
     "seen": 1796840643.8160892,
     "ast_hash": "1d9a47e950526e8498e807462e74f807",
+    "semantic_hash": ""
+  },
+  "frontend/src/__tests__/vimiumMode.test.ts": {
+    "mtime": 1796859296.9403853,
+    "seen": 1796859725.2254515,
+    "ast_hash": "4ca2447bcb7f6ba85716535cf33339f5",
+    "semantic_hash": ""
+  },
+  "frontend/src/hooks/useVimiumMode.ts": {
+    "mtime": 1796859296.9272964,
+    "seen": 1796859725.2254515,
+    "ast_hash": "281802e7747600baed8a187dfcf77a95",
+    "semantic_hash": ""
+  },
+  "frontend/src/utils/vimiumMode.ts": {
+    "mtime": 1796859296.9077308,
+    "seen": 1796859725.2259798,
+    "ast_hash": "b385b98d575298d362380fb0668b3172",
     "semantic_hash": ""
   },
   "backend/package-lock.json": {

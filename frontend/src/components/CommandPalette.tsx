@@ -13,6 +13,7 @@ import {
 import { useFullscreen } from './FullscreenContext'
 import { useLexicon } from './LexiconContext'
 import { useWorkspace } from './WorkspaceContext'
+import { useVimiumMode } from '../hooks/useVimiumMode'
 
 interface ExecutableCommand extends CommandItem {
   run: () => void
@@ -32,6 +33,7 @@ export function CommandPalette() {
     commandPaletteOpen,
     setCommandPaletteOpen,
   } = useWorkspace()
+  const [vimiumMode, , toggleVimiumMode] = useVimiumMode()
 
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
@@ -148,6 +150,18 @@ export function CommandPalette() {
           close()
         },
       },
+      {
+        id: 'toggle:vimium-mode',
+        group: 'Action',
+        label: vimiumMode ? 'Disable Vimium-Friendly Mode' : 'Enable Vimium-Friendly Mode',
+        hint: 'Avoid card auto-focus and bare 1–4 / Space keys; use Alt+1–4 to grade',
+        active: vimiumMode,
+        keywords: ['vimium', 'vim', 'keyboard', 'shortcuts', 'extension', 'autofocus'],
+        run: () => {
+          toggleVimiumMode()
+          close()
+        },
+      },
     )
 
     return items
@@ -158,6 +172,7 @@ export function CommandPalette() {
     config.reviewModules,
     config.codeLabModules,
     isZenMode,
+    vimiumMode,
     navigate,
     applyPreset,
     toggleReviewModule,
@@ -166,6 +181,7 @@ export function CommandPalette() {
     setCommandPaletteOpen,
     openLexicon,
     toggleZenMode,
+    toggleVimiumMode,
   ])
 
   const filtered = useMemo(

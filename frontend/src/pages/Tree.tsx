@@ -1,6 +1,6 @@
 import { dialogs } from '../components/dialogs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Card, TreeNode } from '../api/types'
 import { KnowledgeTree, type KnowledgeTreeNode, type DropPosition } from '../components/KnowledgeTree'
@@ -476,14 +476,24 @@ function NodeRow({
           >
             <PriorityBar value={node.priority} />
           </span>
-          <button
-            className="btn px-2 py-1 text-xs"
-            disabled={busy || node.locked}
-            onClick={() => navigate(`/review?branch=${node.id}`)}
-            title={node.locked ? "Locked — this branch isn't unlocked yet" : 'Study only this branch'}
-          >
-            Study
-          </button>
+          {busy || node.locked ? (
+            <button
+              type="button"
+              className="btn px-2 py-1 text-xs"
+              disabled
+              title={node.locked ? "Locked — this branch isn't unlocked yet" : 'Busy'}
+            >
+              Study
+            </button>
+          ) : (
+            <Link
+              className="btn px-2 py-1 text-xs"
+              to={`/review?branch=${node.id}`}
+              title="Study only this branch"
+            >
+              Study
+            </Link>
+          )}
           <PriorityMenu node={node} onApply={(p, cascade) =>
             run(() => api.updateNode(node.id, { priority: p, cascade }))
           } />

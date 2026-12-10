@@ -1,6 +1,6 @@
 import { dialogs } from '../components/dialogs'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import {
   ALL_GENERATION_MODEL_OPTIONS,
@@ -376,9 +376,9 @@ function ExtractWorkspace({ extractId }: { extractId: string }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <button className="btn" onClick={() => navigate('/read')}>
+          <Link className="btn" to="/read">
             ← Library
-          </button>
+          </Link>
           <span className="chip">{extract.source_title}</span>
           <span className="chip">priority {extract.priority}</span>
         </div>

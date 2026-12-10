@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { QueueItem, SocraticTurn, StuckAlert } from '../../api/types'
 import { formatClock } from '../../components/SessionTimer'
+import { NativeDialog } from '../../components/NativeDialog'
 import { RichText } from '../../components/RichText'
 
 /** Stuck-state detector (§ Stuck-state detector): the backend flags an
@@ -188,7 +189,6 @@ export function SocraticGuide({
 
 /** IR extracts surfaced inside the review session (§9.4). */
 export function ExtractCard({ item, onDone }: { item: QueueItem; onDone: () => void }) {
-  const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
 
   async function postpone(days: number) {
@@ -213,9 +213,9 @@ export function ExtractCard({ item, onDone }: { item: QueueItem; onDone: () => v
         className="max-h-[26rem] overflow-y-auto text-[0.9375rem] leading-7 text-slate-200"
       />
       <div className="mt-5 flex flex-wrap gap-2">
-        <button className="btn btn-primary" onClick={() => navigate(`/read/${item.id}`)}>
+        <Link className="btn btn-primary" to={`/read/${item.id}`}>
           Work on this
-        </button>
+        </Link>
         <button className="btn" disabled={busy} onClick={() => postpone(3)}>
           Later (3d)
         </button>
@@ -263,8 +263,8 @@ export function BlitzScorecardModal({
   const accuracy = stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-fade-in">
-      <div className="w-full max-w-md rounded-xl border border-amber-500/40 bg-ink-card p-6 shadow-2xl space-y-5">
+    <NativeDialog open={true} onClose={onClose} ariaLabel="Sprint Complete" className="w-full max-w-md">
+      <div className="w-full rounded-xl border border-amber-500/40 bg-ink-card p-6 shadow-2xl space-y-5">
         <div className="text-center space-y-1">
           <div className="inline-flex px-3 py-1 items-center justify-center rounded-full bg-amber-500/20 text-xs font-bold uppercase tracking-wider text-amber-300 mb-1">
             Sprint Complete
@@ -322,6 +322,6 @@ export function BlitzScorecardModal({
           </button>
         </div>
       </div>
-    </div>
+    </NativeDialog>
   )
 }

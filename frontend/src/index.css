@@ -75,6 +75,10 @@ html[data-oled='true'] {
   [role='button']:not([aria-disabled='true']) {
     cursor: pointer;
   }
+  :where(a:any-link, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
+    outline: 2px solid var(--theme-accent, #38bdf8);
+    outline-offset: 2px;
+  }
   ::selection {
     @apply bg-sky-500/30;
   }

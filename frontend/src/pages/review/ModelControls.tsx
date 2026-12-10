@@ -398,19 +398,23 @@ export function DiscreteModelSelector({
                     isCurrent
                       ? 'border-sky-500/60 bg-sky-950/40 text-sky-100 ring-1 ring-sky-500/30'
                       : isSelectable
-                      ? 'border-slate-800 bg-slate-900/40 hover:border-slate-700 hover:bg-slate-800/60 text-slate-300 cursor-pointer'
+                      ? 'border-slate-800 bg-slate-900/40 hover:border-slate-700 hover:bg-slate-800/60 text-slate-300'
                       : 'border-slate-800/60 bg-slate-900/20 text-slate-500'
                   }`}
-                  onClick={() => {
-                    if (isSelectable) {
-                      onSelectModel(m)
-                      closePopover()
-                    } else if (!pullingModel) {
-                      void handlePullModel(m)
-                    }
-                  }}
                 >
-                  <div className="flex-1 min-w-0 pr-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isSelectable) {
+                        onSelectModel(m)
+                        closePopover()
+                      } else if (!pullingModel) {
+                        void handlePullModel(m)
+                      }
+                    }}
+                    disabled={!isSelectable && Boolean(pullingModel)}
+                    className="flex-1 min-w-0 pr-2 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+                  >
                     <div className="flex items-center gap-1.5">
                       <span className={`font-semibold truncate ${isSelectable ? 'text-slate-100' : 'text-slate-400'}`}>
                         {info.label}
@@ -449,7 +453,7 @@ export function DiscreteModelSelector({
                     {info.desc && (
                       <p className="text-[0.625rem] text-slate-400 truncate mt-0.5">{info.desc}</p>
                     )}
-                  </div>
+                  </button>
 
                   {/* Immediate Action: Grade if selectable, or Pull button if local model missing */}
                   {isSelectable ? (
@@ -458,8 +462,7 @@ export function DiscreteModelSelector({
                         type="button"
                         className="shrink-0 rounded px-2 py-1 text-[0.6875rem] font-medium border border-slate-700 bg-slate-800 hover:border-sky-500 hover:bg-sky-600 hover:text-white text-slate-200 transition"
                         title={`Grade answer now using ${info.label}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
+                        onClick={() => {
                           onGradeWithModel(m)
                           closePopover()
                         }}
@@ -472,10 +475,7 @@ export function DiscreteModelSelector({
                       type="button"
                       disabled={Boolean(pullingModel)}
                       className="shrink-0 rounded px-2 py-1 text-[0.625rem] font-mono border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 hover:text-sky-100 disabled:opacity-50 cursor-pointer transition"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void handlePullModel(m)
-                      }}
+                      onClick={() => void handlePullModel(m)}
                       title={`Download ${m} via Ollama`}
                     >
                       {isPulling ? 'Pulling…' : 'Pull'}

@@ -558,6 +558,7 @@ function AppLayout() {
       )}
 
       <header
+        inert={hideHeader || undefined}
         onMouseEnter={() => setHeaderHovered(true)}
         onMouseLeave={() => setHeaderHovered(false)}
         onFocus={() => setHeaderHovered(true)}

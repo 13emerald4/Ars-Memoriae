@@ -16,6 +16,7 @@ import { CodeTestConsole } from '../components/CodeTestConsole'
 import { AllSidesResizeHandles } from '../components/PanelEdgeHandles'
 import { ResizableSplitter } from '../components/ResizableSplitter'
 import { RichText } from '../components/RichText'
+import { NativeDialog } from '../components/NativeDialog'
 import { Empty, ErrorNote, Section, Spinner } from '../components/ui'
 import { useTheme } from '../components/ThemeContext'
 import { useWorkspace } from '../components/WorkspaceContext'
@@ -1113,9 +1114,11 @@ export default function CodeLab() {
                 return (
                   <div key={branch.category} className="text-xs">
                     {/* Category Branch Node */}
-                    <div
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
                       onClick={() => toggleBranch(branch.category)}
-                      className="flex cursor-pointer items-center justify-between rounded-xl border border-[#282828] bg-[#262626]/70 px-4 py-2 hover:border-[#3a3a3a] hover:bg-[#262626] transition select-none"
+                      className="flex w-full text-left cursor-pointer items-center justify-between rounded-xl border border-[#282828] bg-[#262626]/70 px-4 py-2 hover:border-[#3a3a3a] hover:bg-[#262626] transition select-none"
                     >
                       <div className="flex items-center gap-2.5 font-sans">
                         <span className="text-[#a3a3a3] font-mono text-sm">
@@ -1138,7 +1141,7 @@ export default function CodeLab() {
                           {isExpanded ? '▼ collapse' : '▶ expand'}
                         </span>
                       </div>
-                    </div>
+                    </button>
 
                     {/* Problem Subtree Nodes */}
                     {isExpanded && (
@@ -1154,13 +1157,14 @@ export default function CodeLab() {
                             const isSolved = p.last_status === 'Accepted'
 
                             return (
-                              <div
+                              <button
                                 key={p.slug}
+                                type="button"
                                 onClick={() => {
                                   setSelectedSlug(p.slug)
                                   setViewMode('workbench')
                                 }}
-                                className={`flex cursor-pointer items-center justify-between rounded-lg px-3 py-1.5 text-xs transition select-none ${
+                                className={`flex w-full text-left cursor-pointer items-center justify-between rounded-lg px-3 py-1.5 text-xs transition select-none ${
                                   isSelected
                                     ? 'border border-[#2cbb5d]/60 bg-[#2cbb5d]/10 text-[#eff1f6]'
                                     : 'border border-[#282828] bg-[#1e1e1e]/60 text-[#d4d4d4] hover:bg-[#262626]'
@@ -1194,11 +1198,11 @@ export default function CodeLab() {
                                   >
                                     {p.difficulty}
                                   </span>
-                                  <button className="btn btn-primary px-2 py-0.5 text-[0.6875rem] bg-[#2cbb5d] hover:bg-[#2cbb5d]/90 text-[#06210f] font-medium">
+                                  <span className="btn btn-primary px-2 py-0.5 text-[0.6875rem] bg-[#2cbb5d] hover:bg-[#2cbb5d]/90 text-[#06210f] font-medium">
                                     Solve &rarr;
-                                  </button>
+                                  </span>
                                 </div>
-                              </div>
+                              </button>
                             )
                           })
                         )}
@@ -1292,13 +1296,14 @@ export default function CodeLab() {
 
                   <div className="mt-2.5 flex-1 space-y-1 overflow-y-auto max-h-[220px] pr-1">
                     {catProbs.map((p) => (
-                      <div
+                      <button
                         key={p.slug}
+                        type="button"
                         onClick={() => {
                           setSelectedSlug(p.slug)
                           setViewMode('workbench')
                         }}
-                        className="flex cursor-pointer items-center justify-between rounded-lg p-1.5 text-xs border border-[#282828] bg-[#222222]/50 hover:bg-[#262626] transition"
+                        className="flex w-full text-left cursor-pointer items-center justify-between rounded-lg p-1.5 text-xs border border-[#282828] bg-[#222222]/50 hover:bg-[#262626] transition"
                       >
                         <div className="flex items-center gap-1.5 truncate pr-2">
                           <span className="text-[0.625rem] font-mono">
@@ -1321,7 +1326,7 @@ export default function CodeLab() {
                         >
                           {p.difficulty}
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -1408,8 +1413,17 @@ export default function CodeLab() {
 
       {/* AI Problem Forge Modal */}
       {forgeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[#333333] bg-[#1a1a1a] p-6 shadow-2xl space-y-4">
+        <NativeDialog
+          open={forgeOpen}
+          onClose={() => {
+            if (!forging) setForgeOpen(false)
+          }}
+          closeOnEscape={!forging}
+          closeOnBackdrop={!forging}
+          ariaLabel="Forge Custom Problem with AI"
+          className="w-full max-w-md"
+        >
+          <div className="w-full rounded-2xl border border-[#333333] bg-[#1a1a1a] p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-[#eff1f6]">Forge Custom Problem with AI</h3>
             <p className="text-xs text-[#a3a3a3]">
               Generate a brand new challenge or targeted drill using Qwen 2.5 Coder.
@@ -1458,7 +1472,7 @@ export default function CodeLab() {
               </button>
             </div>
           </div>
-        </div>
+        </NativeDialog>
       )}
     </div>
   )

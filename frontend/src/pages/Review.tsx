@@ -1,7 +1,7 @@
 import { dialogs } from '../components/dialogs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, newReviewAttemptId } from '../api/client'
 import type {
   AnswerDiscussTurn,
@@ -53,6 +53,7 @@ import {
   useWorkbenchLayout,
 } from '../hooks/useWorkbenchLayout'
 import { hiddenPanels, useHiddenPanels } from '../hooks/useHiddenPanels'
+import { useVimiumMode } from '../hooks/useVimiumMode'
 import { useBlitzSprint } from '../hooks/useBlitzSprint'
 import { useIdeBridgeSync } from '../hooks/useIdeBridgeSync'
 import DeckCardsViewer from '../components/DeckCardsViewer'
@@ -93,6 +94,7 @@ const LEARN_MODE_KEY = 'memorization.learnMode'
 export default function Review() {
   const { user, refresh } = useAuth()
   const { config: wsConfig, applyPreset, toggleReviewModule, setCustomizerOpen } = useWorkspace()
+  const [vimiumMode] = useVimiumMode()
   const navigate = useNavigate()
   // `?branch=<node id>` restricts the session to one knowledge-tree branch.
   const [params, setParams] = useSearchParams()
@@ -1410,8 +1412,8 @@ export default function Review() {
   const itemId = item?.id ?? null
   const itemKind = item?.kind ?? null
   useEffect(() => {
-    if (itemKind === 'card' && !revealed) inputRef.current?.focus()
-  }, [itemId, itemKind, revealed])
+    if (itemKind === 'card' && !revealed && !vimiumMode) inputRef.current?.focus()
+  }, [itemId, itemKind, revealed, vimiumMode])
 
   // Learn & Practice: fetch the lesson whenever a fresh card needs one — on
   // load, and immediately if the mode is switched on mid-card (before the
@@ -2110,7 +2112,11 @@ export default function Review() {
           {/* Option 3: Auto-retry on rating toggle */}
           <label
             className="inline-flex items-center gap-1.5 text-[0.6875rem] text-slate-300 hover:text-white cursor-pointer select-none px-2 py-1 rounded-lg bg-slate-800/40 hover:bg-slate-800/80 border border-slate-700/60 transition"
-            title="When enabled, clicking Again/Hard/Good/Easy (or pressing 1-4) records that rating and automatically starts an immediate retry"
+            title={
+              vimiumMode
+                ? 'When enabled, clicking Again/Hard/Good/Easy (or pressing Alt+1-4) records that rating and automatically starts an immediate retry'
+                : 'When enabled, clicking Again/Hard/Good/Easy (or pressing 1-4) records that rating and automatically starts an immediate retry'
+            }
           >
             <input
               type="checkbox"
@@ -2118,7 +2124,7 @@ export default function Review() {
               onChange={(e) => setRetryAfterRating(e.target.checked)}
               className="rounded border-slate-600 bg-slate-900 text-sky-500 w-3.5 h-3.5 cursor-pointer"
             />
-            <span>Auto-retry on 1–4</span>
+            <span>{vimiumMode ? 'Auto-retry on Alt+1–4' : 'Auto-retry on 1–4'}</span>
           </label>
         </div>
       </details>
@@ -2148,18 +2154,34 @@ export default function Review() {
       const isTyping = isTypingTarget(e.target) || isTypingTarget(document.activeElement)
       const isEditorTyping = isTyping && document.activeElement !== inputRef.current
 
-      // 1-4 rating shortcuts: Only allowed when NOT typing in an editor or text field, and NOT in skipReviewRecording mode
-      if (revealed && e.key >= '1' && e.key <= '4' && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (!skipReviewRecording) {
-          e.preventDefault()
-          void confirm(GRADES[Number(e.key) - 1], { retryImmediately: retryAfterRating })
-        }
-      }
       // Alt shortcuts are matched on the physical key (e.code), not the
       // character: on macOS Option+letter types a symbol (Option+S is "ß"),
       // so comparing e.key against a letter never matched there.
       const alt = e.altKey && !e.ctrlKey && !e.metaKey
       const altKey = (code: string) => alt && e.code === code
+
+      // 1-4 rating shortcuts:
+      // - Alt+1..4 always grades (never collides with Vimium count prefixes like 3j)
+      // - Bare 1-4 is disabled in Vimium-Friendly Mode and when typing
+      if (revealed && !skipReviewRecording) {
+        const altDigitIdx =
+          e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : e.code === 'Digit4' ? 3 : -1
+        if (alt && !e.shiftKey && altDigitIdx !== -1) {
+          e.preventDefault()
+          void confirm(GRADES[altDigitIdx], { retryImmediately: retryAfterRating })
+        } else if (
+          !vimiumMode &&
+          e.key >= '1' &&
+          e.key <= '4' &&
+          !isTyping &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey
+        ) {
+          e.preventDefault()
+          void confirm(GRADES[Number(e.key) - 1], { retryImmediately: retryAfterRating })
+        }
+      }
 
       // Alt+R or Alt+Shift+R shortcuts to retry current card
       if (revealed && altKey('KeyR')) {
@@ -2170,8 +2192,17 @@ export default function Review() {
           handleRetryWithoutRecording()
         }
       }
-      // Space or Enter after reveal in skipReviewRecording mode: advance to next card without recording
-      if (revealed && skipReviewRecording && (e.key === 'Enter' || e.key === ' ') && !isTyping && !isEditorTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Enter (or Space when not in Vimium mode) after reveal in skipReviewRecording mode: advance to next card without recording
+      if (
+        revealed &&
+        skipReviewRecording &&
+        (e.key === 'Enter' || (!vimiumMode && e.key === ' ')) &&
+        !isTyping &&
+        !isEditorTyping &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
         e.preventDefault()
         void advanceWithoutReview()
       }
@@ -2245,8 +2276,8 @@ export default function Review() {
         e.preventDefault()
         requestCodeGrade()
       }
-      // Blitz fast-action: In Blitz Mode without active typing, Spacebar reveals
-      if (!revealed && blitzActive && e.key === ' ' && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Blitz fast-action: In Blitz Mode without active typing, Spacebar reveals (unless Vimium mode is on)
+      if (!revealed && blitzActive && !vimiumMode && e.key === ' ' && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault()
         void reveal()
       }
@@ -2479,9 +2510,9 @@ export default function Review() {
           <Empty title={`No cards in ${allCardsRunDeckName || 'this deck'}.`}>
             <p>This deck doesn't have any cards to review yet. Add cards or import notes to this deck.</p>
             <div className="mt-4 flex justify-center gap-2">
-              <button className="btn" onClick={() => navigate('/decks')}>
+              <Link className="btn" to="/decks">
                 Add cards
-              </button>
+              </Link>
               <button className="btn border border-ink-line" onClick={exitAllCardsRun}>
                 Exit All Cards Run
               </button>
@@ -2609,9 +2640,9 @@ export default function Review() {
             <Empty title={`No cards in ${persistDeckName || 'this deck'}.`}>
               <p>This deck doesn't have any cards to review yet. Add cards or import notes to this deck.</p>
               <div className="mt-4 flex justify-center gap-2">
-                <button className="btn" onClick={() => navigate('/decks')}>
+                <Link className="btn" to="/decks">
                   Add cards
-                </button>
+                </Link>
                 <button className="btn border border-ink-line" onClick={exitPersistMode}>
                   Exit Persist Mode
                 </button>
@@ -2660,12 +2691,12 @@ export default function Review() {
                 </button>
               ) : (
                 <>
-                  <button className="btn" onClick={() => navigate('/decks')}>
+                  <Link className="btn" to="/decks">
                     Add cards
-                  </button>
-                  <button className="btn" onClick={() => navigate('/read')}>
+                  </Link>
+                  <Link className="btn" to="/read">
                     Add reading
-                  </button>
+                  </Link>
                 </>
               )}
             </div>
@@ -3876,24 +3907,27 @@ export default function Review() {
             {removedPanels.console ? null : isRightDock ? (
               workbenchLayout.consoleCollapsed ? (
                 <div
-                  onClick={workbenchLayout.toggleConsoleCollapsed}
                   className={
                     inPopout
-                      ? 'hidden lg:flex w-10 border-l border-[#2a2d34] bg-[#161616] hover:bg-[#202020] cursor-pointer flex-col items-center py-4 text-slate-400 hover:text-white transition gap-3 select-none shrink-0'
-                      : 'hidden lg:flex w-10 rounded-xl border border-ink-line bg-[#161616] hover:bg-[#202020] cursor-pointer flex-col items-center py-4 text-slate-400 hover:text-white transition gap-3 select-none shrink-0'
+                      ? 'hidden lg:flex w-10 border-l border-[#2a2d34] bg-[#161616] flex-col items-center py-4 text-slate-400 transition gap-3 select-none shrink-0'
+                      : 'hidden lg:flex w-10 rounded-xl border border-ink-line bg-[#161616] flex-col items-center py-4 text-slate-400 transition gap-3 select-none shrink-0'
                   }
-                  title="Expand Testcases Console (Click to expand)"
                 >
-                  <span className="text-xs">◀</span>
-                  <span className="text-[0.6875rem] font-mono [writing-mode:vertical-rl] tracking-wider font-semibold">
-                    Testcases Console
-                  </span>
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      removeConsolePanel()
-                    }}
+                    onClick={workbenchLayout.toggleConsoleCollapsed}
+                    className="flex flex-col items-center gap-3 w-full hover:text-white cursor-pointer rounded py-1"
+                    title="Expand Testcases Console (Click to expand)"
+                    aria-label="Expand Testcases Console"
+                  >
+                    <span className="text-xs">◀</span>
+                    <span className="text-[0.6875rem] font-mono [writing-mode:vertical-rl] tracking-wider font-semibold">
+                      Testcases Console
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={removeConsolePanel}
                     aria-label="Remove the Testcases Console (restore it from the header)"
                     title="Remove console — restore it from the header button next to Search"
                     className="relative z-30 mt-auto rounded p-1 text-xs text-slate-500 hover:text-rose-300 hover:bg-[#2a2a2a] cursor-pointer"
@@ -5192,14 +5226,13 @@ export default function Review() {
                         Stuck? Ask your Socratic Guide
                       </button>
                     )}
-                    <button
-                      type="button"
+                    <Link
                       className="btn text-xs border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15"
-                      onClick={() => navigate(`/tutor/card/${item.id}`)}
+                      to={`/tutor/card/${item.id}`}
                       title="Open full Jane Street Socratic Tutor drill for this card"
                     >
                       Deep Tutor
-                    </button>
+                    </Link>
                     {item.active_weaknesses && item.active_weaknesses.length > 0 && (
                       <button
                         type="button"
@@ -5443,7 +5476,7 @@ export default function Review() {
                               {retryAfterRating && <span className="text-xs" aria-hidden="true">↻</span>}
                               <span className="capitalize">{g}</span>
                               <span className="text-xs opacity-50">{GRADE_BAND[g]}</span>
-                              <span className="text-xs opacity-50">{i + 1}</span>
+                              <span className="text-xs opacity-50">{vimiumMode ? `Alt+${i + 1}` : i + 1}</span>
                               {suggested && <span className="text-xs opacity-70">· suggested</span>}
                               {persistActive && (
                                 <span
@@ -7052,6 +7085,11 @@ export default function Review() {
                       className="input field-autosize min-h-[7rem] max-h-[26rem] resize-y"
                       value={answer}
                       onChange={(e) => setAnswer(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' && !e.defaultPrevented) {
+                          e.currentTarget.blur()
+                        }
+                      }}
                       placeholder="Type your answer…"
                     />
                   </>
@@ -7129,14 +7167,13 @@ export default function Review() {
                       Stuck? Ask your Guide
                     </button>
                   )}
-                  <button
-                    type="button"
+                  <Link
                     className="btn border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15"
-                    onClick={() => navigate(`/tutor/card/${item.id}`)}
+                    to={`/tutor/card/${item.id}`}
                     title="Open full Jane Street Socratic Tutor drill for this card"
                   >
                     Deep Tutor
-                  </button>
+                  </Link>
                   {item.active_weaknesses && item.active_weaknesses.length > 0 && (
                     <button
                       type="button"
@@ -7192,9 +7229,9 @@ export default function Review() {
                 {!llmEnabled && (
                   <p className="mt-3 text-xs text-slate-600">
                     LLM grading is off. Turn it on in{' '}
-                    <button className="underline hover:text-slate-400" onClick={() => navigate('/settings')}>
+                    <Link className="underline hover:text-slate-400" to="/settings">
                       Settings
-                    </button>{' '}
+                    </Link>{' '}
                     by giving consent.
                   </p>
                 )}
@@ -7429,7 +7466,7 @@ export default function Review() {
                             {retryAfterRating && <span className="text-xs" aria-hidden="true">↻</span>}
                             <span className="capitalize">{g}</span>
                             <span className="text-xs opacity-50">{GRADE_BAND[g]}</span>
-                            <span className="text-xs opacity-50">{i + 1}</span>
+                            <span className="text-xs opacity-50">{vimiumMode ? `Alt+${i + 1}` : i + 1}</span>
                             {suggested && <span className="text-xs opacity-70">· suggested</span>}
                             {persistActive && (
                               <span

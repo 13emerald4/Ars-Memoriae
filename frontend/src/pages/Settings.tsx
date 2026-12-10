@@ -21,6 +21,7 @@ import {
 import { ErrorNote, Section, Spinner } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
 import { FullscreenButton, useFullscreen } from '../components/FullscreenContext'
+import { useVimiumMode } from '../hooks/useVimiumMode'
 
 
 
@@ -1772,11 +1773,12 @@ function TypographyPanel() {
 
 function DisplayFocusPanel() {
   const { isZenMode, toggleZenMode } = useFullscreen()
+  const [vimiumMode, setVimiumMode] = useVimiumMode()
 
   return (
     <Section
       title="Display & Fullscreen"
-      description="Distraction-free study and shortcuts."
+      description="Distraction-free study, shortcuts, and browser keyboard navigation."
     >
       <div className="flex flex-wrap items-center gap-4">
         <FullscreenButton />
@@ -1794,23 +1796,60 @@ function DisplayFocusPanel() {
         <ul className="space-y-1.5 text-slate-400">
           <li className="flex items-center gap-2">
             <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 font-mono text-[0.6875rem] border border-slate-700">
-              F
+              Ctrl+Shift+F
             </kbd>
             <span>Toggle fullscreen mode</span>
           </li>
           <li className="flex items-center gap-2">
             <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 font-mono text-[0.6875rem] border border-slate-700">
-              Ctrl+Shift+F
+              Esc
             </kbd>
-            <span>Universal fullscreen toggle</span>
+            <span>Exit fullscreen or Zen mode (and blur active input)</span>
           </li>
           <li className="flex items-center gap-2">
             <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 font-mono text-[0.6875rem] border border-slate-700">
-              Esc
+              Alt+1..4
             </kbd>
-            <span>Exit fullscreen or Zen mode</span>
+            <span>Grade revealed card (Again / Hard / Good / Easy)</span>
           </li>
         </ul>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-ink-line/60 bg-ink-soft/40 p-3.5 space-y-3 text-xs">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold text-slate-200">Vimium Chrome Extension Mode</p>
+            <p className="mt-0.5 text-[0.6875rem] text-slate-400">
+              Disables passive card-load auto-focus and bare <code>1–4</code> / <code>Space</code> hotkeys so{' '}
+              <code>j</code>/<code>k</code>/<code>3j</code>/<code>f</code> work immediately. Use{' '}
+              <code>gi</code> to focus the answer box, <code>Esc</code> to leave it, and{' '}
+              <code>Alt+1..4</code> to grade.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={vimiumMode}
+            aria-label="Toggle Vimium Chrome Extension Mode"
+            onClick={() => setVimiumMode(!vimiumMode)}
+            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
+              vimiumMode ? 'bg-sky-500' : 'bg-slate-700'
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                vimiumMode ? 'translate-x-4 left-0.5' : 'translate-x-0 left-0.5'
+              }`}
+            />
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[0.6875rem] text-slate-400 border-t border-ink-line/50 pt-2">
+          <span><code>Ctrl/Cmd+K</code> Command palette</span>
+          <span><code>Ctrl+Shift+F</code> Fullscreen</span>
+          <span><code>Alt+1–4</code> Grade</span>
+          <span><code>gi</code> / <code>Esc</code> Focus / blur input</span>
+          <span><code>[[</code> / <code>]]</code> Prev / Next card</span>
+        </div>
       </div>
     </Section>
   )
@@ -2388,26 +2427,32 @@ function CognitiveThemePanel() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Option A: Dynamic Context-Adaptive */}
           <div
-            onClick={() => setThemeMode('dynamic')}
-            className={`rounded-2xl border p-4 cursor-pointer transition-all relative ${
+            className={`rounded-2xl border p-4 transition-all relative ${
               themeMode === 'dynamic'
                 ? 'border-sky-500 bg-sky-950/20 shadow-lg ring-1 ring-sky-500/50'
                 : 'border-ink-line bg-ink/60 hover:border-slate-600 hover:bg-ink'
             }`}
           >
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-100 text-sm">Dynamic Context-Adaptive</span>
+            <button
+              type="button"
+              aria-pressed={themeMode === 'dynamic'}
+              onClick={() => setThemeMode('dynamic')}
+              className="w-full text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-100 text-sm">Dynamic Context-Adaptive</span>
+                </div>
+                <span className="rounded-full bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 text-[0.625rem] font-semibold text-emerald-300">
+                  Recommended
+                </span>
               </div>
-              <span className="rounded-full bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 text-[0.625rem] font-semibold text-emerald-300">
-                Recommended
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mb-3 leading-relaxed">
-              The interface smoothly shifts its color harmony to match your real-time cognitive task:
-              calming Azure/Emerald for new learning, high-alert Indigo/Amber for recall questions,
-              diagnostic Cyan/Coral when tests fail, and obsidian for code flow.
-            </p>
+              <p className="text-xs text-slate-400 mb-3 leading-relaxed">
+                The interface smoothly shifts its color harmony to match your real-time cognitive task:
+                calming Azure/Emerald for new learning, high-alert Indigo/Amber for recall questions,
+                diagnostic Cyan/Coral when tests fail, and obsidian for code flow.
+              </p>
+            </button>
             {themeMode === 'dynamic' && (
               <div className="rounded-xl border border-sky-500/30 bg-sky-950/40 p-2.5 text-xs space-y-2">
                 <div className="flex items-center justify-between">
@@ -2448,25 +2493,31 @@ function CognitiveThemePanel() {
 
           {/* Option B: Fixed Palette Lock */}
           <div
-            onClick={() => setThemeMode('fixed')}
-            className={`rounded-2xl border p-4 cursor-pointer transition-all relative ${
+            className={`rounded-2xl border p-4 transition-all relative ${
               themeMode === 'fixed'
                 ? 'border-sky-500 bg-sky-950/20 shadow-lg ring-1 ring-sky-500/50'
                 : 'border-ink-line bg-ink/60 hover:border-slate-600 hover:bg-ink'
             }`}
           >
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-100 text-sm">Fixed Palette Lock</span>
+            <button
+              type="button"
+              aria-pressed={themeMode === 'fixed'}
+              onClick={() => setThemeMode('fixed')}
+              className="w-full text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-100 text-sm">Fixed Palette Lock</span>
+                </div>
+                <span className="rounded-full bg-slate-800 border border-slate-700 px-2 py-0.5 text-[0.625rem] font-semibold text-slate-400">
+                  User Choice
+                </span>
               </div>
-              <span className="rounded-full bg-slate-800 border border-slate-700 px-2 py-0.5 text-[0.625rem] font-semibold text-slate-400">
-                User Choice
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mb-3 leading-relaxed">
-              Lock in one uniform color scheme across the entire application. Your chosen substrate and
-              accent pairing stays consistent across Flashcards, Code Lab, Reading, and Tree views.
-            </p>
+              <p className="text-xs text-slate-400 mb-3 leading-relaxed">
+                Lock in one uniform color scheme across the entire application. Your chosen substrate and
+                accent pairing stays consistent across Flashcards, Code Lab, Reading, and Tree views.
+              </p>
+            </button>
             {themeMode === 'fixed' && (
               <div className="rounded-xl border border-sky-500/30 bg-sky-950/40 p-2.5 text-xs space-y-2">
                 <div className="flex items-center justify-between">
@@ -2608,14 +2659,7 @@ function CognitiveThemePanel() {
               return (
                 <div
                   key={themeKey}
-                  onClick={() => {
-                    if (themeMode === 'dynamic') {
-                      setCognitiveContext(themeKey === 'classic' ? null : themeKey)
-                    } else {
-                      setFixedTheme(themeKey)
-                    }
-                  }}
-                  className={`rounded-xl border p-3.5 transition-all cursor-pointer flex flex-col justify-between ${
+                  className={`rounded-xl border p-3.5 transition-all flex flex-col justify-between ${
                     isSelected
                       ? 'border-sky-500/70 bg-sky-950/30 shadow-md ring-1 ring-sky-500/40'
                       : 'border-ink-line/80 bg-ink-soft/40 hover:border-slate-600 hover:bg-ink-soft'
@@ -2654,6 +2698,14 @@ function CognitiveThemePanel() {
                     </span>
                     <button
                       type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        if (themeMode === 'dynamic') {
+                          setCognitiveContext(themeKey === 'classic' ? null : themeKey)
+                        } else {
+                          setFixedTheme(themeKey)
+                        }
+                      }}
                       className={`px-2 py-0.5 rounded text-[0.625rem] font-semibold transition cursor-pointer ${
                         isSelected
                           ? 'bg-sky-500/30 text-sky-200 border border-sky-500/50'

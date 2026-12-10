@@ -125,9 +125,8 @@ export function FullscreenProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // Global keyboard shortcuts:
-  // - Ctrl+Shift+F or Cmd+Shift+F: Toggle fullscreen
-  // - F (when not focused in input/textarea/monaco): Toggle fullscreen
-  // - Escape: Exit Zen mode if active
+  // - Ctrl+Shift+F or Cmd+Shift+F: Toggle fullscreen (bare 'F' is avoided so Vimium Link Hints work)
+  // - Escape: Exit Zen mode if active and not inside an input/editor
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       // Browser autofill dispatches keydown events with no `key` at all.
@@ -135,23 +134,20 @@ export function FullscreenProvider({ children }: { children: ReactNode }) {
       const isCmdOrCtrl = e.ctrlKey || e.metaKey
 
       // Ctrl+Shift+F or Cmd+Shift+F
-      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'f') {
+      if (isCmdOrCtrl && e.shiftKey && e.code === 'KeyF') {
         e.preventDefault()
         void toggleFullscreen()
         return
       }
 
-      // Standalone 'F' key outside of text inputs / editors
-      if (!isCmdOrCtrl && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
-        if (!isInteractiveTarget(e.target)) {
-          e.preventDefault()
-          void toggleFullscreen()
-          return
-        }
-      }
-
-      // Escape key exits Zen mode
-      if (e.key === 'Escape' && isZenMode && !document.fullscreenElement) {
+      // Escape key exits Zen mode only when not handled elsewhere or inside an input/editor
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !isInteractiveTarget(e.target) &&
+        isZenMode &&
+        !document.fullscreenElement
+      ) {
         setIsZenMode(false)
         storage.set(ZEN_MODE_STORAGE_KEY, '0')
       }
@@ -190,8 +186,8 @@ export function FullscreenButton({
       onClick={() => void toggleFullscreen()}
       title={
         active
-          ? 'Exit Fullscreen Mode (Esc or F)'
-          : 'Enter Fullscreen Mode (F or Ctrl+Shift+F)'
+          ? 'Exit Fullscreen Mode (Esc or Ctrl+Shift+F)'
+          : 'Enter Fullscreen Mode (Ctrl+Shift+F)'
       }
       aria-label={active ? 'Exit fullscreen' : 'Enter fullscreen'}
       aria-pressed={active}

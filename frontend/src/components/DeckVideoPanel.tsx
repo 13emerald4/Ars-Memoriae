@@ -16,6 +16,7 @@ import {
   VIDEO_SPEED_STEP_PCT,
 } from '../utils/videoSpeed'
 import { dialogs } from './dialogs'
+import { NativeDialog } from './NativeDialog'
 import { ErrorNote, Section } from './ui'
 
 const CAPTIONS_STORAGE_KEY = 'ars_memoriae.video_captions_enabled'
@@ -777,30 +778,17 @@ export function DeckVideoModal({ deck, onClose }: { deck: Deck | null; onClose: 
     handleSeekChapter,
   } = useVideoPlayer(deck)
 
-  useEffect(() => {
-    if (!deck) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [deck, onClose])
-
   const videoSrc = resolveVideoSrc(activeVideoUrl)
   if (!deck || !videoSrc) return null
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Lecture video for ${deck.name}`}
+    <NativeDialog
+      open={Boolean(deck && videoSrc)}
+      onClose={onClose}
+      ariaLabel={`Lecture video for ${deck.name}`}
+      className="w-full max-w-4xl"
     >
-      <div
-        className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl p-4 sm:p-5 space-y-3"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="w-full max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-semibold text-slate-100 truncate">
@@ -853,6 +841,6 @@ export function DeckVideoModal({ deck, onClose }: { deck: Deck | null; onClose: 
           onSeekChapter={handleSeekChapter}
         />
       </div>
-    </div>
+    </NativeDialog>
   )
 }

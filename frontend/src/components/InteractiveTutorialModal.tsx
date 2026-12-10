@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAuth } from '../hooks/useAuth'
-import { useDialogA11y } from '../hooks/useDialogA11y'
+import { NativeDialog } from './NativeDialog'
 import { storage } from '../utils/storage'
 
 interface Props {
@@ -164,43 +164,32 @@ export default function InteractiveTutorialModal({
 
   const steps = tutorialType === 'brief' ? briefSteps : extensiveSteps
 
-  // Keyboard navigation (Arrow keys & Esc)
+  // Keyboard navigation (Arrow keys in tour mode; Escape is handled by NativeDialog)
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen || mode !== 'tour') return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        void finishTutorial()
-      } else if (mode === 'tour') {
-        if (e.key === 'ArrowRight' && step < steps.length - 1) {
-          setStep((s) => s + 1)
-        } else if (e.key === 'ArrowLeft' && step > 0) {
-          setStep((s) => s - 1)
-        }
+      if (e.key === 'ArrowRight' && step < steps.length - 1) {
+        setStep((s) => s + 1)
+      } else if (e.key === 'ArrowLeft' && step > 0) {
+        setStep((s) => s - 1)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, mode, step, steps.length, finishTutorial])
-
-  // Focus moves into the dialog, stays there, and returns to the opener on
-  // close. Escape is handled above (it also records the tutorial as seen).
-  const panelRef = useRef<HTMLDivElement>(null)
-  useDialogA11y(panelRef, onClose, { active: isOpen, closeOnEscape: false })
+  }, [isOpen, mode, step, steps.length])
 
   if (!isOpen) return null
 
   // 1. Initial Welcome Prompt Mode: Choose Tutorial Depth
   if (mode === 'prompt') {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md animate-in fade-in duration-200">
-        <div
-          ref={panelRef}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Choose a tutorial"
-          tabIndex={-1}
-          className="w-full max-w-lg rounded-2xl border border-sky-500/40 bg-[#0d131f] p-6 shadow-2xl space-y-5 text-slate-200 outline-none"
-        >
+      <NativeDialog
+        open={isOpen}
+        onClose={() => void finishTutorial()}
+        ariaLabel="Choose a tutorial"
+        className="w-full max-w-lg"
+      >
+        <div className="w-full rounded-2xl border border-sky-500/40 bg-[#0d131f] p-6 shadow-2xl space-y-5 text-slate-200 outline-none">
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/20 text-xs font-bold text-sky-400 border border-sky-500/30 shadow-inner">
               AM
@@ -279,20 +268,18 @@ export default function InteractiveTutorialModal({
             </span>
           </div>
         </div>
-      </div>
+      </NativeDialog>
     )
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-in fade-in duration-200">
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Tutorial"
-        tabIndex={-1}
-        className="flex flex-col w-full max-w-2xl max-h-[92vh] rounded-2xl border border-sky-500/30 bg-[#0d131f] shadow-2xl text-slate-200 overflow-hidden outline-none"
-      >
+    <NativeDialog
+      open={isOpen}
+      onClose={() => void finishTutorial()}
+      ariaLabel="Tutorial"
+      className="w-full max-w-2xl"
+    >
+      <div className="flex flex-col w-full max-h-[92vh] rounded-2xl border border-sky-500/30 bg-[#0d131f] shadow-2xl text-slate-200 overflow-hidden outline-none">
         {/* Header with Step Info & Depth Switcher */}
         <div className="flex items-center justify-between border-b border-ink-line px-6 py-4 bg-ink-soft/40 shrink-0 gap-3">
           <div className="flex items-center gap-3">
@@ -788,10 +775,12 @@ export default function InteractiveTutorialModal({
                     { title: 'Ch 09: Validating Behaviour', viewed: '60%', diff: 'Hard', pos: 2 },
                     { title: 'Ch 10: Building Abstractions', viewed: '100%', diff: 'Easy', pos: 3 },
                   ].map((ch, idx) => (
-                    <div
+                    <button
                       key={ch.title}
+                      type="button"
+                      aria-pressed={selectedTreeChapter === idx}
                       onClick={() => setSelectedTreeChapter(idx)}
-                      className={`ml-5 rounded-lg border px-3 py-2 transition-all flex items-center justify-between cursor-pointer ${
+                      className={`w-full text-left ml-5 rounded-lg border px-3 py-2 transition-all flex items-center justify-between cursor-pointer ${
                         selectedTreeChapter === idx
                           ? 'border-sky-500/50 bg-sky-900/30 text-slate-100'
                           : 'border-ink-line bg-ink/80 text-slate-300 hover:border-slate-600'
@@ -810,7 +799,7 @@ export default function InteractiveTutorialModal({
                         </div>
                         <span className="text-[0.625rem] font-mono text-slate-400">{ch.viewed}</span>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
 
@@ -1030,6 +1019,6 @@ export default function InteractiveTutorialModal({
           )}
         </div>
       </div>
-    </div>
+    </NativeDialog>
   )
 }

@@ -1,6 +1,6 @@
 import { dialogs } from '../components/dialogs'
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError, API_BASE } from '../api/client'
 import { getErrorMessage } from '../utils/errors'
 import { KnowledgeTree, type KnowledgeTreeNode } from '../components/KnowledgeTree'
@@ -1604,32 +1604,32 @@ function DeckList({
                 selected === d.id ? 'border-sky-500/40 bg-sky-500/5' : 'border-ink-line'
               }`}
             >
-              <button className="min-w-0 flex-1 text-left" onClick={() => onSelect(d.id)}>
-                <div className="flex items-center gap-2">
-                  <p className="font-medium text-slate-200">{d.name}</p>
+              <div className="min-w-0 flex-1 text-left">
+                <button
+                  type="button"
+                  onClick={() => onSelect(d.id)}
+                  className="flex items-center gap-2 text-left rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 cursor-pointer"
+                >
+                  <p className="font-medium text-slate-200 hover:text-white transition">{d.name}</p>
                   {d.parent_id && (
                     <span className="text-[0.625rem] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
                       subdeck
                     </span>
                   )}
-                </div>
-                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                  <span
-                    onClick={(e) => {
-                      if (onOpenCards) {
-                        e.stopPropagation()
-                        onOpenCards(d.id, d.name)
-                      }
-                    }}
-                    className={`chip ${
-                      onOpenCards
-                        ? 'hover:border-sky-400 hover:text-sky-300 hover:bg-sky-500/20 cursor-pointer transition'
-                        : ''
-                    }`}
-                    title={onOpenCards ? `Browse all ${d.card_count} cards in ${d.name}` : undefined}
-                  >
-                    {d.card_count} cards ↗
-                  </span>
+                </button>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  {onOpenCards ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCards(d.id, d.name)}
+                      className="chip hover:border-sky-400 hover:text-sky-300 hover:bg-sky-500/20 cursor-pointer transition"
+                      title={`Browse all ${d.card_count} cards in ${d.name}`}
+                    >
+                      {d.card_count} cards ↗
+                    </button>
+                  ) : (
+                    <span className="chip">{d.card_count} cards ↗</span>
+                  )}
                   {d.total_card_count !== undefined && d.total_card_count !== d.card_count && (
                     <span className="chip border-sky-500/40 text-sky-300">
                       {d.total_card_count} total (with subdecks)
@@ -1647,8 +1647,8 @@ function DeckList({
                   {d.stats && d.stats.total_cards > 0 && (
                     <CompactDeckDistributionBars stats={d.stats} />
                   )}
-                </p>
-              </button>
+                </div>
+              </div>
 
               <div className="flex flex-wrap items-center gap-3">
                 {onOpenCards && (
@@ -1667,72 +1667,57 @@ function DeckList({
                     <span>Browse Cards</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    navigate(`/review?deck=${d.id}`)
-                  }}
+                <Link
+                  to={`/review?deck=${d.id}`}
+                  onClick={(e) => e.stopPropagation()}
                   className="btn btn-primary text-xs px-2.5 py-1 font-semibold"
                   title={`Study ${d.name} and all its subdecks`}
                 >
                   Study
-                </button>
+                </Link>
 
                 {(d.total_card_count ?? d.card_count) > 0 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      navigate(`/tutor/deck/${d.id}`)
-                    }}
+                  <Link
+                    to={`/tutor/deck/${d.id}`}
+                    onClick={(e) => e.stopPropagation()}
                     className="btn border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 text-xs px-2.5 py-1 font-semibold transition cursor-pointer"
                     title={`Launch Jane Street Socratic Tutor on ${d.name}`}
                   >
                     Tutor
-                  </button>
+                  </Link>
                 )}
 
                 {d.card_count > 0 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      navigate(`/review?deck=${d.id}&persist=1`)
-                    }}
+                  <Link
+                    to={`/review?deck=${d.id}&persist=1`}
+                    onClick={(e) => e.stopPropagation()}
                     className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 hover:border-amber-400 transition shadow-sm"
                     title={`Persist reviewing ${d.name} until all cards are rated Easy`}
                   >
                     <span>{d.new_count > 0 && d.new_count < d.card_count ? 'Persist All' : 'Persist Review'}</span>
-                  </button>
+                  </Link>
                 )}
 
                 {d.card_count > 0 && d.new_count > 0 && d.new_count < d.card_count && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      navigate(`/review?deck=${d.id}&persist=1&unseen=1`)
-                    }}
+                  <Link
+                    to={`/review?deck=${d.id}&persist=1&unseen=1`}
+                    onClick={(e) => e.stopPropagation()}
                     className="flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-100 hover:bg-amber-500/30 hover:border-amber-400 transition shadow-sm"
                     title={`Persist reviewing only the ${d.new_count} unseen cards in ${d.name} until Easy`}
                   >
                     <span>Persist Unseen ({d.new_count})</span>
-                  </button>
+                  </Link>
                 )}
 
                 {d.card_count > 0 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      navigate(`/review?deck=${d.id}&run=all`)
-                    }}
+                  <Link
+                    to={`/review?deck=${d.id}&run=all`}
+                    onClick={(e) => e.stopPropagation()}
                     className="flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/10 px-2.5 py-1 text-xs font-semibold text-purple-200 hover:bg-purple-500/20 hover:border-purple-400 transition shadow-sm"
                     title={`Run all cards in ${d.name} consecutively, easiest to hardest. Thereafter, FSRS takes over.`}
                   >
                     <span>All Cards Run</span>
-                  </button>
+                  </Link>
                 )}
 
                 <button

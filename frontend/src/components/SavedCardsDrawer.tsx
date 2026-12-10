@@ -3,6 +3,7 @@ import { useState, useMemo, useEffect } from 'react'
 import type { SavedCardDraft } from '../utils/savedCardDrafts'
 import { getSavedDrafts, removeDraft, clearAllDrafts } from '../utils/savedCardDrafts'
 import { CodeEditor } from './CodeEditor'
+import { NativeDialog } from './NativeDialog'
 import { PanelEdgeHandle } from './PanelEdgeHandles'
 import { storage } from '../utils/storage'
 
@@ -80,18 +81,6 @@ export function SavedCardsDrawer({
     return () => window.removeEventListener('savedCardDraftsChanged', update)
   }, [isOpen])
 
-  // Close on Escape key
-  useEffect(() => {
-    if (!isOpen) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
-
   const draftsList = useMemo(() => {
     return Object.values(draftsMap).sort((a, b) => b.savedAt - a.savedAt)
   }, [draftsMap])
@@ -153,17 +142,16 @@ export function SavedCardsDrawer({
   if (!isOpen) return null
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm transition-opacity"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Saved for Later Drawer"
-      onClick={onClose}
+    <NativeDialog
+      open={isOpen}
+      onClose={onClose}
+      ariaLabel="Saved for Later Drawer"
+      variant="drawer"
+      className="max-w-[92vw]"
     >
       <div
         style={{ width: `${drawerWidth}px` }}
-        className="relative max-w-[92vw] h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200"
-        onClick={(e) => e.stopPropagation()}
+        className="relative max-w-[92vw] h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
       >
         <PanelEdgeHandle
           edge="left"
@@ -482,7 +470,7 @@ export function SavedCardsDrawer({
           </button>
         </div>
       </div>
-    </div>
+    </NativeDialog>
   )
 }
 

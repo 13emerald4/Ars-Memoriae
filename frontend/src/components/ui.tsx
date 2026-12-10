@@ -1,5 +1,5 @@
-import { useId, useRef, type ReactNode } from 'react'
-import { useDialogA11y } from '../hooks/useDialogA11y'
+import { useId, type ReactNode } from 'react'
+import { NativeDialog } from './NativeDialog'
 
 export function Spinner({ label }: { label?: string }) {
   return (
@@ -83,25 +83,11 @@ export function Modal({
   onClose: () => void
   children: ReactNode
 }) {
-  const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  useDialogA11y(panelRef, onClose)
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="w-full max-w-lg rounded-2xl border border-ink-line bg-ink-soft p-6 shadow-2xl space-y-4 outline-none"
-      >
+    <NativeDialog open={true} onClose={onClose} ariaLabelledBy={titleId} className="w-full max-w-lg">
+      <div className="w-full rounded-2xl border border-ink-line bg-ink-soft p-6 shadow-2xl space-y-4 outline-none">
         <div className="flex items-center justify-between border-b border-ink-line/80 pb-3">
           <h3 id={titleId} className="text-base font-bold text-slate-100">
             {title}
@@ -117,6 +103,6 @@ export function Modal({
         </div>
         <div>{children}</div>
       </div>
-    </div>
+    </NativeDialog>
   )
 }

@@ -10,6 +10,7 @@ import {
   type ReviewTopBarId,
 } from '../utils/workspaceModules'
 import { useWorkspace } from './WorkspaceContext'
+import { useVimiumMode } from '../hooks/useVimiumMode'
 
 const TOP_BAR_LABELS: Record<ReviewTopBarId, string> = {
   queueSummary: 'Queue & Study Modes',
@@ -32,6 +33,7 @@ export function WorkspaceCustomizerDrawer() {
     customizerOpen,
     setCustomizerOpen,
   } = useWorkspace()
+  const [vimiumMode, setVimiumMode] = useVimiumMode()
 
   if (!customizerOpen) return null
 
@@ -319,6 +321,37 @@ export function WorkspaceCustomizerDrawer() {
                   </div>
                 )
               })}
+            </div>
+          </section>
+
+          {/* 6. Browser Keyboard Extensions */}
+          <section aria-labelledby="ws-vimium-heading" className="border-t border-ink-line pt-5">
+            <h3 id="ws-vimium-heading" className="text-xs font-semibold text-slate-200 mb-3">
+              Vimium Compatibility
+            </h3>
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-ink-line bg-ink-soft/70 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <span className="block text-xs font-medium text-slate-100">Vimium-Friendly Mode</span>
+                <span className="block text-[0.6875rem] text-slate-400">
+                  Skip card-load auto-focus &amp; bare 1–4/Space hotkeys; use Alt+1–4 to grade
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={vimiumMode}
+                aria-label="Toggle Vimium-Friendly Mode"
+                onClick={() => setVimiumMode(!vimiumMode)}
+                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
+                  vimiumMode ? 'bg-sky-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                    vimiumMode ? 'translate-x-4 left-0.5' : 'translate-x-0 left-0.5'
+                  }`}
+                />
+              </button>
             </div>
           </section>
         </div>

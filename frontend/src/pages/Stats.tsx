@@ -13,6 +13,7 @@ import type {
   YieldPoint,
 } from '../api/types'
 import { formatBanked } from '../components/SessionTimer'
+import { NativeDialog } from '../components/NativeDialog'
 import { Empty, ErrorNote, Section, Spinner } from '../components/ui'
 
 export default function Stats() {
@@ -738,8 +739,13 @@ function Interference() {
 
       {/* Dentate Gyrus Pattern Separation Modal */}
       {activeDrillPair && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="relative flex flex-col w-full max-w-2xl max-h-[90vh] rounded-2xl border border-sky-500/40 bg-[#0f1728] text-slate-100 shadow-2xl overflow-hidden">
+        <NativeDialog
+          open={Boolean(activeDrillPair)}
+          onClose={() => setActiveDrillPair(null)}
+          ariaLabel="Dentate Gyrus Pattern Separation Drill"
+          className="w-full max-w-2xl"
+        >
+          <div className="relative flex flex-col w-full max-h-[90vh] rounded-2xl border border-sky-500/40 bg-[#0f1728] text-slate-100 shadow-2xl overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-ink-line/80 bg-[#142034] px-5 py-3.5">
               <div className="flex items-center gap-2.5">
@@ -861,7 +867,7 @@ function Interference() {
               </button>
             </div>
           </div>
-        </div>
+        </NativeDialog>
       )}
     </Section>
   )

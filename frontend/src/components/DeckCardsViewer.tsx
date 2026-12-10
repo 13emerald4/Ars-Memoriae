@@ -1,6 +1,6 @@
 import { dialogs } from './dialogs'
 import { useEffect, useState, useMemo, useCallback, useRef, useDeferredValue, useOptimistic, useTransition } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Deck, DeckDocumentOut, DeckStats, Lesson, QueueItem } from '../api/types'
 import { CodeEditor } from './CodeEditor'
@@ -96,7 +96,6 @@ export function DeckCardsViewer({
   codeLanguage = 'typescript',
   allDecks: propDecks,
 }: DeckCardsViewerProps) {
-  const navigate = useNavigate()
   const [cards, setCards] = useState<QueueItem[]>([])
   const [optimisticCards, applyOptimisticCards] = useOptimistic<
     QueueItem[],
@@ -662,8 +661,7 @@ export function DeckCardsViewer({
     return (
       <div key={node.id} className="space-y-0.5">
         <div
-          onClick={() => handleSelectDeckFromDropdown(node.id, node.title)}
-          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl transition cursor-pointer text-xs group ${
+          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl transition text-xs group ${
             isCurrent
               ? 'bg-sky-950/80 border border-sky-500/60 text-white shadow-md ring-1 ring-sky-500/30'
               : 'hover:bg-[#1a2233] text-slate-200 border border-transparent'
@@ -685,6 +683,7 @@ export function DeckCardsViewer({
                 }}
                 className="w-4 h-4 flex items-center justify-center rounded hover:bg-slate-700/50 text-slate-400 hover:text-sky-300 transition shrink-0"
                 title={isExpanded ? 'Collapse subdecks' : 'Expand subdecks'}
+                aria-label={isExpanded ? `Collapse ${node.title}` : `Expand ${node.title}`}
               >
                 <span className="text-[0.625rem] select-none">{isExpanded ? '▼' : '▶'}</span>
               </button>
@@ -692,18 +691,24 @@ export function DeckCardsViewer({
               <span className="w-4 shrink-0" />
             )}
 
-            {/* Deck Icon [T] styled like Image 1 */}
-            <span className="w-4 h-4 rounded flex items-center justify-center text-[0.625rem] font-bold border border-amber-500/50 bg-amber-500/20 text-amber-300 shrink-0 select-none">
-              T
-            </span>
+            <button
+              type="button"
+              onClick={() => handleSelectDeckFromDropdown(node.id, node.title)}
+              className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+            >
+              {/* Deck Icon [T] styled like Image 1 */}
+              <span className="w-4 h-4 rounded flex items-center justify-center text-[0.625rem] font-bold border border-amber-500/50 bg-amber-500/20 text-amber-300 shrink-0 select-none">
+                T
+              </span>
 
-            <span className="font-medium truncate group-hover:text-white transition select-none">
-              {node.title}
-            </span>
+              <span className="font-medium truncate group-hover:text-white transition select-none">
+                {node.title}
+              </span>
 
-            <span className="text-[0.6875rem] font-mono text-slate-400 shrink-0">
-              ({node.elementCount})
-            </span>
+              <span className="text-[0.6875rem] font-mono text-slate-400 shrink-0">
+                ({node.elementCount})
+              </span>
+            </button>
           </div>
 
           {/* Progression Bars in Dropdown Menu */}
@@ -834,17 +839,14 @@ export function DeckCardsViewer({
           <div className="flex items-center gap-2">
             {activeDeckId && (
               <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose()
-                    navigate(`/tutor/deck/${activeDeckId}`)
-                  }}
+                <Link
+                  to={`/tutor/deck/${activeDeckId}`}
+                  onClick={onClose}
                   className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-emerald-500/40 bg-emerald-950/40 hover:bg-emerald-900/50 text-emerald-200 transition cursor-pointer shadow-sm"
                   title="Launch Jane Street Socratic Tutor for this deck"
                 >
                   <span>Deck Tutor</span>
-                </button>
+                </Link>
                 <button
                   type="button"
                   disabled={autoPalacing}
@@ -1047,11 +1049,9 @@ export function DeckCardsViewer({
                 const cardComments = loadCardComments(card.id)
 
                 return (
-                  <button
+                  <div
                     key={card.id}
-                    type="button"
-                    onClick={() => setSelectedCardId(card.id)}
-                    className={`group w-full text-left p-2.5 rounded-xl transition cursor-pointer flex flex-col gap-1.5 ${
+                    className={`group w-full text-left p-2.5 rounded-xl transition flex flex-col gap-1.5 ${
                       isSelected
                         ? 'bg-sky-950/60 border border-sky-500/60 shadow-md ring-1 ring-sky-500/30'
                         : 'hover:bg-[#181f2e] border border-transparent text-slate-300'
@@ -1060,33 +1060,43 @@ export function DeckCardsViewer({
                     <div className="flex items-center justify-between gap-1.5 min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0 flex-1">
                         <span className="font-mono text-[0.625rem] text-slate-500 shrink-0">#{idx + 1}</span>
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                        <div
+                          className={`flex items-center gap-0.5 transition-opacity shrink-0 ${
+                            isSelected
+                              ? 'visible opacity-100'
+                              : 'invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100'
+                          }`}
+                        >
                           {idx > 0 && (
-                            <span
-                              role="button"
-                              tabIndex={0}
+                            <button
+                              type="button"
                               onClick={(e) => handleMoveCard(e, card.id, 'up')}
                               className="text-slate-400 hover:text-sky-300 px-0.5 py-0.2 text-[0.5rem] hover:bg-slate-700/60 rounded cursor-pointer leading-none select-none"
                               title="Move card up"
+                              aria-label={`Move ${cardTitle} up`}
                             >
                               ▲
-                            </span>
+                            </button>
                           )}
                           {idx < filteredCards.length - 1 && (
-                            <span
-                              role="button"
-                              tabIndex={0}
+                            <button
+                              type="button"
                               onClick={(e) => handleMoveCard(e, card.id, 'down')}
                               className="text-slate-400 hover:text-sky-300 px-0.5 py-0.2 text-[0.5rem] hover:bg-slate-700/60 rounded cursor-pointer leading-none select-none"
                               title="Move card down"
+                              aria-label={`Move ${cardTitle} down`}
                             >
                               ▼
-                            </span>
+                            </button>
                           )}
                         </div>
-                        <span className="font-semibold text-xs text-slate-100 truncate">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCardId(card.id)}
+                          className="font-semibold text-xs text-slate-100 truncate text-left flex-1 min-w-0 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+                        >
                           {cardTitle}
-                        </span>
+                        </button>
                         {cardComments.length > 0 && (
                           <span
                             className="shrink-0 flex items-center gap-0.5 px-1 py-0.2 rounded-full bg-sky-950/70 text-sky-300 border border-sky-500/40 text-[0.5625rem] font-mono"
@@ -1100,10 +1110,7 @@ export function DeckCardsViewer({
                       {/* Right side: High level short comment & Active badge */}
                       <div className="flex items-center gap-1 shrink-0">
                         {editingShortCommentCardId === card.id ? (
-                          <div
-                            className="flex items-center gap-1 z-10"
-                            onClick={(e) => e.stopPropagation()}
-                          >
+                          <div className="flex items-center gap-1 z-10">
                             <input
                               type="text"
                               autoFocus
@@ -1127,51 +1134,52 @@ export function DeckCardsViewer({
                             />
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleSaveShortComment(card.id, editingShortCommentText)
-                              }}
+                              onClick={() => handleSaveShortComment(card.id, editingShortCommentText)}
                               className="px-1 py-0.5 rounded bg-amber-600/80 hover:bg-amber-600 text-[0.5625rem] text-white font-medium cursor-pointer"
                               title="Save comment (Enter)"
+                              aria-label="Save short comment"
                             >
                               ✓
                             </button>
                             {Boolean(shortComments[card.id]) && (
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleSaveShortComment(card.id, '')
-                                }}
+                                onClick={() => handleSaveShortComment(card.id, '')}
                                 className="px-1 py-0.5 rounded bg-rose-950/60 hover:bg-rose-900 border border-rose-500/30 text-[0.5625rem] text-rose-300 cursor-pointer"
                                 title="Clear comment"
+                                aria-label="Clear short comment"
                               >
                                 ✕
                               </button>
                             )}
                           </div>
                         ) : shortComments[card.id] ? (
-                          <span
-                            onClick={(e) => {
-                              e.stopPropagation()
+                          <button
+                            type="button"
+                            onClick={() => {
                               setEditingShortCommentCardId(card.id)
                               setEditingShortCommentText(shortComments[card.id] || '')
                             }}
                             className="px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 text-[0.625rem] font-medium max-w-[130px] truncate cursor-pointer transition flex items-center gap-1 shadow-sm"
                             title={`Click to edit comment: "${shortComments[card.id]}"`}
+                            aria-label={`Edit short comment: ${shortComments[card.id]}`}
                           >
                             <span className="truncate">{shortComments[card.id]}</span>
-                          </span>
+                          </button>
                         ) : (
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
+                            onClick={() => {
                               setEditingShortCommentCardId(card.id)
                               setEditingShortCommentText('')
                             }}
-                            className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-amber-300 text-[0.625rem] px-1.5 py-0.5 rounded hover:bg-[#1f293d] border border-ink-line/60 transition cursor-pointer flex items-center gap-0.5"
+                            className={`text-slate-400 hover:text-amber-300 text-[0.625rem] px-1.5 py-0.5 rounded hover:bg-[#1f293d] border border-ink-line/60 transition cursor-pointer flex items-center gap-0.5 ${
+                              isSelected
+                                ? 'visible opacity-100'
+                                : 'invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 focus-visible:visible focus-visible:opacity-100'
+                            }`}
                             title="Add short comment to card"
+                            aria-label={`Add short comment to ${cardTitle}`}
                           >
                            <span>+</span>
                           </button>
@@ -1185,7 +1193,11 @@ export function DeckCardsViewer({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-1.5 text-[0.625rem]">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCardId(card.id)}
+                      className="flex items-center justify-between gap-1.5 text-[0.625rem] text-left w-full cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         {isCode ? (
                           <span className="px-1.5 py-0.2 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-medium">
@@ -1243,8 +1255,8 @@ export function DeckCardsViewer({
                       </div>
 
                       <CompactCardProgressionBar card={card} className="shrink-0 ml-auto" />
-                    </div>
-                  </button>
+                    </button>
+                  </div>
                 )
               })}
             </div>
@@ -1300,7 +1312,8 @@ export function DeckCardsViewer({
                       </h2>
 
                       {shortComments[selectedCard.id] && (
-                        <span
+                        <button
+                          type="button"
                           onClick={() => {
                             setEditingShortCommentCardId(selectedCard.id)
                             setEditingShortCommentText(shortComments[selectedCard.id] || '')
@@ -1309,7 +1322,7 @@ export function DeckCardsViewer({
                           title="Click to edit short comment"
                         >
                           <span>{shortComments[selectedCard.id]}</span>
-                        </span>
+                        </button>
                       )}
 
                       {/* Comments Trigger Button Immediately to the Right of Card Title */}
@@ -1394,10 +1407,11 @@ export function DeckCardsViewer({
                                       <button
                                         type="button"
                                         onClick={() => handleDeleteComment(comment.id)}
-                                        className="opacity-0 group-hover:opacity-100 text-rose-400 hover:text-rose-300 transition text-[0.6875rem] cursor-pointer"
+                                        className="invisible opacity-0 group-hover:visible group-hover:opacity-100 focus-visible:visible focus-visible:opacity-100 text-rose-400 hover:text-rose-300 transition text-[0.6875rem] cursor-pointer"
                                         title="Delete comment"
+                                        aria-label="Delete comment"
                                       >
-                                        
+                                        ✕
                                       </button>
                                     </div>
                                     <div className="text-slate-200 whitespace-pre-wrap text-[0.6875rem] leading-relaxed break-words">
@@ -1425,7 +1439,8 @@ export function DeckCardsViewer({
                           title="Previous card (←)"
                           className="px-1.5 py-1 rounded-md text-xs font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
                         >
-                          ←
+                          <span className="sr-only">Prev</span>
+                          <span aria-hidden="true">←</span>
                         </button>
                         <span className="px-1.5 text-[0.6875rem] font-mono tabular-nums text-slate-400 select-none">
                           {selectedCardIndex + 1}/{filteredCards.length}
@@ -1443,17 +1458,14 @@ export function DeckCardsViewer({
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose()
-                        navigate(`/tutor/card/${selectedCard.id}`)
-                      }}
+                    <Link
+                      to={`/tutor/card/${selectedCard.id}`}
+                      onClick={onClose}
                       className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-semibold whitespace-nowrap transition cursor-pointer"
                       title="Drill this card's subskills in the Jane Street Socratic Tutor"
                     >
                       <span>Drill in Tutor</span>
-                    </button>
+                    </Link>
 
                     <button
                       type="button"

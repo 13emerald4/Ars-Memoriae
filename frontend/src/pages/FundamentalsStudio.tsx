@@ -19,6 +19,7 @@ import {
   CONCORDANCE_ENABLED_STORAGE_KEY,
   getStoredConcordanceEnabled,
 } from '../components/ConcordanceReader'
+import { NativeDialog } from '../components/NativeDialog'
 import { ErrorNote, Spinner } from '../components/ui'
 import {
   READING_MODES,
@@ -1006,8 +1007,13 @@ export default function FundamentalsStudio() {
 
       {/* ALL QUESTIONS OVERVIEW MODAL */}
       {showAllQuestions && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-2xl border border-sky-500/40 bg-[#0d131f] shadow-2xl overflow-hidden">
+        <NativeDialog
+          open={showAllQuestions}
+          onClose={() => setShowAllQuestions(false)}
+          ariaLabel="All Questions, Every Chapter"
+          className="w-full max-w-3xl"
+        >
+          <div className="w-full max-h-[88vh] flex flex-col rounded-2xl border border-sky-500/40 bg-[#0d131f] shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between border-b border-sky-500/30 bg-[#121927] px-6 py-4">
               <div className="flex items-center gap-2.5">
                 <div>
@@ -1033,7 +1039,7 @@ export default function FundamentalsStudio() {
                 onChange={(e) => setAllQuestionsSearch(e.target.value)}
                 placeholder="Search by title, category or tag…"
                 className="w-full rounded-xl border border-sky-500/30 bg-[#0d131f] px-4 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
-                autoFocus
+                data-autofocus
               />
             </div>
 
@@ -1086,7 +1092,7 @@ export default function FundamentalsStudio() {
               ))}
             </div>
           </div>
-        </div>
+        </NativeDialog>
       )}
 
       {/* FULLSCREEN FOCUS READING OVERLAY */}
