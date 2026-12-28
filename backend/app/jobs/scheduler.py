@@ -21,13 +21,25 @@ def start() -> AsyncIOScheduler:
         return _scheduler
     sched = AsyncIOScheduler(timezone="UTC")
     sched.add_job(
-        run_for_all_users, CronTrigger(hour=3, minute=30, timezone="UTC"), id="fsrs_optimize"
+        run_for_all_users,
+        CronTrigger(hour=3, minute=30, timezone="UTC"),
+        id="fsrs_optimize",
+        max_instances=1,
+        coalesce=True,
     )
     sched.add_job(
-        evict_stale_cache, CronTrigger(hour=4, minute=0, timezone="UTC"), id="cache_eviction"
+        evict_stale_cache,
+        CronTrigger(hour=4, minute=0, timezone="UTC"),
+        id="cache_eviction",
+        max_instances=1,
+        coalesce=True,
     )
     sched.add_job(
-        release_next_extracts, IntervalTrigger(minutes=30, timezone="UTC"), id="ir_release"
+        release_next_extracts,
+        IntervalTrigger(minutes=30, timezone="UTC"),
+        id="ir_release",
+        max_instances=1,
+        coalesce=True,
     )
     sched.start()
     _scheduler = sched

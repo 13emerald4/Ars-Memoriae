@@ -26,9 +26,9 @@ def _find_entrypoint(code: str) -> tuple[str, bool]:
     for node in ast.iter_child_nodes(tree):
         if isinstance(node, ast.ClassDef) and node.name == "Solution":
             for item in node.body:
-                if isinstance(item, ast.FunctionDef) and not item.name.startswith("__"):
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith("__"):
                     return (item.name, True)
-        elif isinstance(node, ast.FunctionDef) and not node.name.startswith("__"):
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("__"):
             return (node.name, False)
 
     return ("", False)
@@ -60,61 +60,67 @@ def _run_student_tests(glob: dict[str, Any], test_code: str) -> tuple[list[dict]
     if not test_code or not test_code.strip():
         return student_tests, 0, 0
 
+    old_stdout = sys.stdout
+    buf = io.StringIO()
+    sys.stdout = buf
     try:
-        compiled_test = compile(test_code, "<student_tests>", "exec")
-        exec(compiled_test, glob)
-    except Exception:
-        err = traceback.format_exc().strip().split("\n")[-1]
-        student_tests.append({
-            "test_name": "Test Suite Syntax / Execution",
-            "passed": False,
-            "error": err,
-            "runtime_ms": 0.0,
-        })
-        return student_tests, 0, 1
+        try:
+            compiled_test = compile(test_code, "<student_tests>", "exec")
+            exec(compiled_test, glob)
+        except Exception:
+            err = traceback.format_exc().strip().split("\n")[-1]
+            student_tests.append({
+                "test_name": "Test Suite Syntax / Execution",
+                "passed": False,
+                "error": err,
+                "runtime_ms": 0.0,
+            })
+            return student_tests, 0, 1
 
-    import unittest
-    suite = unittest.TestSuite()
-    loader = unittest.TestLoader()
-    for obj in list(glob.values()):
-        if isinstance(obj, type) and issubclass(obj, unittest.TestCase) and obj is not unittest.TestCase:
-            suite.addTests(loader.loadTestsFromTestCase(obj))
+        import unittest
+        suite = unittest.TestSuite()
+        loader = unittest.TestLoader()
+        for obj in list(glob.values()):
+            if isinstance(obj, type) and issubclass(obj, unittest.TestCase) and obj is not unittest.TestCase:
+                suite.addTests(loader.loadTestsFromTestCase(obj))
 
-    if suite.countTestCases() > 0:
-        for test in suite:
-            test_name = test._testMethodName
-            t_start = time.perf_counter()
-            res = unittest.TestResult()
-            test.run(res)
-            t_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
-            if res.wasSuccessful():
-                student_tests.append({
-                    "test_name": test_name,
-                    "passed": True,
-                    "error": None,
-                    "runtime_ms": t_ms,
-                })
-                student_passed_count += 1
-            else:
-                err_line = ""
-                if res.failures:
-                    err_line = res.failures[0][1].strip().split("\n")[-1]
-                elif res.errors:
-                    err_line = res.errors[0][1].strip().split("\n")[-1]
-                student_tests.append({
-                    "test_name": test_name,
-                    "passed": False,
-                    "error": err_line or "Assertion failed",
-                    "runtime_ms": t_ms,
-                })
-    else:
-        student_tests.append({
-            "test_name": "Top-level Test Execution",
-            "passed": True,
-            "error": None,
-            "runtime_ms": 1.0,
-        })
-        student_passed_count = 1
+        if suite.countTestCases() > 0:
+            for test in suite:
+                test_name = test._testMethodName
+                t_start = time.perf_counter()
+                res = unittest.TestResult()
+                test.run(res)
+                t_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+                if res.wasSuccessful():
+                    student_tests.append({
+                        "test_name": test_name,
+                        "passed": True,
+                        "error": None,
+                        "runtime_ms": t_ms,
+                    })
+                    student_passed_count += 1
+                else:
+                    err_line = ""
+                    if res.failures:
+                        err_line = res.failures[0][1].strip().split("\n")[-1]
+                    elif res.errors:
+                        err_line = res.errors[0][1].strip().split("\n")[-1]
+                    student_tests.append({
+                        "test_name": test_name,
+                        "passed": False,
+                        "error": err_line or "Assertion failed",
+                        "runtime_ms": t_ms,
+                    })
+        else:
+            student_tests.append({
+                "test_name": "Top-level Test Execution",
+                "passed": True,
+                "error": None,
+                "runtime_ms": 1.0,
+            })
+            student_passed_count = 1
+    finally:
+        sys.stdout = old_stdout
 
     return student_tests, student_passed_count, len(student_tests)
 
@@ -324,16 +330,19 @@ def main() -> None:
     total_runtime = (time.perf_counter() - total_start) * 1000.0
 
     sys.stdout.write(
-        json.dumps({
-            "status": overall_status if (passed_count == len(test_cases) and st_all_passed) else (overall_status or "Wrong Answer"),
-            "passed_count": passed_count,
-            "total_count": len(test_cases),
-            "runtime_ms": round(total_runtime, 2),
-            "results": results,
-            "student_tests": st_tests,
-            "student_passed_count": st_passed,
-            "student_total_count": st_total,
-        })
+        json.dumps(
+            {
+                "status": overall_status if (passed_count == len(test_cases) and st_all_passed) else (overall_status or "Wrong Answer"),
+                "passed_count": passed_count,
+                "total_count": len(test_cases),
+                "runtime_ms": round(total_runtime, 2),
+                "results": results,
+                "student_tests": st_tests,
+                "student_passed_count": st_passed,
+                "student_total_count": st_total,
+            },
+            default=repr,
+        )
     )
 
 

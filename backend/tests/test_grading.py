@@ -161,7 +161,7 @@ class TestEscalation:
 
     @staticmethod
     def _service(responses):
-        svc = GradingService("qwen2.5-coder:3b", "qwen2.5-coder:7b")
+        svc = GradingService("qwen3.5:4b", "qwen2.5-coder:7b")
         calls = []
 
         async def fake_generate(prompt, model=None, schema=None, **kwargs):
@@ -175,9 +175,9 @@ class TestEscalation:
     async def test_confident_grade_stays_on_the_small_model(self):
         svc = self._service(['{"score":85,"confidence":0.92,"reasoning":"ok"}'])
         result = await svc.grade_with_escalation("f", "b", "a", "short_answer")
-        assert svc.calls == ["qwen2.5-coder:3b"]
+        assert svc.calls == ["qwen3.5:4b"]
         assert result["escalated"] is False
-        assert result["model_used"] == "qwen2.5-coder:3b"
+        assert result["model_used"] == "qwen3.5:4b"
         assert result["score"] == 85
         assert result["grade"] == "good"
 
@@ -187,7 +187,7 @@ class TestEscalation:
             '{"score":80,"confidence":0.9,"reasoning":"sure"}',
         ])
         result = await svc.grade_with_escalation("f", "b", "a", "short_answer")
-        assert svc.calls == ["qwen2.5-coder:3b", "qwen2.5-coder:7b"]
+        assert svc.calls == ["qwen3.5:4b", "qwen2.5-coder:7b"]
         assert result["escalated"] is True
         assert result["model_used"] == "qwen2.5-coder:7b"
         assert result["score"] == 80
@@ -273,9 +273,11 @@ class TestEscalation:
     def test_models_off_the_allowlist_fall_back_to_the_default(self):
         from app.core.config import settings
 
-        for name in ("llama3:70b-test", "mock", "some-model", ""):
+        for name in ("llama3:70b-test", "mock", "some-model", "", "qwen2.5-coder:3b", "gemma4:e4b"):
             assert GradingService(name).model == settings.default_grading_model
-        assert GradingService("qwen2.5-coder:3b").model == "qwen2.5-coder:3b"
+        assert GradingService("qwen3.5:4b").model == "qwen3.5:4b"
+        assert GradingService("qwen2.5-coder:7b").model == "qwen2.5-coder:7b"
+        assert GradingService("qwen3.5:9b").model == "qwen3.5:9b"
 
 
 class TestScoring:
@@ -475,7 +477,7 @@ class TestReviewIntegration:
         monkeypatch.setattr(review_router.GradingService, "grade_with_escalation", fake_grade)
         me = (await auth_client.patch("/api/me", json={"llm_grading_consent": True})).json()
         own = me["grading_model"]
-        other = "qwen2.5-coder:3b" if own != "qwen2.5-coder:3b" else "qwen2.5-coder:1.5b"
+        other = "qwen3.5:4b" if own != "qwen3.5:4b" else "qwen3.5:9b"
         deck_id = (await auth_client.post("/api/decks", json={"name": "Recache"})).json()["id"]
         note = (
             await auth_client.post(
@@ -646,7 +648,7 @@ class TestWeaknessMemory:
 
         async def fake_grade(self, **kwargs):
             captured.update(kwargs)
-            return {
+            item = {
                 "score": 95,
                 "grade": "easy",
                 "confidence": 0.95,
@@ -656,6 +658,15 @@ class TestWeaknessMemory:
                 "model_used": "qwen2.5-coder:7b",
                 "escalated": False,
             }
+            if kwargs.get("grade_scope") == "solution_and_tests":
+                return {
+                    "solution": dict(item),
+                    "tests": dict(item),
+                    "confidence": 0.95,
+                    "model_used": "qwen2.5-coder:7b",
+                    "escalated": False,
+                }
+            return item
 
         monkeypatch.setattr(
             review_router.GradingService, "grade_with_escalation", fake_grade, raising=True
@@ -734,7 +745,7 @@ class TestSandboxReviewGrounding:
         from app.core.config import Settings
 
         s = Settings(_env_file=None)
-        assert s.default_grading_model == "qwen2.5-coder:3b"
+        assert s.default_grading_model == "qwen3.5:4b"
         assert s.escalation_grading_model == "qwen2.5-coder:7b"
         assert s.escalation_grading_model != s.default_grading_model
 
@@ -927,6 +938,7 @@ class TestAntigravityGenerate:
     async def test_generate_antigravity_retries_on_empty_conversation_id(self, monkeypatch):
         import asyncio
         import json
+
         from app.services import grading_service
 
         calls = 0
@@ -972,10 +984,10 @@ class TestAntigravityGenerate:
 
         svc = GradingService(
             base_url="http://localhost:11434",
-            model="antigravity:gpt-oss-120b-medium",
+            model="antigravity:gemini-helium-medium",
             allow_antigravity=True,
         )
-        out = await svc._generate_antigravity("grade this", "antigravity:gpt-oss-120b-medium")
+        out = await svc._generate_antigravity("grade this", "antigravity:gemini-helium-medium")
         assert out == '{"score": 95}'
         assert calls == 2
 
@@ -991,6 +1003,7 @@ class TestLlmPullEndpoint:
     @pytest.mark.asyncio
     async def test_pull_succeeds_for_allowed_model(self, auth_client, monkeypatch):
         import httpx
+
         from app.routers import llm as llm_router
 
         pull_calls: list[dict] = []

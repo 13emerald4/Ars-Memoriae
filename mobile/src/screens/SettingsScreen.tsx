@@ -81,7 +81,9 @@ export function SettingsScreen({ onOpenPairing }: SettingsScreenProps) {
             <View style={styles.row}>
               <Text style={styles.rowLabel}>Auth Token</Text>
               <Text style={styles.rowValue}>
-                {config.token.slice(0, 12)}...{config.token.slice(-6)}
+                {config.token.length >= 8
+                  ? `••••••${config.token.slice(-4)}`
+                  : '••••••'}
               </Text>
             </View>
 
@@ -142,7 +144,7 @@ export function SettingsScreen({ onOpenPairing }: SettingsScreenProps) {
             • <Text style={styles.bold}>FastAPI WebSocket Hub</Text>: Broadcasts card reviews, queue updates, and deck changes over LAN with sub-second latency.
           </Text>
           <Text style={styles.infoPoint}>
-            • <Text style={styles.bold}>Offline-First Ledger</Text>: Reviews conducted on cellular or offline are cached locally in SQLite and flushed automatically upon reconnection.
+            • <Text style={styles.bold}>Offline-First Ledger</Text>: Reviews conducted on cellular or offline are cached locally in device storage and flushed automatically upon reconnection.
           </Text>
           <Text style={styles.infoPoint}>
             • <Text style={styles.bold}>Deterministic FSRS</Text>: Identical spaced repetition interval scheduling guaranteed across mobile and desktop.

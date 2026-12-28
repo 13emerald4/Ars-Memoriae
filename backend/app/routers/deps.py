@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.netutil import is_local_request
 from app.core.security import SCOPE_FULL, TokenClaims, decode_token
 from app.db import get_db
-from app.models import User
+from app.models import Card, Deck, Extract, Source, User
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -105,3 +105,39 @@ def parse_uuid(value: str, field: str = "id") -> uuid.UUID:
         return uuid.UUID(str(value))
     except (ValueError, AttributeError, TypeError):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"invalid {field}") from None
+
+
+async def owned_deck(db: AsyncSession, user: User, deck_id: uuid.UUID) -> Deck:
+    deck = await db.get(Deck, deck_id)
+    if deck is None or deck.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "deck not found")
+    return deck
+
+
+async def owned_card(db: AsyncSession, user: User, card_id: uuid.UUID) -> Card:
+    card = await db.get(Card, card_id)
+    if card is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
+    deck = await db.get(Deck, card.deck_id)
+    if deck is None or deck.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
+    return card
+
+
+async def owned_source(
+    db: AsyncSession, user: User, source_id: uuid.UUID, detail: str = "source not found"
+) -> Source:
+    source = await db.get(Source, source_id)
+    if source is None or source.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail)
+    return source
+
+
+async def owned_extract(db: AsyncSession, user: User, extract_id: uuid.UUID) -> tuple[Extract, Source]:
+    extract = await db.get(Extract, extract_id)
+    if extract is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "extract not found")
+    source = await db.get(Source, extract.source_id)
+    if source is None or source.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "extract not found")
+    return extract, source

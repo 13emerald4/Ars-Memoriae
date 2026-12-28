@@ -76,27 +76,33 @@ async def test_solution_and_tests_receive_independent_scores_and_grades(auth_cli
 
     async def fake_grade(self, **kwargs):
         calls.append(dict(kwargs))
-        if kwargs.get("grade_scope") == "tests":
+        if kwargs.get("grade_scope") == "solution_and_tests":
             return {
-                "score": 35,
-                "grade": "again",
+                "solution": {
+                    "score": 95,
+                    "grade": "easy",
+                    "confidence": 0.96,
+                    "matched_points": ["Correct clamp logic"],
+                    "missed_points": [],
+                    "reasoning": "Exact solution logic.",
+                    "model_used": "qwen2.5-coder:7b",
+                    "escalated": False,
+                },
+                "tests": {
+                    "score": 35,
+                    "grade": "again",
+                    "confidence": 0.9,
+                    "matched_points": ["Tested one happy path"],
+                    "missed_points": ["Missing lower/upper bounds"],
+                    "reasoning": "Missing boundary checks.",
+                    "model_used": "qwen2.5-coder:7b",
+                    "escalated": False,
+                },
                 "confidence": 0.9,
-                "matched_points": ["Tested one happy path"],
-                "missed_points": ["Missing lower/upper bounds"],
-                "reasoning": "Missing boundary checks.",
                 "model_used": "qwen2.5-coder:7b",
                 "escalated": False,
             }
-        return {
-            "score": 95,
-            "grade": "easy",
-            "confidence": 0.96,
-            "matched_points": ["Correct clamp logic"],
-            "missed_points": [],
-            "reasoning": "Exact solution logic.",
-            "model_used": "qwen2.5-coder:7b",
-            "escalated": False,
-        }
+        raise AssertionError(f"Expected single dual grading call, got {kwargs.get('grade_scope')}")
 
     monkeypatch.setattr(
         review_router.GradingService, "grade_with_escalation", fake_grade, raising=True
@@ -121,7 +127,7 @@ async def test_solution_and_tests_receive_independent_scores_and_grades(auth_cli
     assert resp.status_code == 200, resp.text
     data = resp.json()
 
-    assert [c.get("grade_scope") for c in calls] == ["solution", "tests"]
+    assert [c.get("grade_scope") for c in calls] == ["solution_and_tests"]
     assert data["solution_score"] == 95
     assert data["solution_grade"] == "easy"
     assert data["solution_reasoning"] == "Exact solution logic."
@@ -135,9 +141,8 @@ async def test_solution_and_tests_receive_independent_scores_and_grades(auth_cli
 
 
 def _scoped_fake(calls: list[dict], *, solution: tuple[int, str, str], tests: tuple[int, str, str]):
-    async def fake_grade(self, **kwargs):
-        calls.append(dict(kwargs))
-        score, grade, reasoning = tests if kwargs.get("grade_scope") == "tests" else solution
+    def _pack(pair: tuple[int, str, str]) -> dict:
+        score, grade, reasoning = pair
         return {
             "score": score,
             "grade": grade,
@@ -148,6 +153,18 @@ def _scoped_fake(calls: list[dict], *, solution: tuple[int, str, str], tests: tu
             "model_used": "qwen2.5-coder:7b",
             "escalated": False,
         }
+
+    async def fake_grade(self, **kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("grade_scope") == "solution_and_tests":
+            return {
+                "solution": _pack(solution),
+                "tests": _pack(tests),
+                "confidence": 0.95,
+                "model_used": "qwen2.5-coder:7b",
+                "escalated": False,
+            }
+        return _pack(tests if kwargs.get("grade_scope") == "tests" else solution)
 
     return fake_grade
 
@@ -183,9 +200,9 @@ async def test_unchanged_starter_tests_are_still_graded(auth_client, monkeypatch
     assert resp.status_code == 200, resp.text
     data = resp.json()
 
-    assert [c.get("grade_scope") for c in calls] == ["solution", "tests"]
-    # The grader is told the tests were left as the starter stub.
-    assert "unchanged starter stub" in calls[1]["execution_summary"]
+    assert [c.get("grade_scope") for c in calls] == ["solution_and_tests"]
+    # The grader is told the tests were left as the starter stub inside tests_execution_summary.
+    assert "unchanged starter stub" in calls[0]["tests_execution_summary"]
     assert data["solution_score"] == 92
     assert data["solution_reasoning"] == "Clean solution."
     assert data["tests_score"] == 20
@@ -341,24 +358,29 @@ async def test_editing_tests_invalidates_cache_and_regrades_both_axes(auth_clien
 
     async def fake_grade(self, **kwargs):
         calls.append(dict(kwargs))
-        if kwargs.get("grade_scope") == "tests":
-            return {
-                "score": 88 if "boundary" in (kwargs.get("test_code") or "") else 40,
-                "grade": "good" if "boundary" in (kwargs.get("test_code") or "") else "hard",
+        has_boundary = "boundary" in (kwargs.get("test_code") or "")
+        return {
+            "solution": {
+                "score": 90,
+                "grade": "easy",
+                "confidence": 0.95,
+                "matched_points": [],
+                "missed_points": [],
+                "reasoning": "Sol evaluation.",
+                "model_used": "qwen2.5-coder:7b",
+                "escalated": False,
+            },
+            "tests": {
+                "score": 88 if has_boundary else 40,
+                "grade": "good" if has_boundary else "hard",
                 "confidence": 0.9,
                 "matched_points": [],
                 "missed_points": [],
                 "reasoning": "Test evaluation.",
                 "model_used": "qwen2.5-coder:7b",
                 "escalated": False,
-            }
-        return {
-            "score": 90,
-            "grade": "easy",
-            "confidence": 0.95,
-            "matched_points": [],
-            "missed_points": [],
-            "reasoning": "Sol evaluation.",
+            },
+            "confidence": 0.9,
             "model_used": "qwen2.5-coder:7b",
             "escalated": False,
         }
@@ -392,7 +414,7 @@ async def test_editing_tests_invalidates_cache_and_regrades_both_axes(auth_clien
     assert r2.json()["tests_score"] == 88
     assert r2.json()["tests_grade"] == "good"
     assert r2.json()["solution_score"] == 90
-    assert [c.get("grade_scope") for c in calls] == ["solution", "tests", "solution", "tests"]
+    assert [c.get("grade_scope") for c in calls] == ["solution_and_tests", "solution_and_tests"]
 
     # An old client still sending grade_target is accepted and ignored.
     r3 = await auth_client.post(
@@ -461,18 +483,29 @@ async def test_solution_and_tests_scores_are_tracked_separately(auth_client, mon
     current: dict = {}
 
     async def fake_grade(self, **kwargs):
-        if kwargs.get("grade_scope") == "solution":
-            current["pair"] = next(scores)
-            score = current["pair"][0]
-        else:
-            score = current["pair"][1]
+        sol_score, tst_score = next(scores)
         return {
-            "score": score,
-            "grade": "good",
+            "solution": {
+                "score": sol_score,
+                "grade": "good",
+                "confidence": 0.9,
+                "matched_points": [],
+                "missed_points": [],
+                "reasoning": "ok",
+                "model_used": "qwen2.5-coder:7b",
+                "escalated": False,
+            },
+            "tests": {
+                "score": tst_score,
+                "grade": "good",
+                "confidence": 0.9,
+                "matched_points": [],
+                "missed_points": [],
+                "reasoning": "ok",
+                "model_used": "qwen2.5-coder:7b",
+                "escalated": False,
+            },
             "confidence": 0.9,
-            "matched_points": [],
-            "missed_points": [],
-            "reasoning": "ok",
             "model_used": "qwen2.5-coder:7b",
             "escalated": False,
         }
@@ -597,8 +630,19 @@ async def test_decoupled_execution_catches_broken_solution_and_broken_tests_with
 
     async def fake_grade(self, **kwargs):
         calls.append(dict(kwargs))
-        if kwargs.get("grade_scope") == "tests":
-            return {
+        return {
+            "solution": {
+                # Deliberately optimistic score to verify compile-error guardrail caps <= 39
+                "score": 85,
+                "grade": "good",
+                "confidence": 0.9,
+                "matched_points": [],
+                "missed_points": ["Missing braces and wrong denominator"],
+                "reasoning": "Broken syntax and logic.",
+                "model_used": "qwen2.5-coder:7b",
+                "escalated": False,
+            },
+            "tests": {
                 "score": 30,
                 "grade": "again",
                 "confidence": 0.9,
@@ -607,15 +651,8 @@ async def test_decoupled_execution_catches_broken_solution_and_broken_tests_with
                 "reasoning": "Test suite has syntax/arity errors.",
                 "model_used": "qwen2.5-coder:7b",
                 "escalated": False,
-            }
-        return {
-            # Deliberately optimistic score to verify compile-error guardrail caps <= 39
-            "score": 85,
-            "grade": "good",
+            },
             "confidence": 0.9,
-            "matched_points": [],
-            "missed_points": ["Missing braces and wrong denominator"],
-            "reasoning": "Broken syntax and logic.",
             "model_used": "qwen2.5-coder:7b",
             "escalated": False,
         }
@@ -660,13 +697,13 @@ async def test_decoupled_execution_catches_broken_solution_and_broken_tests_with
     assert resp.status_code == 200, resp.text
     data = resp.json()
 
-    assert [c.get("grade_scope") for c in calls] == ["solution", "tests"]
+    assert [c.get("grade_scope") for c in calls] == ["solution_and_tests"]
     # Solution execution saw Compile Error (not poisoned by student tests) and capped 85 -> 39
     assert "Compile Error" in (calls[0].get("execution_summary") or "")
     assert data["solution_score"] <= 39
     assert data["solution_grade"] == "again"
     # Tests execution ran student tests against sol_back (not broken_solution) and caught the 1 PASS + broken test
-    tst_exec = calls[1].get("execution_summary") or ""
+    tst_exec = calls[0].get("tests_execution_summary") or ""
     assert "Reference Solution" in tst_exec
     assert "PASS: zero" in tst_exec
     assert "FAIL: full" in tst_exec
@@ -678,6 +715,7 @@ async def test_code_runner_falls_back_to_sync_popen_on_selector_event_loop(monke
     raises NotImplementedError; code_runner_service must transparently execute via
     a worker thread instead of reporting a Node.js spawn Runtime Error."""
     import asyncio
+
     from app.services import code_runner_service
 
     async def raise_not_impl(*args, **kwargs):
@@ -736,7 +774,97 @@ async def test_worker_spawn_failure_never_penalizes_student_grade(auth_client, m
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
+    assert [c.get("grade_scope") for c in calls] == ["solution_and_tests"]
     assert data["solution_score"] == 95
     assert data["tests_score"] == 80
     assert calls[0].get("execution_summary") is None
-    assert calls[1].get("execution_summary") is None
+    assert calls[0].get("tests_execution_summary") is None
+
+
+def test_build_prompt_dual_scope_keeps_solution_and_tests_sections_isolated():
+    dual_prompt = build_prompt(
+        "math_code",
+        front="Implement percentage(points, total)",
+        back="export function percentage(p: number, t: number): number { return (p * 100) / t; }",
+        user_answer="export function percentage(p: number, t: number): number { return p / t; }",
+        card_type="basic",
+        test_code="test('swapped', checkExpect(() => percentage(35, 50), 70));",
+        reference_tests="test('zero', checkExpect(() => percentage(0, 20), 0));",
+        execution_summary="Solution failed 1/2 tests",
+        tests_execution_summary="PASS: swapped",
+        grade_scope="solution_and_tests",
+    )
+    assert "<solution_section>" in dual_prompt
+    assert "<tests_section>" in dual_prompt
+    assert "<solution_execution_results>" in dual_prompt
+    assert "<tests_execution_results>" in dual_prompt
+    assert "Solution failed 1/2 tests" in dual_prompt
+    assert "PASS: swapped" in dual_prompt
+    assert "NEVER deduct from `solution.score`" in dual_prompt
+    assert "NEVER deduct from `tests.score`" in dual_prompt
+
+
+@pytest.mark.asyncio
+async def test_grading_service_dual_scope_makes_single_generate_call_with_both_schema(monkeypatch):
+    import json
+
+    from app.services.grading_service import BOTH_SCORE_SCHEMA, GradingService, GradingUnavailable
+
+    seen_calls: list[dict] = []
+
+    async def fake_generate(self, prompt, model=None, schema=None, **kwargs):
+        seen_calls.append({"prompt": prompt, "model": model, "schema": schema})
+        return json.dumps({
+            "solution": {
+                "score": 88,
+                "confidence": 0.9,
+                "matched_points": ["Correct formula"],
+                "missed_points": [],
+                "reasoning": "Good implementation.",
+            },
+            "tests": {
+                "score": 45,
+                "confidence": 0.85,
+                "matched_points": ["Tested zero"],
+                "missed_points": ["Missing asymmetric case"],
+                "reasoning": "Missing swapped-arg test.",
+            },
+        })
+
+    svc = GradingService(model="antigravity:gemini-helium-low", allow_antigravity=True)
+    monkeypatch.setattr(GradingService, "_generate", fake_generate)
+
+    res = await svc.grade_with_escalation(
+        front="Write percentage",
+        back="return (p * 100) / t;",
+        user_answer="return (p * 100) / t;",
+        profile="math_code",
+        card_type="basic",
+        test_code="test('zero', () => {});",
+        reference_tests="test('asym', () => {});",
+        grade_scope="solution_and_tests",
+    )
+    assert len(seen_calls) == 1
+    assert seen_calls[0]["schema"] is BOTH_SCORE_SCHEMA
+    assert res["solution"]["score"] == 88
+    assert res["solution"]["grade"] == "good"
+    assert res["solution"]["model_used"] == "antigravity:gemini-helium-low"
+    assert res["tests"]["score"] == 45
+    assert res["tests"]["grade"] == "hard"
+    assert res["tests"]["model_used"] == "antigravity:gemini-helium-low"
+    assert res["confidence"] == 0.85
+
+    async def fake_bad_generate(self, prompt, model=None, schema=None, **kwargs):
+        return json.dumps({"solution": {"score": 90, "confidence": 0.9, "reasoning": "ok"}})
+
+    monkeypatch.setattr(GradingService, "_generate", fake_bad_generate)
+    with pytest.raises(GradingUnavailable, match="dual grading response"):
+        await svc.grade_with_escalation(
+            front="Write percentage",
+            back="return (p * 100) / t;",
+            user_answer="return (p * 100) / t;",
+            profile="math_code",
+            card_type="basic",
+            test_code="test('zero', () => {});",
+            grade_scope="solution_and_tests",
+        )

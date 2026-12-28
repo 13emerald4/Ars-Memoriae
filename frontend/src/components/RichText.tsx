@@ -1,5 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { mediaUrl } from '../api/client'
+import { copyToClipboard } from '../utils/clipboard'
+import { safeHref, safeMediaSrc } from '../utils/urlSafety'
 import { CodeEditor } from './CodeEditor'
 
 /* Lives apart from ui.tsx on purpose: this module pulls in the code editor,
@@ -147,7 +149,7 @@ function PlainCodeBlock({
           type="button"
           onClick={(e) => {
             e.stopPropagation()
-            void navigator.clipboard.writeText(cleanCode)
+            void copyToClipboard(cleanCode)
             setCopied(true)
             setTimeout(() => setCopied(false), 1800)
           }}
@@ -213,7 +215,7 @@ function QuestionCodeIdeBlock({
           type="button"
           onClick={(e) => {
             e.stopPropagation()
-            void navigator.clipboard.writeText(cleanCode)
+            void copyToClipboard(cleanCode)
             setCopied(true)
             setTimeout(() => setCopied(false), 1800)
           }}
@@ -240,10 +242,56 @@ function QuestionCodeIdeBlock({
   )
 }
 
-function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
+/** Strips slide/markdown inline styling markers so diff/grading sees pure prose. */
+export function stripSlideMarkup(text: string): string {
+  return text
+    .replace(/\{star\}/g, '')
+    .replace(/\{\/?(?:red|green|blue|u|purple)\}/g, '')
+    .replace(/==([^=\n]+)==/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+}
+
+/** True when a card contains slide-emphasis markers or embedded images. */
+export function hasSlideStyling(text: string): boolean {
+  return /\{(?:red|green|blue|u|star|purple)\}|==[^=\n]+==|!\[[^\]]*\]\([^)]+\)/.test(text)
+}
+
+function SlideStarIcon({ keyProp }: { keyProp: string }) {
+  const gradId = useId()
+  return (
+    <span
+      key={keyProp}
+      title="Destacado con estrella en la diapositiva"
+      className="inline-flex items-center align-text-bottom mr-1 select-none"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className="w-[1.15em] h-[1.15em] drop-shadow-[0_0_5px_rgba(192,132,252,0.75)]"
+        aria-label="Estrella destacada"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#d8b4fe" />
+            <stop offset="55%" stopColor="#9333ea" />
+            <stop offset="100%" stopColor="#581c87" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
+          fill={`url(#${gradId})`}
+          stroke="#e9d5ff"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  )
+}
+
+function renderInlineMarkdown(text: string, keyPrefix: string, inHighlight = false): ReactNode[] {
   const nodes: ReactNode[] = []
   const tokenRegex =
-    /(``[^`\n]+``|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*\n]+\*\*|(?<!\*)\*(?!\s)[^*\n]+(?<!\s)\*(?!\*)|(?<=^|[\s(])_[^_\n]+_(?=$|[\s.,;:)!?]))/g
+    /(``[^`\n]+``|`[^`\n]+`|\{star\}|==[^=\n]+==|\{red\}[^\n]*?\{\/red\}|\{green\}[^\n]*?\{\/green\}|\{blue\}[^\n]*?\{\/blue\}|\{purple\}[^\n]*?\{\/purple\}|\{u\}[^\n]*?\{\/u\}|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*\n]+\*\*|(?<!\*)\*(?!\s)[^*\n]+(?<!\s)\*(?!\*)|(?<=^|[\s(])_[^_\n]+_(?=$|[\s.,;:)!?]))/g
   let lastIdx = 0
   let match: RegExpExecArray | null
   let idx = 0
@@ -253,7 +301,63 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(<span key={`${keyPrefix}-t-${idx++}`}>{text.slice(lastIdx, match.index)}</span>)
     }
     const token = match[0]
-    if (token.startsWith('``') && token.endsWith('``') && token.length >= 4) {
+    if (token === '{star}') {
+      nodes.push(<SlideStarIcon key={`${keyPrefix}-st-${idx}`} keyProp={`${keyPrefix}-sti-${idx++}`} />)
+    } else if (token.startsWith('==') && token.endsWith('==') && token.length >= 5) {
+      nodes.push(
+        <mark
+          key={`${keyPrefix}-hl-${idx++}`}
+          className="rounded bg-yellow-300 px-1 py-0.5 font-semibold text-slate-950 shadow-xs"
+        >
+          {renderInlineMarkdown(token.slice(2, -2), `${keyPrefix}-hli-${idx}`, true)}
+        </mark>,
+      )
+    } else if (token.startsWith('{red}') && token.endsWith('{/red}')) {
+      nodes.push(
+        <span
+          key={`${keyPrefix}-red-${idx++}`}
+          className={inHighlight ? 'font-bold text-red-600' : 'font-semibold text-red-400'}
+        >
+          {renderInlineMarkdown(token.slice(5, -6), `${keyPrefix}-redi-${idx}`, inHighlight)}
+        </span>,
+      )
+    } else if (token.startsWith('{green}') && token.endsWith('{/green}')) {
+      nodes.push(
+        <span
+          key={`${keyPrefix}-grn-${idx++}`}
+          className={inHighlight ? 'font-bold text-emerald-800' : 'font-semibold text-emerald-400'}
+        >
+          {renderInlineMarkdown(token.slice(7, -8), `${keyPrefix}-grni-${idx}`, inHighlight)}
+        </span>,
+      )
+    } else if (token.startsWith('{blue}') && token.endsWith('{/blue}')) {
+      nodes.push(
+        <span
+          key={`${keyPrefix}-blu-${idx++}`}
+          className={inHighlight ? 'font-bold text-blue-800' : 'font-semibold text-sky-400'}
+        >
+          {renderInlineMarkdown(token.slice(6, -7), `${keyPrefix}-blui-${idx}`, inHighlight)}
+        </span>,
+      )
+    } else if (token.startsWith('{purple}') && token.endsWith('{/purple}')) {
+      nodes.push(
+        <span
+          key={`${keyPrefix}-pur-${idx++}`}
+          className={inHighlight ? 'font-bold text-purple-900' : 'font-semibold text-purple-300'}
+        >
+          {renderInlineMarkdown(token.slice(8, -9), `${keyPrefix}-puri-${idx}`, inHighlight)}
+        </span>,
+      )
+    } else if (token.startsWith('{u}') && token.endsWith('{/u}')) {
+      nodes.push(
+        <span
+          key={`${keyPrefix}-u-${idx++}`}
+          className="underline underline-offset-2 decoration-current"
+        >
+          {renderInlineMarkdown(token.slice(3, -4), `${keyPrefix}-ui-${idx}`, inHighlight)}
+        </span>,
+      )
+    } else if (token.startsWith('``') && token.endsWith('``') && token.length >= 4) {
       nodes.push(
         <code
           key={`${keyPrefix}-c2-${idx++}`}
@@ -273,11 +377,12 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
       )
     } else if (token.startsWith('[')) {
       const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/)
-      if (linkMatch) {
+      const href = linkMatch ? safeHref(linkMatch[2]) : undefined
+      if (linkMatch && href) {
         nodes.push(
           <a
             key={`${keyPrefix}-a-${idx++}`}
-            href={linkMatch[2]}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
             className="text-sky-300 underline underline-offset-2 decoration-sky-500/50 hover:text-sky-200"
@@ -290,8 +395,11 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
       }
     } else if (token.startsWith('**') && token.endsWith('**') && token.length >= 4) {
       nodes.push(
-        <strong key={`${keyPrefix}-b-${idx++}`} className="font-semibold text-white">
-          {renderInlineMarkdown(token.slice(2, -2), `${keyPrefix}-bi-${idx}`)}
+        <strong
+          key={`${keyPrefix}-b-${idx++}`}
+          className={inHighlight ? 'font-bold text-slate-950' : 'font-semibold text-white'}
+        >
+          {renderInlineMarkdown(token.slice(2, -2), `${keyPrefix}-bi-${idx}`, inHighlight)}
         </strong>,
       )
     } else if (
@@ -299,8 +407,11 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
       (token.startsWith('_') && token.endsWith('_') && token.length >= 3)
     ) {
       nodes.push(
-        <em key={`${keyPrefix}-i-${idx++}`} className="italic text-slate-300">
-          {renderInlineMarkdown(token.slice(1, -1), `${keyPrefix}-ii-${idx}`)}
+        <em
+          key={`${keyPrefix}-i-${idx++}`}
+          className={inHighlight ? 'italic text-slate-900' : 'italic text-slate-300'}
+        >
+          {renderInlineMarkdown(token.slice(1, -1), `${keyPrefix}-ii-${idx}`, inHighlight)}
         </em>,
       )
     } else {
@@ -321,20 +432,21 @@ function renderMarkdownProse(chunk: string, keyPrefix: string): ReactNode {
     const img = part.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
     if (img) {
       const alt = img[1]
-      const rawSrc = img[2]
-      const src = mediaUrl(rawSrc)
+      const src = safeMediaSrc(mediaUrl(img[2]))
+      if (!src) return null
       return (
         <img
           key={`${keyPrefix}-img-${mIdx}`}
           src={src}
           alt={alt}
-          className="my-2 max-h-72 rounded-lg border border-ink-line object-contain"
+          className="my-2 max-h-96 w-auto rounded-lg border border-ink-line object-contain"
         />
       )
     }
     const audio = part.match(/^\[audio\]\(([^)]+)\)$/)
     if (audio) {
-      const src = mediaUrl(audio[1])
+      const src = safeMediaSrc(mediaUrl(audio[1]))
+      if (!src) return null
       return <audio key={`${keyPrefix}-aud-${mIdx}`} controls src={src} className="my-2 w-full" />
     }
     if (!part) return null

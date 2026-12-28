@@ -35,33 +35,53 @@ async def release_next_extracts() -> int:
     now = datetime.now(UTC)
     released = 0
     async with SessionLocal() as db:
-        sources = (await db.scalars(select(Source).where(Source.status == "active"))).all()
-        for source in sources:
-            pending_now = await db.scalar(
-                select(func.count())
-                .select_from(Extract)
-                .where(
-                    Extract.source_id == source.id,
-                    Extract.status == "active",
-                    Extract.next_shown_at.isnot(None),
-                    Extract.next_shown_at <= now,
+        source_ids = (
+            await db.scalars(
+                select(Source.id).where(
+                    Source.status == "active",
+                    Source.for_reading.is_(True),
                 )
             )
-            if pending_now:
-                continue
-            nxt = await db.scalar(
-                select(Extract)
-                .where(
-                    Extract.source_id == source.id,
-                    Extract.status == "active",
-                    Extract.next_shown_at.is_(None),
-                )
-                .order_by(Extract.position)
-                .limit(1)
+        ).all()
+        if source_ids:
+            already_due = set(
+                (
+                    await db.scalars(
+                        select(Extract.source_id)
+                        .where(
+                            Extract.source_id.in_(source_ids),
+                            Extract.status == "active",
+                            Extract.next_shown_at.isnot(None),
+                            Extract.next_shown_at <= now,
+                        )
+                        .distinct()
+                    )
+                ).all()
             )
-            if nxt is not None:
-                nxt.next_shown_at = now
-                released += 1
+            need_release = [sid for sid in source_ids if sid not in already_due]
+            if need_release:
+                next_subq = (
+                    select(
+                        Extract.id,
+                        func.row_number()
+                        .over(partition_by=Extract.source_id, order_by=Extract.position.asc())
+                        .label("rn"),
+                    )
+                    .where(
+                        Extract.source_id.in_(need_release),
+                        Extract.status == "active",
+                        Extract.next_shown_at.is_(None),
+                    )
+                    .subquery()
+                )
+                nxt_ids = (
+                    await db.scalars(select(next_subq.c.id).where(next_subq.c.rn == 1))
+                ).all()
+                if nxt_ids:
+                    nxts = (await db.scalars(select(Extract).where(Extract.id.in_(nxt_ids)))).all()
+                    for nxt in nxts:
+                        nxt.next_shown_at = now
+                        released += 1
         await db.commit()
     if released:
         log.info("released %s next-up IR extracts", released)

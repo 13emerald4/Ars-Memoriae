@@ -19,7 +19,15 @@ import {
   lintAtomicity,
   scheduleFsrs,
 } from './server/grading.ts'
-import { hashPassword, newId, store } from './server/store.ts'
+import { hashPassword, newId, store, verifyPassword } from './server/store.ts'
+import {
+  detectAllowedMedia,
+  isLoopbackIp,
+  isValidRetention,
+  isWsOriginAllowed,
+  LoginThrottle,
+  parseAllowedOrigins,
+} from './server/security.ts'
 import { loadAllSocraticGuides } from './server/socraticGuideParser.ts'
 import {
   buildSocraticGuideReply,
@@ -31,15 +39,31 @@ import type { CardRecord, DeckRecord, Grade, UserRecord } from './server/types.t
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const FRONTEND_DIST = path.join(ROOT_DIR, 'frontend', 'dist')
 const PORT = Number(process.env.PORT || 3000)
+const HOST = process.env.HOST || '127.0.0.1'
+const ALLOW_REMOTE_CODE_EXECUTION = process.env.ALLOW_REMOTE_CODE_EXECUTION === '1'
+const ALLOWED_CORS_ORIGINS = parseAllowedOrigins(process.env.CORS_ORIGINS, PORT)
+const loginThrottle = new LoginThrottle()
 
 interface AuthedRequest extends Request {
   user?: UserRecord
+  authScope?: 'full' | 'review'
 }
 
 const app = express()
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } })
 
-app.use(cors({ origin: true, credentials: true }))
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || ALLOWED_CORS_ORIGINS.has(origin)) {
+        callback(null, true)
+      } else {
+        callback(null, false)
+      }
+    },
+    credentials: true,
+  }),
+)
 app.use(express.json({ limit: '15mb' }))
 
 // ─── WebSocket live sync hub ─────────────────────────────────────────────────
@@ -64,12 +88,29 @@ function extractBearer(req: Request): string | undefined {
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const user = store.getUserByToken(extractBearer(req))
-  if (!user) {
+  const ctx = store.getAuthContext(extractBearer(req))
+  if (!ctx) {
     res.status(401).json({ detail: 'Not authenticated' })
     return
   }
-  req.user = user
+  req.user = ctx.user
+  req.authScope = ctx.scope
+  next()
+}
+
+function requireFullSession(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (req.authScope !== 'full') {
+    res.status(403).json({ detail: 'Full browser session required for this action' })
+    return
+  }
+  next()
+}
+
+function requireLocalCodeRunner(req: Request, res: Response, next: NextFunction) {
+  if (!ALLOW_REMOTE_CODE_EXECUTION && !isLoopbackIp(req.socket.remoteAddress)) {
+    res.status(403).json({ detail: 'Code execution is restricted to localhost' })
+    return
+  }
   next()
 }
 
@@ -82,7 +123,7 @@ app.get('/health', (_req, res) => {
   })
 })
 
-app.get('/api/plugins', (_req, res) => {
+app.get('/api/plugins', requireAuth, requireFullSession, (_req, res) => {
   res.json({
     plugin_dir: null,
     enabled: false,
@@ -117,22 +158,29 @@ app.post('/api/auth/register', (req, res) => {
 })
 
 app.post('/api/auth/login', (req, res) => {
+  const ip = req.socket.remoteAddress || 'unknown'
   const email = String(req.body?.email || '').trim().toLowerCase()
+  if (loginThrottle.isBlocked(ip, email)) {
+    res.status(429).json({ detail: 'Too many failed login attempts. Try again later.' })
+    return
+  }
   const password = String(req.body?.password || '')
   const existing = store.findUserByEmail(email)
-  if (!existing || existing.password_hash !== hashPassword(password)) {
+  if (!existing || !verifyPassword(password, existing.password_hash)) {
+    loginThrottle.recordFailure(ip, email)
     res.status(401).json({ detail: 'Invalid email or password. Use demo@arsmemoriae.app / password123 or create a new account.' })
     return
   }
+  loginThrottle.clear(ip, email)
   const access_token = store.issueToken(existing)
   res.json({ access_token })
 })
 
-app.post('/api/auth/change-password', requireAuth, (req: AuthedRequest, res) => {
+app.post('/api/auth/change-password', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const user = req.user!
   const current = String(req.body?.current_password || '')
   const nextPw = String(req.body?.new_password || '')
-  if (user.password_hash !== hashPassword(current)) {
+  if (!verifyPassword(current, user.password_hash)) {
     res.status(400).json({ detail: 'Current password is incorrect.' })
     return
   }
@@ -146,14 +194,14 @@ app.post('/api/auth/change-password', requireAuth, (req: AuthedRequest, res) => 
   res.json({ access_token })
 })
 
-app.post('/api/auth/logout-all', requireAuth, (req: AuthedRequest, res) => {
+app.post('/api/auth/logout-all', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const user = req.user!
   user.token_version += 1
   const access_token = store.issueToken(user)
   res.json({ access_token })
 })
 
-app.post('/api/auth/pairing-token', requireAuth, (req: AuthedRequest, res) => {
+app.post('/api/auth/pairing-token', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const user = req.user!
   const access_token = store.issueToken(user, 'review')
   res.json({ access_token, scope: 'review', expires_in: 86400 })
@@ -163,8 +211,16 @@ app.get('/api/me', requireAuth, (req: AuthedRequest, res) => {
   res.json(store.publicUser(req.user!))
 })
 
-app.patch('/api/me', requireAuth, (req: AuthedRequest, res) => {
+app.patch('/api/me', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const user = req.user!
+  if (
+    req.body &&
+    Object.prototype.hasOwnProperty.call(req.body, 'desired_retention') &&
+    !isValidRetention(req.body.desired_retention)
+  ) {
+    res.status(422).json({ detail: 'desired_retention must be between 0.70 and 0.99' })
+    return
+  }
   const allowed: Array<keyof UserRecord> = [
     'desired_retention',
     'grading_model',
@@ -762,6 +818,11 @@ app.post('/api/review/:cardId/weakness-hint', requireAuth, (req: AuthedRequest, 
 })
 
 app.post('/api/review/:cardId/line-hint', requireAuth, (req: AuthedRequest, res) => {
+  const card = store.cards.get(String(req.params.cardId))
+  if (!card || card.user_id !== req.user!.id) {
+    res.status(404).json({ detail: 'Card not found' })
+    return
+  }
   const code = String(req.body?.code || '')
   const lineNumber = Math.max(1, Number(req.body?.line_number || 1))
   const lines = code.split('\n')
@@ -817,20 +878,26 @@ app.post('/api/review/:cardId/answer', requireAuth, (req: AuthedRequest, res) =>
   })
 })
 
-app.post('/api/review/:cardId/run-code', requireAuth, async (req: AuthedRequest, res) => {
-  const card = store.cards.get(String(req.params.cardId))
-  if (!card || card.user_id !== req.user!.id) {
-    res.status(404).json({ detail: 'Card not found' })
-    return
-  }
-  const result = await executeCode({
-    code: String(req.body?.code || ''),
-    language: String(req.body?.language || 'typescript'),
-    test_code: req.body?.test_code ? String(req.body.test_code) : undefined,
-    test_cases: Array.isArray(req.body?.custom_test_cases) ? req.body.custom_test_cases : card.test_cases,
-  })
-  res.json(result)
-})
+app.post(
+  '/api/review/:cardId/run-code',
+  requireAuth,
+  requireFullSession,
+  requireLocalCodeRunner,
+  async (req: AuthedRequest, res) => {
+    const card = store.cards.get(String(req.params.cardId))
+    if (!card || card.user_id !== req.user!.id) {
+      res.status(404).json({ detail: 'Card not found' })
+      return
+    }
+    const result = await executeCode({
+      code: String(req.body?.code || ''),
+      language: String(req.body?.language || 'typescript'),
+      test_code: req.body?.test_code ? String(req.body.test_code) : undefined,
+      test_cases: Array.isArray(req.body?.custom_test_cases) ? req.body.custom_test_cases : card.test_cases,
+    })
+    res.json(result)
+  },
+)
 
 const processedReviewIds = new Map<string, unknown>()
 
@@ -1112,6 +1179,15 @@ app.patch('/api/decks/:id', requireAuth, (req: AuthedRequest, res) => {
     res.status(404).json({ detail: 'Deck not found' })
     return
   }
+  if (
+    req.body &&
+    Object.prototype.hasOwnProperty.call(req.body, 'desired_retention_override') &&
+    req.body.desired_retention_override !== null &&
+    !isValidRetention(req.body.desired_retention_override)
+  ) {
+    res.status(422).json({ detail: 'desired_retention_override must be between 0.70 and 0.99' })
+    return
+  }
   const fields: Array<keyof DeckRecord> = [
     'name',
     'parent_id',
@@ -1135,7 +1211,7 @@ app.patch('/api/decks/:id', requireAuth, (req: AuthedRequest, res) => {
   res.json(store.serializeDeck(uid, deck))
 })
 
-app.delete('/api/decks/:id', requireAuth, (req: AuthedRequest, res) => {
+app.delete('/api/decks/:id', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const uid = req.user!.id
   const deckId = String(req.params.id)
   const deck = store.decks.get(deckId)
@@ -1156,7 +1232,7 @@ app.delete('/api/decks/:id', requireAuth, (req: AuthedRequest, res) => {
   res.status(204).end()
 })
 
-app.delete('/api/decks', requireAuth, (req: AuthedRequest, res) => {
+app.delete('/api/decks', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const uid = req.user!.id
   for (const [id, d] of store.decks.entries()) if (d.user_id === uid) store.decks.delete(id)
   for (const [id, c] of store.cards.entries()) if (c.user_id === uid) store.cards.delete(id)
@@ -1166,7 +1242,12 @@ app.delete('/api/decks', requireAuth, (req: AuthedRequest, res) => {
 
 app.post('/api/decks/:id/auto-palace', requireAuth, (req: AuthedRequest, res) => {
   const uid = req.user!.id
-  const deckIds = store.getDescendantDeckIds(uid, String(req.params.id))
+  const deck = store.decks.get(String(req.params.id))
+  if (!deck || deck.user_id !== uid) {
+    res.status(404).json({ detail: 'Deck not found' })
+    return
+  }
+  const deckIds = store.getDescendantDeckIds(uid, deck.id)
   const loci = ['Entrance Gate', 'Marble Courtyard', 'Library Alcove', 'Spiral Stair', 'Observatory Dome', 'Garden Fountain', 'Clocktower Loft', 'Archive Vault']
   const cards = store.getUserCards(uid).filter((c) => deckIds.has(c.deck_id))
   cards.forEach((c, idx) => {
@@ -1189,6 +1270,11 @@ app.get('/api/decks/:id/documents', requireAuth, (req: AuthedRequest, res) => {
 app.post('/api/decks/:id/documents', requireAuth, upload.single('file'), (req: AuthedRequest, res) => {
   const uid = req.user!.id
   const deckId = String(req.params.id)
+  const deck = store.decks.get(deckId)
+  if (!deck || deck.user_id !== uid) {
+    res.status(404).json({ detail: 'Deck not found' })
+    return
+  }
   const file = req.file
   const rawText = file ? file.buffer.toString('utf-8') : ''
   const title = String(req.body?.title || file?.originalname || 'Uploaded Document')
@@ -1449,6 +1535,12 @@ function buildCardsFromNote(uid: string, body: Record<string, any>): { noteId: s
 
 app.post('/api/notes', requireAuth, (req: AuthedRequest, res) => {
   const uid = req.user!.id
+  const deckId = String(req.body?.deck_id || '')
+  const deck = store.decks.get(deckId)
+  if (!deck || deck.user_id !== uid) {
+    res.status(404).json({ detail: 'Deck not found' })
+    return
+  }
   const { noteId, cards } = buildCardsFromNote(uid, req.body || {})
   res.status(201).json({ id: noteId, cards: cards.map((c) => store.serializeCard(c)) })
 })
@@ -1782,9 +1874,14 @@ app.post('/api/sources', requireAuth, (req: AuthedRequest, res) => {
   })
 })
 
-app.delete('/api/sources/:id', requireAuth, (req: AuthedRequest, res) => {
+app.delete('/api/sources/:id', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const uid = req.user!.id
   const sid = String(req.params.id)
+  const src = store.sources.get(sid)
+  if (!src || src.user_id !== uid) {
+    res.status(404).json({ detail: 'Source not found' })
+    return
+  }
   store.sources.delete(sid)
   for (const [eid, e] of store.extracts.entries()) if (e.user_id === uid && e.source_id === sid) store.extracts.delete(eid)
   for (const [nid, n] of store.treeNodes.entries()) if (n.user_id === uid && n.source_id === sid) store.treeNodes.delete(nid)
@@ -1795,10 +1892,14 @@ app.get('/api/sources/:id/extracts', requireAuth, (req: AuthedRequest, res) => {
   const uid = req.user!.id
   const sid = String(req.params.id)
   const src = store.sources.get(sid)
+  if (!src || src.user_id !== uid) {
+    res.status(404).json({ detail: 'Source not found' })
+    return
+  }
   const list = Array.from(store.extracts.values())
     .filter((e) => e.user_id === uid && e.source_id === sid)
     .sort((a, b) => a.position - b.position)
-    .map((e) => ({ ...e, source_title: src?.title ?? null }))
+    .map((e) => ({ ...e, source_title: src.title }))
   res.json(list)
 })
 
@@ -1812,7 +1913,12 @@ app.get('/api/extracts/:id', requireAuth, (req: AuthedRequest, res) => {
 })
 
 app.delete('/api/extracts/:id', requireAuth, (req: AuthedRequest, res) => {
-  store.extracts.delete(String(req.params.id))
+  const ext = store.extracts.get(String(req.params.id))
+  if (!ext || ext.user_id !== req.user!.id) {
+    res.status(404).json({ detail: 'Extract not found' })
+    return
+  }
+  store.extracts.delete(ext.id)
   res.status(204).end()
 })
 
@@ -1988,7 +2094,11 @@ app.post('/api/documents/:sourceId/generate-deck', requireAuth, (req: AuthedRequ
 app.post('/api/documents/:sourceId/accept-deck', requireAuth, (req: AuthedRequest, res) => {
   const uid = req.user!.id
   const src = store.sources.get(String(req.params.sourceId))
-  const deckName = String(req.body?.deck || src?.title || 'Generated Deck').trim()
+  if (!src || src.user_id !== uid) {
+    res.status(404).json({ detail: 'Source document not found' })
+    return
+  }
+  const deckName = String(req.body?.deck || src.title || 'Generated Deck').trim()
   let deck = store.getUserDecks(uid).find((d) => d.name.toLowerCase() === deckName.toLowerCase())
   let deckCreated = false
   if (!deck) {
@@ -2026,7 +2136,7 @@ app.post('/api/documents/:sourceId/accept-deck', requireAuth, (req: AuthedReques
           quote: item.quote,
           quote_verified: Boolean(item.quote_verified),
           locator: item.locator ?? null,
-          source_title: src?.title ?? null,
+          source_title: src.title ?? null,
           extract_id: item.extract_id ?? null,
           passage: item.extract_id ? store.extracts.get(item.extract_id)?.content ?? null : null,
         })
@@ -2046,22 +2156,26 @@ app.post('/api/documents/:sourceId/accept-deck', requireAuth, (req: AuthedReques
 })
 
 // ─── Media, Interference, Imports, Stats, Leeches, Export ────────────────────
-app.post('/api/media', requireAuth, upload.single('file'), (req: AuthedRequest, res) => {
+app.post('/api/media', requireAuth, requireFullSession, upload.single('file'), (req: AuthedRequest, res) => {
   const file = req.file
   if (!file) {
     res.status(400).json({ detail: 'No file uploaded' })
     return
   }
-  const ext = path.extname(file.originalname || '.png') || '.png'
-  const filename = `${newId('img')}${ext}`
+  const detected = detectAllowedMedia(file.buffer)
+  if (!detected) {
+    res.status(415).json({ detail: 'Unsupported media file format (allowed: PNG, JPEG, GIF, WEBP, WAV, OGG, MP3)' })
+    return
+  }
+  const filename = `${newId('img')}${detected.ext}`
   store.mediaFiles.set(filename, {
     buffer: file.buffer,
-    contentType: file.mimetype || 'application/octet-stream',
+    contentType: detected.contentType,
     filename,
   })
   res.status(201).json({
     url: `/media/${filename}`,
-    kind: file.mimetype.startsWith('image/') ? 'image' : 'file',
+    kind: detected.kind,
     bytes: file.size,
   })
 })
@@ -2073,6 +2187,9 @@ app.get('/media/:filename', (req, res) => {
     return
   }
   res.setHeader('Content-Type', item.contentType)
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; sandbox")
+  res.setHeader('Cache-Control', 'private, max-age=3600')
   res.send(item.buffer)
 })
 
@@ -2256,7 +2373,7 @@ app.post('/api/optimize', requireAuth, (req: AuthedRequest, res) => {
   })
 })
 
-app.get('/api/export', requireAuth, (req: AuthedRequest, res) => {
+app.get('/api/export', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const uid = req.user!.id
   res.json({
     exported_at: new Date().toISOString(),
@@ -2266,7 +2383,7 @@ app.get('/api/export', requireAuth, (req: AuthedRequest, res) => {
   })
 })
 
-app.get('/api/export/review-logs.csv', requireAuth, (req: AuthedRequest, res) => {
+app.get('/api/export/review-logs.csv', requireAuth, requireFullSession, (req: AuthedRequest, res) => {
   const uid = req.user!.id
   const rows = ['id,card_id,reviewed_at,final_grade,latency_ms,overridden']
   for (const l of store.reviewLogs.filter((r) => r.user_id === uid)) {
@@ -2457,45 +2574,57 @@ app.get('/api/code/problems/:idOrSlug', requireAuth, (req: AuthedRequest, res) =
   res.json(prob)
 })
 
-app.post('/api/code/problems/:idOrSlug/run', requireAuth, async (req: AuthedRequest, res) => {
-  const prob = findProblem(String(req.params.idOrSlug))
-  if (!prob) {
-    res.status(404).json({ detail: 'Problem not found' })
-    return
-  }
-  const result = await executeCode({
-    code: String(req.body?.code || ''),
-    language: String(req.body?.language || 'python'),
-    test_cases: Array.isArray(req.body?.custom_test_cases) ? req.body.custom_test_cases : prob.test_cases,
-  })
-  res.json(result)
-})
+app.post(
+  '/api/code/problems/:idOrSlug/run',
+  requireAuth,
+  requireFullSession,
+  requireLocalCodeRunner,
+  async (req: AuthedRequest, res) => {
+    const prob = findProblem(String(req.params.idOrSlug))
+    if (!prob) {
+      res.status(404).json({ detail: 'Problem not found' })
+      return
+    }
+    const result = await executeCode({
+      code: String(req.body?.code || ''),
+      language: String(req.body?.language || 'python'),
+      test_cases: Array.isArray(req.body?.custom_test_cases) ? req.body.custom_test_cases : prob.test_cases,
+    })
+    res.json(result)
+  },
+)
 
-app.post('/api/code/problems/:idOrSlug/submit', requireAuth, async (req: AuthedRequest, res) => {
-  const prob = findProblem(String(req.params.idOrSlug))
-  if (!prob) {
-    res.status(404).json({ detail: 'Problem not found' })
-    return
-  }
-  const language = String(req.body?.language || 'python')
-  const code = String(req.body?.code || '')
-  const result = await executeCode({ code, language, test_cases: prob.test_cases })
-  const submissionId = newId('sub')
-  store.codeSubmissions.push({
-    id: submissionId,
-    user_id: req.user!.id,
-    problem_id: prob.id,
-    language,
-    code,
-    status: result.status,
-    passed_tests: result.passed_count,
-    total_tests: result.total_count,
-    runtime_ms: result.runtime_ms,
-    error: result.error,
-    created_at: new Date().toISOString(),
-  })
-  res.json({ submission_id: submissionId, ...result })
-})
+app.post(
+  '/api/code/problems/:idOrSlug/submit',
+  requireAuth,
+  requireFullSession,
+  requireLocalCodeRunner,
+  async (req: AuthedRequest, res) => {
+    const prob = findProblem(String(req.params.idOrSlug))
+    if (!prob) {
+      res.status(404).json({ detail: 'Problem not found' })
+      return
+    }
+    const language = String(req.body?.language || 'python')
+    const code = String(req.body?.code || '')
+    const result = await executeCode({ code, language, test_cases: prob.test_cases })
+    const submissionId = newId('sub')
+    store.codeSubmissions.push({
+      id: submissionId,
+      user_id: req.user!.id,
+      problem_id: prob.id,
+      language,
+      code,
+      status: result.status,
+      passed_tests: result.passed_count,
+      total_tests: result.total_count,
+      runtime_ms: result.runtime_ms,
+      error: result.error,
+      created_at: new Date().toISOString(),
+    })
+    res.json({ submission_id: submissionId, ...result })
+  },
+)
 
 app.post('/api/code/problems/:idOrSlug/socratic', requireAuth, (req: AuthedRequest, res) => {
   const prob = findProblem(String(req.params.idOrSlug))
@@ -2662,12 +2791,20 @@ app.get('/api/graph', requireAuth, (req: AuthedRequest, res) => {
 
 app.post('/api/graph/edges', requireAuth, (req: AuthedRequest, res) => {
   const uid = req.user!.id
+  const sourceCardId = String(req.body?.source_card_id || '')
+  const targetCardId = String(req.body?.target_card_id || '')
+  const sourceCard = store.cards.get(sourceCardId)
+  const targetCard = store.cards.get(targetCardId)
+  if (!sourceCard || sourceCard.user_id !== uid || !targetCard || targetCard.user_id !== uid) {
+    res.status(404).json({ detail: 'Card not found' })
+    return
+  }
   const id = newId('edge')
   const edge = {
     id,
     user_id: uid,
-    source_card_id: String(req.body?.source_card_id),
-    target_card_id: String(req.body?.target_card_id),
+    source_card_id: sourceCardId,
+    target_card_id: targetCardId,
     relationship_type: String(req.body?.relationship_type || 'relates_to'),
     weight: Number(req.body?.weight ?? 0.75),
     created_at: new Date().toISOString(),
@@ -2677,7 +2814,13 @@ app.post('/api/graph/edges', requireAuth, (req: AuthedRequest, res) => {
 })
 
 app.delete('/api/graph/edges/:edgeId', requireAuth, (req: AuthedRequest, res) => {
-  store.conceptEdges.delete(String(req.params.edgeId))
+  const edgeId = String(req.params.edgeId)
+  const edge = store.conceptEdges.get(edgeId)
+  if (!edge || edge.user_id !== req.user!.id) {
+    res.status(404).json({ detail: 'Edge not found' })
+    return
+  }
+  store.conceptEdges.delete(edgeId)
   res.status(204).end()
 })
 
@@ -2772,22 +2915,32 @@ app.get('*', (req, res) => {
   res.status(503).send('Ars Memoriae frontend build not found. Run `npm run build` first.')
 })
 
-// ─── HTTP + WebSocket Server on 0.0.0.0:3000 ─────────────────────────────────
+// ─── HTTP + WebSocket Server (default 127.0.0.1:3000) ─────────────────────────
 const server = http.createServer(app)
 const wss = new WebSocketServer({ noServer: true })
 
 server.on('upgrade', (req, socket, head) => {
-  if (req.url && req.url.startsWith('/api/sync/ws')) {
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, req)
-    })
-  } else {
+  if (!req.url || !req.url.startsWith('/api/sync/ws')) {
     socket.destroy()
+    return
   }
+  if (!isWsOriginAllowed(req, ALLOWED_CORS_ORIGINS)) {
+    socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
+    socket.destroy()
+    return
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit('connection', ws, req)
+  })
 })
 
 wss.on('connection', (ws) => {
   let authedUserId: string | null = null
+  const authTimeout = setTimeout(() => {
+    if (!authedUserId) {
+      ws.close(1008, 'Authentication timeout')
+    }
+  }, 10_000)
 
   ws.on('message', (raw) => {
     try {
@@ -2795,13 +2948,17 @@ wss.on('connection', (ws) => {
       if (msg.type === 'AUTH') {
         const user = store.getUserByToken(msg.token)
         if (!user) {
+          clearTimeout(authTimeout)
           ws.close(1008, 'Invalid token')
           return
         }
+        clearTimeout(authTimeout)
         authedUserId = user.id
         if (!userSockets.has(user.id)) userSockets.set(user.id, new Set())
         userSockets.get(user.id)!.add(ws)
         ws.send(JSON.stringify({ type: 'CONNECTED', data: { user_id: user.id } }))
+      } else if (!authedUserId) {
+        ws.close(1008, 'Authentication required')
       } else if (msg.type === 'PING') {
         ws.send(JSON.stringify({ type: 'PONG', data: { server_time: new Date().toISOString() } }))
       }
@@ -2811,12 +2968,13 @@ wss.on('connection', (ws) => {
   })
 
   ws.on('close', () => {
+    clearTimeout(authTimeout)
     if (authedUserId) {
       userSockets.get(authedUserId)?.delete(ws)
     }
   })
 })
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Ars Memoriae listening on http://0.0.0.0:${PORT}`)
+server.listen(PORT, HOST, () => {
+  console.log(`Ars Memoriae listening on http://${HOST}:${PORT}`)
 })

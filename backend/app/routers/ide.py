@@ -19,9 +19,22 @@ from app.core.config import settings
 from app.core.netutil import is_local_request
 from app.core.security import SCOPE_FULL, decode_token
 from app.db import get_db
-from app.models import Card, Deck, Extract, User
-from app.routers.deps import bearer, current_user, parse_uuid, token_scope, user_for_claims
-from app.schemas.ide import IdeConfirmIn, IdeContextSyncIn, IdeFeedbackIn
+from app.models import Deck, Extract, User
+from app.routers.deps import (
+    bearer,
+    current_user,
+    parse_uuid,
+    token_scope,
+    user_for_claims,
+)
+from app.routers.deps import (
+    owned_card as _owned_card,
+)
+from app.routers.deps import (
+    owned_extract as _owned_extract_pair,
+)
+from app.schemas.ide import IdeConfirmIn, IdeContextSyncIn, IdeFeedbackIn, NeovimOpenIn
+from app.services.neovim_service import neovim_service
 from app.schemas.review import ConfirmReviewResponse, Grade, StuckAlertOut
 from app.services import leech_service, review_service, stuck_service
 from app.services.grading_service import grade_for_score
@@ -67,20 +80,8 @@ async def _ide_caller(
     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing credentials")
 
 
-async def _owned_card(db: AsyncSession, user: User, card_id: uuid.UUID) -> Card:
-    card = await db.get(Card, card_id)
-    if card is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    deck = await db.get(Deck, card.deck_id)
-    if deck is None or deck.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    return card
-
-
 async def _owned_extract(db: AsyncSession, user: User, extract_id: uuid.UUID) -> Extract:
-    extract = await db.get(Extract, extract_id)
-    if extract is None or extract.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "extract not found")
+    extract, _source = await _owned_extract_pair(db, user, extract_id)
     return extract
 
 
@@ -142,7 +143,6 @@ async def get_live_context(user: User = Depends(_ide_caller)) -> dict[str, Any]:
 async def push_ide_feedback(
     body: IdeFeedbackIn,
     request: Request,
-    background: BackgroundTasks,
     user: User = Depends(_ide_caller),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -187,7 +187,7 @@ async def push_ide_feedback(
             score = body.tests_score
 
         suggested = body.suggested_grade or (
-            Grade(grade_for_score(score)) if score is not None else Grade.GOOD
+            Grade(grade_for_score(score)) if score is not None else Grade.good
         )
         sol_grade = (
             Grade(grade_for_score(body.solution_score)) if body.solution_score is not None else None
@@ -341,3 +341,75 @@ async def confirm_from_ide(
         ),
         automaticity_exceeded=auto_exceeded,
     )
+
+
+def _require_local_neovim_access(request: Request) -> None:
+    if not _is_local_full_session(request):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Launching local Neovim is only available from localhost with a full session.",
+        )
+
+
+@router.get("/neovim/status")
+async def neovim_status(
+    request: Request,
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Reports whether local nvim.exe is available on this host."""
+    if not _is_local_full_session(request):
+        return {"available": False, "executable": None, "version": None, "active_sessions": 0}
+    return neovim_service.status(user.id)
+
+
+@router.post("/neovim/open")
+async def open_in_neovim(
+    body: NeovimOpenIn,
+    request: Request,
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Opens the current code buffer in a local Neovim terminal window."""
+    _require_local_neovim_access(request)
+    try:
+        session = neovim_service.open_buffer(
+            user_id=user.id,
+            code=body.code,
+            language=body.language,
+            title=body.title,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return {
+        "session_id": session.session_id,
+        "file_path": str(session.file_path),
+        "opened_with": session.opened_with,
+        "language": session.language,
+    }
+
+
+@router.get("/neovim/sessions/{session_id}")
+async def sync_from_neovim(
+    session_id: str,
+    request: Request,
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Reads the latest saved buffer content from an active local Neovim session."""
+    _require_local_neovim_access(request)
+    data = neovim_service.read_session(user.id, session_id)
+    if data is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Neovim session not found")
+    return data
+
+
+@router.delete("/neovim/sessions/{session_id}")
+async def close_neovim_session(
+    session_id: str,
+    request: Request,
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Closes tracking for a local Neovim session and cleans up its temp file."""
+    _require_local_neovim_access(request)
+    removed = neovim_service.close_session(user.id, session_id)
+    if not removed:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Neovim session not found")
+    return {"closed": True}

@@ -1,9 +1,11 @@
 import { storage } from './storage'
 import type {
+  BatchSyncResponse,
   ConfirmReviewResponse,
   Grade,
   OfflineReviewItem,
   QueueItem,
+  SessionSummary,
   SubmitAnswerResponse,
   SyncStatus,
 } from '../types'
@@ -49,9 +51,24 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const mobileApi = {
+  async fetchSessionCounts(branch?: string): Promise<SessionSummary> {
+    const query = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+    return request<SessionSummary>(`/api/queue/session${query}`)
+  },
+
   async fetchNextQueueItem(branch?: string): Promise<QueueItem | null> {
     const query = branch ? `?branch=${encodeURIComponent(branch)}` : ''
     return request<QueueItem | null>(`/api/queue/next${query}`)
+  },
+
+  async scheduleExtract(
+    extractId: string,
+    body?: { priority?: number; days?: number },
+  ): Promise<unknown> {
+    return request<unknown>(`/api/extracts/${extractId}/schedule`, {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    })
   },
 
   async submitAnswer(
@@ -83,10 +100,8 @@ export const mobileApi = {
     })
   },
 
-  async batchSync(
-    reviews: OfflineReviewItem[],
-  ): Promise<{ synced_count: number; failed_items: list<any> }> {
-    return request<{ synced_count: number; failed_items: list<any> }>('/api/sync/batch', {
+  async batchSync(reviews: OfflineReviewItem[]): Promise<BatchSyncResponse> {
+    return request<BatchSyncResponse>('/api/sync/batch', {
       method: 'POST',
       body: JSON.stringify({ reviews }),
     })

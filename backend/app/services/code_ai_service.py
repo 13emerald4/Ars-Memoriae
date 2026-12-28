@@ -5,12 +5,12 @@ Runs on the local Ollama model, through the same client as grading.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from typing import Any
 
 from app.services.grading_service import GradingService, GradingUnavailable
+from app.services.llm_client import parse_json
 
 log = logging.getLogger(__name__)
 
@@ -382,24 +382,7 @@ class CodeAiService:
             log.warning("Qwen generation failed for forge_problem: %s", e)
             raise GradingUnavailable(f"AI problem generation failed: {e}") from e
 
-        # Parse JSON
-        clean_json = raw_response.strip()
-        if clean_json.startswith("```json"):
-            clean_json = clean_json[7:]
-        if clean_json.startswith("```"):
-            clean_json = clean_json[3:]
-        if clean_json.endswith("```"):
-            clean_json = clean_json[:-3]
-
-        try:
-            data = json.loads(clean_json.strip())
-            return data
-        except json.JSONDecodeError as exc:
-            # Fallback regex extraction
-            match = re.search(r"\{.*\}", clean_json, re.DOTALL)
-            if match:
-                return json.loads(match.group(0))
-            raise GradingUnavailable("Failed to parse structured problem JSON from AI.") from exc
+        return parse_json(raw_response)
 
     async def socratic_hint(
         self,

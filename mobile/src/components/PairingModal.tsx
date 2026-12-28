@@ -46,6 +46,17 @@ export function PairingModal({ visible, onClose, onPaired }: PairingModalProps) 
       return
     }
 
+    try {
+      const parsedUrl = new URL(cleanUrl)
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        setErrorMessage('Server URL must start with http:// or https://.')
+        return
+      }
+    } catch {
+      setErrorMessage('Please enter a valid Server URL (e.g. http://192.168.1.50:8000).')
+      return
+    }
+
     setLoading(true)
     try {
       // Validate endpoint and token

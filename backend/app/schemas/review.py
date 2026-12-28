@@ -116,11 +116,11 @@ class CodeScoreHistory(BaseModel):
 
 
 class SubmitAnswerRequest(BaseModel):
-    typed_answer: str
-    test_code: str | None = None
-    language: str | None = None
-    latency_ms: int
-    model: str | None = None
+    typed_answer: str = Field(max_length=100_000)
+    test_code: str | None = Field(default=None, max_length=100_000)
+    language: str | None = Field(default=None, max_length=64)
+    latency_ms: int = Field(ge=0)
+    model: str | None = Field(default=None, max_length=128)
     allow_smaller_model: bool = False
 
     @field_validator("model")
@@ -310,6 +310,28 @@ class AnswerDiscussTurn(BaseModel):
     text: str = Field(max_length=4000)
 
 
+class CardMemorySnapshot(BaseModel):
+    """Editable long-term memory/hint fields stored on a Card."""
+
+    active_weaknesses: list[str] = Field(default_factory=list)
+    mnemonic_vignette: str | None = None
+    documentation: str | None = None
+
+
+class CardMemoryEditOut(BaseModel):
+    field: Literal["active_weaknesses", "mnemonic_vignette", "documentation"]
+    action: str
+    summary: str
+
+
+class CardMemoryRestoreRequest(BaseModel):
+    """Restores a card's memory fields to a previous snapshot (Undo)."""
+
+    active_weaknesses: list[str] = Field(default_factory=list, max_length=50)
+    mnemonic_vignette: str | None = Field(default=None, max_length=2000)
+    documentation: str | None = Field(default=None, max_length=20_000)
+
+
 class AnswerDiscussRequest(BaseModel):
     """Post-grading interactive Q&A about a submitted answer, tests, and score."""
 
@@ -321,6 +343,7 @@ class AnswerDiscussRequest(BaseModel):
     grade_summary: dict | None = None
     model: str | None = None
     allow_smaller_model: bool = False
+    allow_memory_edit: bool = False
 
     @field_validator("model")
     @classmethod
@@ -335,6 +358,10 @@ class AnswerDiscussResponse(BaseModel):
     model_used: str | None = None
     degraded: bool = False
     degraded_reason: str | None = None
+    memory_edit_allowed: bool = False
+    memory_updates: list[CardMemoryEditOut] = Field(default_factory=list)
+    memory_previous: CardMemorySnapshot | None = None
+    memory_current: CardMemorySnapshot | None = None
 
 
 class ConfirmReviewRequest(BaseModel):

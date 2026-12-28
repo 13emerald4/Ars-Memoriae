@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.models import Card, Deck, KnowledgeNode, User
 from app.routers.decks import card_out
-from app.routers.deps import current_user, parse_uuid
+from app.routers.deps import current_user, full_session_user, parse_uuid
 from app.schemas.core import CardOut
 from app.schemas.tree import (
     BranchSummary,
@@ -192,7 +192,7 @@ async def move_node(
 
 @router.delete("", status_code=200)
 async def clear_tree(
-    user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+    user: User = Depends(full_session_user), db: AsyncSession = Depends(get_db)
 ) -> dict:
     """Clear the entire knowledge tree, all reading sources & extracts, decks, and cards for the current user."""
     summary = await tree_service.delete_all_tree(db, user)

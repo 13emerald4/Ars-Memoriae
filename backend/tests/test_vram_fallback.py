@@ -14,9 +14,12 @@ from app.services.grading_service import (
 # What a machine with the usual models pulled reports from `GET /api/tags`,
 # plus the kinds of model that must never be offered as a grading fallback.
 INSTALLED_MODELS = [
+    {"name": "qwen3.5:9b", "size": 6_600_000_000},
     {"name": "qwen2.5-coder:7b", "size": 4_700_000_000},
+    {"name": "qwen3.5:4b", "size": 3_300_000_000},
     {"name": "qwen2.5-coder:3b", "size": 1_900_000_000},
     {"name": "qwen2.5-coder:1.5b", "size": 986_000_000},
+    {"name": "gemma4:e4b", "size": 3_100_000_000},
     {"name": "qwen3-embedding:8b-q4_K_M", "size": 4_600_000_000},
     {"name": "dengcao/Qwen3-Reranker-8B:Q4_K_M", "size": 4_600_000_000},
     {"name": "llama3.2:3b", "size": 2_000_000_000},
@@ -45,22 +48,18 @@ def fake_ollama(monkeypatch):
 
 
 def test_is_allowed_qwen_coder_model():
-    # Permitted models across the 3 archetypes:
-    # 1. Qwen 3.5 9B (The Heavy Generalist)
+    # Permitted local models: strictly Qwen 3.5 9B, Qwen2.5-Coder 7B, and Qwen 3.5 4B
     assert is_allowed_qwen_coder_model("qwen3.5:9b") is True
     assert is_allowed_qwen_coder_model("qwen3.5:9b-instruct-q4_K_M") is True
-    # 2. Qwen2.5-Coder 7B (The Technical Specialist)
     assert is_allowed_qwen_coder_model("qwen2.5-coder:7b") is True
     assert is_allowed_qwen_coder_model("qwen2.5-coder:7b-instruct-q4_K_M") is True
-    # 3. Qwen 3.5 4B / Gemma 4 E4B (The Speed Demon)
     assert is_allowed_qwen_coder_model("qwen3.5:4b") is True
-    assert is_allowed_qwen_coder_model("gemma4:e4b") is True
-    assert is_allowed_qwen_coder_model("gemma:4b") is True
-    # Legacy compatibility sizes
-    assert is_allowed_qwen_coder_model("qwen2.5-coder:3b") is True
-    assert is_allowed_qwen_coder_model("qwen2.5-coder:1.5b") is True
 
-    # Disallowed models: other sizes, general non-coder, embeddings, rerankers, other families
+    # Disallowed models: legacy sizes, Gemma, other sizes, general non-coder, embeddings, rerankers, other families
+    assert is_allowed_qwen_coder_model("gemma4:e4b") is False
+    assert is_allowed_qwen_coder_model("gemma:4b") is False
+    assert is_allowed_qwen_coder_model("qwen2.5-coder:3b") is False
+    assert is_allowed_qwen_coder_model("qwen2.5-coder:1.5b") is False
     assert is_allowed_qwen_coder_model("qwen2.5-coder:14b") is False
     assert is_allowed_qwen_coder_model("qwen2.5-coder:32b") is False
     assert is_allowed_qwen_coder_model("qwen2.5-coder:0.5b") is False
@@ -97,14 +96,13 @@ def test_is_memory_or_vram_error():
 
 @pytest.mark.asyncio
 async def test_find_local_fallback_models(fake_ollama):
-    # Tests that discovery returns models installed in Ollama, strictly restricted to Qwen 2.5 Coder
+    # Tests that discovery returns only the approved local models smaller than the current model.
     fallback, smaller = await find_local_fallback_models("http://127.0.0.1:11434", "qwen2.5-coder:7b")
-    # The next size down from the model that ran out of memory.
-    assert fallback == "qwen2.5-coder:3b"
-    assert smaller == ["qwen2.5-coder:3b", "qwen2.5-coder:1.5b"]
-    assert all("qwen2.5-coder" in m for m in smaller)
+    assert fallback == "qwen3.5:4b"
+    assert smaller == ["qwen3.5:4b"]
     assert not any("gemma" in m for m in smaller)
     assert not any("rerank" in m or "embed" in m for m in smaller)
+    assert not any("3b" in m or "1.5b" in m for m in smaller)
 
 
 @pytest.mark.asyncio

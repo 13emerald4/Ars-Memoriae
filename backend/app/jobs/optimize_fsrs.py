@@ -89,6 +89,10 @@ async def optimize_user(db: AsyncSession, user: User) -> bool:
 async def run_for_all_users() -> dict:
     """Entry point for the nightly APScheduler job."""
     results = {"optimized": 0, "skipped": 0}
+    if not FSRSService.optimizer_available():
+        log.info("fsrs optimizer extra not installed; skipping refit for all users")
+        return results
+
     async with SessionLocal() as db:
         user_ids = (await db.scalars(select(User.id))).all()
 
@@ -97,11 +101,6 @@ async def run_for_all_users() -> dict:
         async with SessionLocal() as db:
             user = await db.get(User, user_id)
             if not user:
-                continue
-
-            if not FSRSService.optimizer_available():
-                log.info("fsrs optimizer extra not installed; skipping refit for %s", user.email)
-                results["skipped"] += 1
                 continue
 
             count = await db.scalar(

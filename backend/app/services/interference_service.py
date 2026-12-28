@@ -23,6 +23,7 @@ index: only notes sharing a reasonably distinctive token are ever scored.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 import uuid
@@ -89,7 +90,8 @@ def tokens(text: str) -> set[str]:
 
 
 def trigrams(text: str) -> set[str]:
-    t = f"  {re.sub(r'[^a-z0-9 ]', '', normalize(text))} "
+    cleaned = re.sub(r"[^\w ]+", "", normalize(text)).replace("_", "")
+    t = f"  {cleaned} "
     return {t[i : i + 3] for i in range(len(t) - 2)} if len(t) >= 3 else set()
 
 
@@ -278,7 +280,7 @@ async def scan_user(db: AsyncSession, user: User, limit: int = 200) -> dict:
             continue
         items.append((note.id, front, back))
 
-    candidates = find_candidates(items)[:limit]
+    candidates = (await asyncio.to_thread(find_candidates, items))[:limit]
 
     existing = {
         (p.note_a_id, p.note_b_id): p

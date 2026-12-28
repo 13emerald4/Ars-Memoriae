@@ -4,6 +4,7 @@ import type { LlmDiagnosticsResponse, LlmEngineStatusResponse, LlmPingResponse, 
 import { isAntigravityModel } from '../api/types'
 import { AntigravityUsagePanel } from './AntigravityUsagePanel'
 import { NativeDialog } from './NativeDialog'
+import { copyToClipboard } from '../utils/clipboard'
 import {
   buildDiagnosticReport,
   captureChromeSnapshot,
@@ -194,22 +195,16 @@ export function LlmDiagnosticsModal({
 
   const handleCopyReport = async () => {
     const report = buildDiagnosticReport(traces, serverDiag, activeModel)
-    try {
-      await navigator.clipboard.writeText(report)
+    if (await copyToClipboard(report)) {
       setCopiedReport(true)
       window.setTimeout(() => setCopiedReport(false), 2000)
-    } catch {
-      // Clipboard blocked in non-secure context
     }
   }
 
   const handleCopyCmd = async (cmd: string) => {
-    try {
-      await navigator.clipboard.writeText(cmd)
+    if (await copyToClipboard(cmd)) {
       setCopiedCmd(cmd)
       window.setTimeout(() => setCopiedCmd(null), 1600)
-    } catch {
-      // ignore
     }
   }
 

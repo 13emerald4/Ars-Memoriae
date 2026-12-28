@@ -80,7 +80,7 @@ cd ..
 :: Optional Local AI Engine (Ollama) & Hardware Model Sizing
 where ollama >nul 2>&1
 if not errorlevel 1 (
-    netstat -ano | findstr ":11434.*LISTENING" >nul
+    netstat -ano | findstr /R ":11434 .*LISTENING" >nul
     if errorlevel 1 (
         echo   Starting local Ollama daemon...
         start /min "Ollama" ollama serve
@@ -110,8 +110,17 @@ echo   To stop the server, press Ctrl+C or close this window.
 echo ===================================================================
 echo.
 
-:: Open browser
+:: Open browser (set ARS_MEMORIAE_BROWSER=chrome to prefer Google Chrome over default browser)
+set "CHROME_EXE="
+if /i not "%ARS_MEMORIAE_BROWSER%"=="chrome" goto open_default_browser
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME_EXE if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME_EXE if exist "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
+if defined CHROME_EXE start "" "%CHROME_EXE%" http://localhost:8000
+if defined CHROME_EXE goto browser_opened
+:open_default_browser
 start "" http://localhost:8000
+:browser_opened
 
 :: Start server
 if "%HOST%"=="" set "HOST=0.0.0.0"

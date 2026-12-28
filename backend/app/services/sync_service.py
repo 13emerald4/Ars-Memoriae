@@ -8,6 +8,7 @@ so all client instances stay synchronized in real time.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import uuid
@@ -45,6 +46,15 @@ class SyncManager:
                     self._connections.pop(user_id, None)
         log.info("WebSocket disconnected for user %s", user_id)
 
+    async def disconnect_user(self, user_id: uuid.UUID) -> int:
+        """Closes and removes all active WebSockets for a user (e.g., on token revocation)."""
+        async with self._lock:
+            sockets = list(self._connections.pop(user_id, set()))
+        for ws in sockets:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(ws.close(code=4401, reason="session revoked"), timeout=1.0)
+        return len(sockets)
+
     async def broadcast_to_user(
         self,
         user_id: uuid.UUID,
@@ -62,22 +72,26 @@ class SyncManager:
         if not sockets:
             return 0
 
-        stale: list[WebSocket] = []
-        sent_count = 0
-        for ws in sockets:
+        async def _send_one(ws: WebSocket) -> bool:
             try:
-                await ws.send_text(message_str)
-                sent_count += 1
+                await asyncio.wait_for(ws.send_text(message_str), timeout=2.0)
+                return True
             except Exception as exc:
                 log.debug("Failed sending WS to user %s: %s", user_id, exc)
-                stale.append(ws)
+                return False
+
+        outcomes = await asyncio.gather(*(_send_one(ws) for ws in sockets))
+        stale = [ws for ws, ok in zip(sockets, outcomes, strict=True) if not ok]
+        sent_count = sum(1 for ok in outcomes if ok)
 
         if stale:
             async with self._lock:
                 current_set = self._connections.get(user_id)
-                if current_set:
+                if current_set is not None:
                     for s in stale:
                         current_set.discard(s)
+                    if not current_set:
+                        self._connections.pop(user_id, None)
 
         return sent_count
 

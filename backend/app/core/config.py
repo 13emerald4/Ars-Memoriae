@@ -19,12 +19,12 @@ class Settings(BaseSettings):
     # Signs login tokens. Left unset, a random key is generated on first start
     # and kept in secret_key_file, so no install runs on a publicly known key.
     secret_key: str = ""
-    secret_key_file: str = "./.secret_key"
+    secret_key_file: str = str(Path(__file__).resolve().parents[2] / ".secret_key")
 
-    # Local Qwen 2.5 Coder engine via Ollama (3B default for fast prose grading;
+    # Local Ollama engine (4B default for fast prose grading;
     # 7B technical specialist for math/code, disputed, and low-confidence escalation)
     ollama_base_url: str = "http://localhost:11434"
-    default_grading_model: str = "qwen2.5-coder:3b"
+    default_grading_model: str = "qwen3.5:4b"
     escalation_grading_model: str = "qwen2.5-coder:7b"
     grading_confidence_threshold: float = 0.6
     # Card generation sends up to 8000 chars of passage plus instructions;

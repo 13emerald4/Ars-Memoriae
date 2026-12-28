@@ -101,7 +101,7 @@ async def sync_status(request: Request, user: User = Depends(current_user)) -> S
         lan_ip=lan_ip,
         port=port,
         pairing_url=pairing_url,
-        active_connections=sync_manager.active_connections_count(),
+        active_connections=sync_manager.active_connections_count(user.id),
         user_connections=sync_manager.active_connections_count(user.id),
         server_time=datetime.now(UTC),
     )

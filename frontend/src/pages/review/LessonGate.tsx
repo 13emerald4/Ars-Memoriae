@@ -12,6 +12,7 @@ import { HighlightedText } from './Feedback'
 import { buildStarterTestCode, buildCompletedTestCode } from './helpers'
 import { useReorderableSections } from '../../hooks/useReorderableSections'
 import { ReorderableSectionFrame } from '../../components/ReorderableSectionFrame'
+import { safeHref } from '../../utils/urlSafety'
 
 export type LessonSectionId = 'lesson' | 'question' | 'solution_preview'
 
@@ -1098,17 +1099,24 @@ export function SocraticLessonPanel({
 
         {s.doc_links.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            {s.doc_links.map((dl, idx) => (
-              <a
-                key={idx}
-                href={dl.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs text-sky-300 hover:text-sky-200 underline underline-offset-2 decoration-sky-500/50 transition-colors"
-              >
-                {dl.label} ↗
-              </a>
-            ))}
+            {s.doc_links.map((dl, idx) => {
+              const href = safeHref(dl.url)
+              return href ? (
+                <a
+                  key={idx}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-sky-300 hover:text-sky-200 underline underline-offset-2 decoration-sky-500/50 transition-colors"
+                >
+                  {dl.label} ↗
+                </a>
+              ) : (
+                <span key={idx} className="text-xs text-slate-400">
+                  {dl.label}
+                </span>
+              )
+            })}
           </div>
         )}
       </div>

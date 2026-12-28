@@ -27,7 +27,7 @@ import json
 import sqlite3
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -40,7 +40,7 @@ ARCHIVE_DECK_NAME = "Archive · SPAN 321 Tema 3 (Pruned)"
 
 
 def now_str() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
 def make_backup(db_path: Path) -> Path:

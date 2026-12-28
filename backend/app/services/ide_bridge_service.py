@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import secrets
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +17,7 @@ from app.core.config import settings
 
 _MAX_FIELD_CHARS = 24000
 _MAX_TURNS = 24
+_MAX_CONTEXTS = 64
 
 
 def _clip_text(value: str | None, limit: int = _MAX_FIELD_CHARS) -> str | None:
@@ -27,14 +30,26 @@ def _clip_text(value: str | None, limit: int = _MAX_FIELD_CHARS) -> str | None:
 
 def _atomic_write_text(path: Path, text: str, mode: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    if mode is not None:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-    else:
-        tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        if mode is not None:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        else:
+            tmp.write_text(text, encoding="utf-8")
+        for attempt in range(4):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 3:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
+    finally:
+        if tmp.exists():
+            with contextlib.suppress(OSError):
+                tmp.unlink()
 
 
 class IdeBridgeService:
@@ -42,6 +57,10 @@ class IdeBridgeService:
 
     def __init__(self) -> None:
         self._contexts: dict[uuid.UUID, dict[str, Any]] = {}
+        self._local_user_id: uuid.UUID | None = None
+        self._cached_token_path: str | None = None
+        self._cached_token_mtime: float | None = None
+        self._cached_token: str | None = None
         self._lock = asyncio.Lock()
 
     def ensure_bridge_token(self) -> str:
@@ -62,7 +81,17 @@ class IdeBridgeService:
             return False
         token_path = Path(settings.ide_bridge_token_file)
         try:
-            expected = token_path.read_text(encoding="utf-8").strip()
+            st = token_path.stat()
+            path_key = str(token_path)
+            if (
+                self._cached_token_path != path_key
+                or self._cached_token_mtime != st.st_mtime
+                or self._cached_token is None
+            ):
+                self._cached_token = token_path.read_text(encoding="utf-8").strip()
+                self._cached_token_path = path_key
+                self._cached_token_mtime = st.st_mtime
+            expected = self._cached_token
         except FileNotFoundError:
             return False
         return bool(expected) and secrets.compare_digest(offered.strip(), expected)
@@ -106,7 +135,7 @@ class IdeBridgeService:
     def _write_local_file(self, snapshot: dict[str, Any]) -> None:
         self.ensure_bridge_token()
         ctx_path = Path(settings.ide_bridge_context_file)
-        _atomic_write_text(ctx_path, json.dumps(snapshot, indent=2, ensure_ascii=False))
+        _atomic_write_text(ctx_path, json.dumps(snapshot, indent=2, ensure_ascii=False), mode=0o600)
 
     def _read_local_file(self) -> dict[str, Any] | None:
         ctx_path = Path(settings.ide_bridge_context_file)
@@ -115,6 +144,13 @@ class IdeBridgeService:
         except (FileNotFoundError, json.JSONDecodeError, OSError):
             return None
         return raw if isinstance(raw, dict) else None
+
+    def _set_context_locked(self, user_id: uuid.UUID, snapshot: dict[str, Any]) -> None:
+        self._contexts.pop(user_id, None)
+        self._contexts[user_id] = snapshot
+        while len(self._contexts) > _MAX_CONTEXTS:
+            oldest = next(iter(self._contexts))
+            self._contexts.pop(oldest, None)
 
     async def update_context(
         self,
@@ -126,9 +162,11 @@ class IdeBridgeService:
     ) -> dict[str, Any]:
         snapshot = self._sanitize_snapshot(user_id, user_email, raw)
         async with self._lock:
-            self._contexts[user_id] = snapshot
-            if persist_local_file and settings.ide_bridge_enabled:
-                await asyncio.to_thread(self._write_local_file, snapshot)
+            self._set_context_locked(user_id, snapshot)
+            if persist_local_file:
+                self._local_user_id = user_id
+                if settings.ide_bridge_enabled:
+                    await asyncio.to_thread(self._write_local_file, snapshot)
         return snapshot
 
     async def patch_context(
@@ -146,10 +184,15 @@ class IdeBridgeService:
                     current = disk
             if current is None:
                 return None
-            merged = {**current, **updates, "updated_at": datetime.now(UTC).isoformat()}
-            self._contexts[user_id] = merged
-            if persist_local_file and settings.ide_bridge_enabled:
-                await asyncio.to_thread(self._write_local_file, merged)
+            raw_merged = {**current, **updates}
+            merged = self._sanitize_snapshot(
+                user_id, str(current.get("user_email") or ""), raw_merged
+            )
+            self._set_context_locked(user_id, merged)
+            if persist_local_file:
+                self._local_user_id = user_id
+                if settings.ide_bridge_enabled:
+                    await asyncio.to_thread(self._write_local_file, merged)
             return merged
 
     async def get_context(self, user_id: uuid.UUID) -> dict[str, Any] | None:
@@ -165,8 +208,8 @@ class IdeBridgeService:
 
     async def get_local_user_id(self) -> uuid.UUID | None:
         async with self._lock:
-            if len(self._contexts) == 1:
-                return next(iter(self._contexts))
+            if self._local_user_id is not None:
+                return self._local_user_id
         if settings.ide_bridge_enabled:
             disk = await asyncio.to_thread(self._read_local_file)
             uid = disk.get("user_id") if disk else None

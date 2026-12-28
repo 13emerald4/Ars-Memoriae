@@ -350,19 +350,24 @@ export function describeGradingStage(elapsedMs: number, model: string | null | u
   const modelLabel = model || 'local LLM'
   const sec = (elapsedMs / 1000).toFixed(1)
   const thinking = isThinkingModel(model)
+  const isAgy = Boolean(model && model.toLowerCase().startsWith('antigravity:'))
 
   if (elapsedMs < 2_500) {
     return {
       phase: 'sending',
       label: `Sending answer to ${modelLabel}…`,
-      hint: 'Waiting for first response from backend.',
+      hint: isAgy
+        ? 'Starting Antigravity CLI (`agy`) grading call.'
+        : 'Waiting for first response from backend.',
     }
   }
   if (elapsedMs < SLOW_LLM_THRESHOLD_MS) {
     return {
       phase: 'generating',
       label: `Grading with ${modelLabel} (${sec}s)…`,
-      hint: thinking
+      hint: isAgy
+        ? 'Evaluating answer via Antigravity subscription CLI.'
+        : thinking
         ? 'Generating rubric feedback (Qwen 3.5 thinking tokens may add a few seconds).'
         : 'Evaluating answer against reference.',
     }
@@ -371,7 +376,9 @@ export function describeGradingStage(elapsedMs: number, model: string | null | u
     return {
       phase: 'slow',
       label: `Still waiting on ${modelLabel} (${sec}s)…`,
-      hint: thinking
+      hint: isAgy
+        ? 'Waiting for Antigravity CLI response (cloud latency or CLI retry may take a bit longer).'
+        : thinking
         ? 'Likely emitting hidden thinking tokens, cold-loading into VRAM, or spilling layers to CPU RAM.'
         : 'Likely cold-loading model weights into VRAM or spilling layers onto CPU RAM (check Chrome GPU memory).',
     }
@@ -379,7 +386,9 @@ export function describeGradingStage(elapsedMs: number, model: string | null | u
   return {
     phase: 'stalled',
     label: `Unusually slow (${sec}s) — ${modelLabel} may be stalled`,
-    hint: 'Ollama may be swapping VRAM with Chrome or approaching a backend read timeout. You can Cancel, Inspect Diagnostics, or Show Answer.',
+    hint: isAgy
+      ? 'Antigravity CLI is taking longer than expected or retrying. You can Cancel, Inspect Diagnostics, or Show Answer.'
+      : 'Ollama may be swapping VRAM with Chrome or approaching a backend read timeout. You can Cancel, Inspect Diagnostics, or Show Answer.',
   }
 }
 

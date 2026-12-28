@@ -11,7 +11,7 @@ import {
 import { mobileApi } from '../services/api'
 import { storage } from '../services/storage'
 import { mobileSync, type SyncConnectionState } from '../services/sync'
-import type { QueueItem } from '../types'
+import type { SessionSummary } from '../types'
 
 interface DashboardScreenProps {
   onStartReview: () => void
@@ -19,7 +19,7 @@ interface DashboardScreenProps {
 }
 
 export function DashboardScreen({ onStartReview, onOpenPairing }: DashboardScreenProps) {
-  const [queueItem, setQueueItem] = useState<QueueItem | null>(null)
+  const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null)
   const [offlineCount, setOfflineCount] = useState(0)
   const [connectionState, setConnectionState] = useState<SyncConnectionState>('disconnected')
   const [loading, setLoading] = useState(true)
@@ -28,11 +28,11 @@ export function DashboardScreen({ onStartReview, onOpenPairing }: DashboardScree
 
   const loadData = useCallback(async () => {
     try {
-      const [item, offline] = await Promise.all([
-        mobileApi.fetchNextQueueItem().catch(() => null),
+      const [summary, offline] = await Promise.all([
+        mobileApi.fetchSessionCounts().catch(() => null),
         storage.getOfflineQueue(),
       ])
-      setQueueItem(item)
+      setSessionSummary(summary)
       setOfflineCount(offline.length)
     } finally {
       setLoading(false)
@@ -65,11 +65,17 @@ export function DashboardScreen({ onStartReview, onOpenPairing }: DashboardScree
     }
   }
 
-  const counts = queueItem?.counts || {
-    due_cards: 0,
-    new_cards: 0,
-    ir_extracts: 0,
-    total_remaining: 0,
+  const rawCounts = sessionSummary?.counts ?? {}
+  const dueCards = rawCounts.review ?? rawCounts.due_cards ?? 0
+  const newCards = rawCounts.new ?? rawCounts.new_cards ?? 0
+  const irExtracts = rawCounts.ir ?? rawCounts.ir_extracts ?? 0
+  const totalRemaining =
+    rawCounts.total_remaining ?? (dueCards + newCards + irExtracts)
+  const counts = {
+    due_cards: dueCards,
+    new_cards: newCards,
+    ir_extracts: irExtracts,
+    total_remaining: totalRemaining,
   }
 
   return (

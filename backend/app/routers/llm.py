@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-
 from datetime import UTC, datetime
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.netutil import is_local_request
 from app.db import get_db
 from app.models import User
-from app.routers.deps import current_user
+from app.routers.deps import current_user, full_session_user
 from app.services.antigravity_usage_service import (
     clear_antigravity_usage_logs,
     enrich_subscription_with_in_app_usage,
@@ -137,9 +138,17 @@ class PullModelRequest(BaseModel):
 
 
 @router.post("/llm/pull")
-async def pull_model(body: PullModelRequest, user: User = Depends(current_user)) -> dict:
+async def pull_model(
+    body: PullModelRequest,
+    request: Request,
+    user: User = Depends(full_session_user),
+) -> dict:
     """Pull an approved local Ollama model via Ollama's /api/pull endpoint."""
-    from app.core.config import settings
+    if not settings.allow_remote_code_execution and not is_local_request(request):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Pulling host Ollama models is restricted to local sessions.",
+        )
 
     model_name = body.model.strip()
     if not is_allowed_qwen_coder_model(model_name):

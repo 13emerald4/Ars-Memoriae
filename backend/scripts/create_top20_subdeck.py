@@ -13,7 +13,7 @@ import json
 import sqlite3
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -79,7 +79,7 @@ def run() -> None:
             cur.execute("UPDATE decks SET position = 0, default_priority = 100 WHERE id = ?", (top20_id,))
         else:
             top20_id = uuid.uuid4().hex
-            ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+            ts = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")
             cur.execute(
                 """
                 INSERT INTO decks (id, user_id, parent_id, name, default_priority, created_at, source_documents, position)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, lazy, Suspense, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { api } from '../api/client'
 import { dialogs } from '../components/dialogs'
@@ -22,14 +22,20 @@ import { ErrorNote, Section, Spinner } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
 import { FullscreenButton, useFullscreen } from '../components/FullscreenContext'
 import { useVimiumMode } from '../hooks/useVimiumMode'
+import { copyToClipboard } from '../utils/clipboard'
 
 
 
 import { useTheme, THEME_REGISTRY, FONT_SIZES, type CognitiveTheme, type FontSize } from '../components/ThemeContext'
-import InteractiveTutorialModal from '../components/InteractiveTutorialModal'
 import { AntigravityUsagePanel } from '../components/AntigravityUsagePanel'
-import { LlmDiagnosticsModal } from '../components/LlmDiagnosticsModal'
 import { storage } from '../utils/storage'
+
+const InteractiveTutorialModal = lazy(() => import('../components/InteractiveTutorialModal'))
+const LlmDiagnosticsModal = lazy(() =>
+  import('../components/LlmDiagnosticsModal').then((m) => ({
+    default: m.LlmDiagnosticsModal,
+  })),
+)
 
 export default function Settings() {
   const { user, refresh, signOut } = useAuth()
@@ -122,12 +128,16 @@ export default function Settings() {
         </div>
       ))}
 
-      <InteractiveTutorialModal
-        isOpen={showTutorial}
-        onClose={() => setShowTutorial(false)}
-        initialMode={tutorialMode}
-        initialType={tutorialType}
-      />
+      {showTutorial && (
+        <Suspense fallback={null}>
+          <InteractiveTutorialModal
+            isOpen={showTutorial}
+            onClose={() => setShowTutorial(false)}
+            initialMode={tutorialMode}
+            initialType={tutorialType}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }
@@ -431,12 +441,16 @@ function QwenCoderPanel({ user, onChange }: { user: User; onChange: () => Promis
             </div>
           </div>
 
-          <LlmDiagnosticsModal
-            isOpen={diagnosticsOpen}
-            onClose={() => setDiagnosticsOpen(false)}
-            activeModel={activeModelId}
-            onSelectModel={(m) => void activateModel(m)}
-          />
+          {diagnosticsOpen && (
+            <Suspense fallback={null}>
+              <LlmDiagnosticsModal
+                isOpen={diagnosticsOpen}
+                onClose={() => setDiagnosticsOpen(false)}
+                activeModel={activeModelId}
+                onSelectModel={(m) => void activateModel(m)}
+              />
+            </Suspense>
+          )}
 
           {/* Status Diagnostic Callout */}
           {status && (
@@ -739,7 +753,7 @@ function QwenCoderPanel({ user, onChange }: { user: User; onChange: () => Promis
                       ) : (
                         <button
                           type="button"
-                          onClick={() => void navigator.clipboard.writeText(`ollama pull ${opt.id}`)}
+                          onClick={() => void copyToClipboard(`ollama pull ${opt.id}`)}
                           className="text-[0.625rem] text-sky-400 hover:text-sky-200 underline font-mono cursor-pointer"
                           title={`Copy: ollama pull ${opt.id}`}
                         >
@@ -1475,8 +1489,21 @@ function MobileCompanionPanel({ user }: { user: User }) {
 
   useEffect(() => {
     void loadStatus()
-    const interval = setInterval(loadStatus, 8000)
-    return () => clearInterval(interval)
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void loadStatus()
+      }
+    }, 8000)
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void loadStatus()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [loadStatus])
 
   // The QR carries a token made for the phone: scoped to reviewing, unable to
@@ -1510,9 +1537,11 @@ function MobileCompanionPanel({ user }: { user: User }) {
 
   const copyUrl = () => {
     if (status?.pairing_url) {
-      void navigator.clipboard.writeText(status.pairing_url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      void copyToClipboard(status.pairing_url).then((ok) => {
+        if (!ok) return
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2000)
+      })
     }
   }
 

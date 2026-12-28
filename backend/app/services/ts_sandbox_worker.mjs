@@ -3,7 +3,7 @@ import { deepStrictEqual } from 'node:assert';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 // Node runs TypeScript by stripping the types, so `enum`, `namespace` and
@@ -247,6 +247,32 @@ function deepEqual(a, b) {
   }
 }
 
+function safeJsonStringify(value) {
+  const seen = new WeakSet();
+  return JSON.stringify(value, (_k, v) => {
+    if (typeof v === 'bigint') return v.toString();
+    if (typeof v === 'object' && v !== null) {
+      if (seen.has(v)) return '[Circular]';
+      seen.add(v);
+    }
+    return v;
+  });
+}
+
+function formatLogArg(a) {
+  if (typeof a === 'bigint') return a.toString();
+  if (typeof a === 'object' && a !== null) {
+    try {
+      return safeJsonStringify(a);
+    } catch {
+      return String(a);
+    }
+  }
+  return String(a);
+}
+
+const VALID_ENTRYPOINT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
 async function main() {
   let rawInput = '';
   try {
@@ -283,7 +309,20 @@ async function main() {
   const studentTests = splitTestImports(testCode);
   const cleanedTestCode = studentTests.body;
   const testCases = payload.test_cases || [];
-  const customEntrypoint = payload.custom_entrypoint;
+  const rawEntrypoint = typeof payload.custom_entrypoint === 'string' ? payload.custom_entrypoint.trim() : '';
+  if (rawEntrypoint && !VALID_ENTRYPOINT_RE.test(rawEntrypoint)) {
+    process.stdout.write(JSON.stringify({
+      status: 'Runtime Error',
+      passed_count: 0,
+      total_count: testCases.length,
+      runtime_ms: 0,
+      error: `Invalid custom entrypoint identifier: ${rawEntrypoint}`,
+      results: []
+    }));
+    return;
+  }
+  const customEntrypoint = rawEntrypoint || null;
+  const timeoutMs = Number.isFinite(payload.timeout_ms) && payload.timeout_ms > 0 ? Math.round(payload.timeout_ms) : 5000;
   const checkCodeTypes = payload.type_check === true;
   const checkTestTypes = payload.type_check_tests === true && Boolean(cleanedTestCode.trim());
   const typeResult = (checkCodeTypes || checkTestTypes)
@@ -300,7 +339,7 @@ async function main() {
   const hookConsole = () => {
     stdoutLogs = [];
     const pushLog = (...args) => {
-      stdoutLogs.push(args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' '));
+      stdoutLogs.push(args.map(formatLogArg).join(' '));
     };
     console.log = pushLog;
     console.error = pushLog;
@@ -325,8 +364,8 @@ async function main() {
     const tempFile = `temp_run_${Date.now()}_${Math.random().toString(36).slice(2)}.ts`;
     try {
       fs.writeFileSync(tempFile, code, 'utf-8');
-      // Import the module dynamically
-      await import(`file://${process.cwd()}/${tempFile}`);
+      // Import the module dynamically using pathToFileURL so Windows paths work
+      await import(pathToFileURL(path.resolve(tempFile)).href);
     } catch (err) {
       runtimeErr = err instanceof Error ? err.message : String(err);
     } finally {
@@ -339,7 +378,7 @@ async function main() {
     const elapsed = performance.now() - start;
     const captured = stdoutLogs.join('\n');
 
-    process.stdout.write(JSON.stringify(withTypeResult({
+    process.stdout.write(safeJsonStringify(withTypeResult({
       status: runtimeErr ? 'Runtime Error' : 'Accepted',
       passed_count: runtimeErr ? 0 : 1,
       total_count: 1,
@@ -404,13 +443,18 @@ let __currentGroup = '';
 function describe(groupName, fn) {
   const prevGroup = __currentGroup;
   __currentGroup = groupName;
+  let asyncResult = null;
   try {
     const res = fn();
     if (res && typeof res.then === 'function') {
-      return res.finally(() => { __currentGroup = prevGroup; });
+      asyncResult = res.finally(() => { __currentGroup = prevGroup; });
+      return asyncResult;
     }
+    return res;
   } finally {
-    __currentGroup = prevGroup;
+    if (!asyncResult) {
+      __currentGroup = prevGroup;
+    }
   }
 }
 
@@ -698,15 +742,15 @@ if (typeof Solution === 'function') {
 if (!__fn) {
   const __candidateNames = ${JSON.stringify(candidateFunctionNames)};
   for (const name of __candidateNames) {
-    if (typeof eval('typeof ' + name) !== 'undefined') {
-      try {
+    try {
+      if (eval('typeof ' + name) !== 'undefined') {
         const candidate = eval(name);
         if (typeof candidate === 'function') {
           __fn = candidate;
           break;
         }
-      } catch (e) {}
-    }
+      }
+    } catch (e) {}
   }
 }
 `}
@@ -730,6 +774,30 @@ function __decodeSpecial(v) {
   return v;
 }
 
+function __safeStringify(value) {
+  const seen = new WeakSet();
+  return JSON.stringify(value, (_k, v) => {
+    if (typeof v === 'bigint') return v.toString();
+    if (typeof v === 'object' && v !== null) {
+      if (seen.has(v)) return '[Circular]';
+      seen.add(v);
+    }
+    return v;
+  });
+}
+
+function __formatLogArg(a) {
+  if (typeof a === 'bigint') return a.toString();
+  if (typeof a === 'object' && a !== null) {
+    try {
+      return __safeStringify(a);
+    } catch {
+      return String(a);
+    }
+  }
+  return String(a);
+}
+
 for (let __i = 0; __i < __testCases.length; __i++) {
   const __tc = __testCases[__i];
   const __input = __decodeSpecial(__tc.input);
@@ -750,8 +818,8 @@ for (let __i = 0; __i < __testCases.length; __i++) {
 
   const __oldLog = console.log;
   const __oldErr = console.error;
-  console.log = (...args) => __logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
-  console.error = (...args) => __logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
+  console.log = (...args) => __logs.push(args.map(__formatLogArg).join(' '));
+  console.error = (...args) => __logs.push(args.map(__formatLogArg).join(' '));
 
   const __t0 = performance.now();
   try {
@@ -872,29 +940,32 @@ const __summary = {
   student_total_count: __studentTotal
 };
 
-process.stdout.write(JSON.stringify(__summary));
+process.stdout.write(__safeStringify(__summary));
 `;
 
   try {
     fs.writeFileSync(tempRunnerFile, harnessCode, 'utf-8');
-    const { execSync } = await import('node:child_process');
-    const output = execSync(`"${process.execPath}" ${NODE_RUN_FLAGS.join(' ')} "${tempRunnerFile}"`, {
+    const { execFileSync } = await import('node:child_process');
+    const output = execFileSync(process.execPath, [...NODE_RUN_FLAGS, tempRunnerFile], {
       encoding: 'utf-8',
-      timeout: 5000,
+      timeout: timeoutMs,
       maxBuffer: 5 * 1024 * 1024
     });
     let summary = null;
     try {
       summary = JSON.parse(output);
     } catch {}
-    process.stdout.write(summary ? JSON.stringify(withTypeResult(summary, typeResult, checkCodeTypes, checkTestTypes)) : output);
+    process.stdout.write(summary ? safeJsonStringify(withTypeResult(summary, typeResult, checkCodeTypes, checkTestTypes)) : output);
   } catch (err) {
-    const errorMsg = err.stderr ? err.stderr.toString() : err.message;
-    process.stdout.write(JSON.stringify(withTypeResult({
-      status: 'Compile Error',
+    const isTimeout = err && (err.code === 'ETIMEDOUT' || err.signal === 'SIGTERM' && err.killed);
+    const errorMsg = isTimeout
+      ? `Time Limit Exceeded (> ${Math.round(timeoutMs / 1000)}s)`
+      : (err.stderr ? err.stderr.toString() : err.message);
+    process.stdout.write(safeJsonStringify(withTypeResult({
+      status: isTimeout ? 'Time Limit Exceeded' : 'Compile Error',
       passed_count: 0,
       total_count: testCases.length,
-      runtime_ms: 0,
+      runtime_ms: isTimeout ? timeoutMs : 0,
       error: errorMsg.split('\n').slice(0, 5).join('\n'),
       results: testCases.map((tc, idx) => ({
         test_index: idx + 1,

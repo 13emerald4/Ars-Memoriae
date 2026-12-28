@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import {
   ANTIGRAVITY_MODELS,
   getModelDisplayInfo,
+  isAllowedGradingModel,
   isAntigravityModel,
   type DeckDocMessage,
   type LexiconGlossItem,
@@ -18,6 +19,15 @@ import { AddToDefinitionsPrompt } from './AddToDefinitionsPrompt'
 import { extractTermDefinitionsFromQA } from '../utils/lexiconExtractor'
 import { reportIdeSelection, triggerIdeRequest } from '../utils/ideBridge'
 import { storage } from '../utils/storage'
+import { copyToClipboard } from '../utils/clipboard'
+import { useVimCoachVisible, useVimMode, useVimRelativeLineNumbers } from '../hooks/useVimMode'
+import {
+  createInitialVimState,
+  offsetToLineCol,
+  stepVimKey,
+  type VimState,
+} from '../utils/vimEngine'
+import { VimStatusBar } from './VimStatusBar'
 
 const QA_DRAWER_HEIGHT_STORAGE_KEY = 'ars.codeEditor.qaDrawerHeight'
 const QA_DRAWER_MIN_HEIGHT = 170
@@ -209,7 +219,7 @@ function escapeHtml(str: string): string {
 
 function highlightLeetCode(code: string): string {
   const regex =
-    /(#[^\n]*|\/\/[^\n]*|"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:0[xXbBoO][\da-fA-F_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?n?)\b|\b[a-zA-Z_$][\w$]*\b|->|=>|===|!==|==|!=|<=|>=|[()\[\]{}:,.<>=+\-*/%&|^~!]|\s+|[^\s\w]+|.)/g
+    /(#[^\n]*|\/\/[^\n]*|"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:0[xXbBoO][\da-fA-F_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?n?)\b|\b[a-zA-Z_$][\w$]*\b|->|=>|===|!==|==|!=|<=|>=|[()[\]{}:,.<>=+\-*/%&|^~!]|\s+|[^\s\w]+|.)/g
 
   const tokens: string[] = []
   let m: RegExpExecArray | null
@@ -428,6 +438,86 @@ export function CodeEditor({
 
   const [cursorLine, setCursorLine] = useState(1)
   const [cursorCol, setCursorCol] = useState(1)
+  const [scrollPos, setScrollPos] = useState({ top: 0, left: 0 })
+
+  // Neovim / Vim modal practice mode (shared across all CodeEditor instances)
+  const [vimMode, setVimMode] = useVimMode()
+  const [vimRelativeLn, setVimRelativeLn] = useVimRelativeLineNumbers()
+  const [vimCoachVisible, setVimCoachVisible] = useVimCoachVisible()
+  const [vimState, setVimState] = useState<VimState>(() => createInitialVimState())
+  const vimStateRef = useRef<VimState>(vimState)
+  vimStateRef.current = vimState
+  const [nvimAvailable, setNvimAvailable] = useState(false)
+  const [nvimSessionId, setNvimSessionId] = useState<string | null>(null)
+  const [nvimBusy, setNvimBusy] = useState(false)
+  const nvimCheckedRef = useRef(false)
+
+  useEffect(() => {
+    if (vimMode) {
+      setVimState((prev) => ({
+        ...prev,
+        mode: 'NORMAL',
+        pendingOperator: null,
+        pendingPrefix: null,
+        countBuffer: '',
+        statusMessage: '-- NORMAL --  Press i to insert, :help for keys',
+      }))
+      if (!nvimCheckedRef.current) {
+        nvimCheckedRef.current = true
+        api
+          .neovimStatus()
+          .then((res) => setNvimAvailable(Boolean(res?.available)))
+          .catch(() => setNvimAvailable(false))
+      }
+    }
+  }, [vimMode])
+
+  const handleOpenInNvim = useCallback(async () => {
+    if (nvimBusy || readOnly) return
+    setNvimBusy(true)
+    try {
+      const res = await api.openInNeovim({
+        code,
+        language,
+        title: context || 'Ars Memoriae',
+      })
+      setNvimSessionId(res.session_id)
+      setNvimAvailable(true)
+      setVimState((prev) => ({
+        ...prev,
+        statusMessage: `Opened in nvim (${res.opened_with}) — :w in nvim then click ↙ Sync`,
+      }))
+    } catch (err: any) {
+      const msg = err?.message || 'Could not launch local nvim.exe'
+      setVimState((prev) => ({ ...prev, statusMessage: msg }))
+      dialogs.notify(msg, 'error')
+    } finally {
+      setNvimBusy(false)
+    }
+  }, [code, context, language, nvimBusy, readOnly])
+
+  const handleSyncFromNvim = useCallback(async () => {
+    if (!nvimSessionId || nvimBusy || readOnly) return
+    setNvimBusy(true)
+    try {
+      const res = await api.syncFromNeovim(nvimSessionId)
+      if (typeof res?.code === 'string') {
+        onChange(res.code)
+        setVimState((prev) => ({
+          ...prev,
+          statusMessage: `Synced ${res.code.split('\n').length} lines from local nvim`,
+        }))
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Could not read buffer from local nvim session'
+      setVimState((prev) => ({ ...prev, statusMessage: msg }))
+      if (err?.status === 404) {
+        setNvimSessionId(null)
+      }
+    } finally {
+      setNvimBusy(false)
+    }
+  }, [nvimBusy, nvimSessionId, onChange, readOnly])
 
   // Real-time Logic Guard state
   const [activeLogicWarning, setActiveLogicWarning] = useState<LogicWarning | null>(null)
@@ -1180,6 +1270,9 @@ export function CodeEditor({
         highlightRef.current.scrollTop = scrollTop
         highlightRef.current.scrollLeft = scrollLeft
       }
+      setScrollPos((prev) =>
+        prev.top === scrollTop && prev.left === scrollLeft ? prev : { top: scrollTop, left: scrollLeft },
+      )
     }
   }, [])
 
@@ -1197,8 +1290,91 @@ export function CodeEditor({
     return () => ro.disconnect()
   }, [handleScroll])
 
-  // Handle Tab, Shift+Tab, Enter (auto-indent), auto-closing brackets, and shortcuts
+  // Handle Tab, Shift+Tab, Enter (auto-indent), auto-closing brackets, Vim mode, and shortcuts
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Alt + V: Toggle Neovim/Vim modal editing anywhere inside CodeEditor
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyV') {
+      e.preventDefault()
+      e.stopPropagation()
+      setVimMode(!vimMode)
+      return
+    }
+
+    // Neovim / Vim Modal Engine intercept (preserves Alt+*, Meta+*, Ctrl+Enter shortcuts)
+    if (vimMode) {
+      const textarea = textareaRef.current
+      const start = textarea?.selectionStart ?? 0
+      const end = textarea?.selectionEnd ?? start
+      const step = stepVimKey(vimStateRef.current, textarea?.value ?? code, start, end, {
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+      }, { readOnly })
+
+      if (step.handled) {
+        e.preventDefault()
+        e.stopPropagation()
+        vimStateRef.current = step.state
+        setVimState(step.state)
+
+        const textChanged = step.text !== (textarea?.value ?? code)
+        if (textChanged && !readOnly) {
+          onChange(step.text)
+        }
+
+        const applySelection = () => {
+          const el = textareaRef.current
+          if (!el) return
+          const lo = Math.min(step.cursor, step.selectionEnd)
+          const hi = Math.max(step.cursor, step.selectionEnd)
+          if (step.state.mode === 'VISUAL' || step.state.mode === 'V-LINE') {
+            const direction = step.cursor < step.selectionEnd ? 'backward' : 'forward'
+            el.setSelectionRange(lo, Math.min(step.text.length, hi + (step.state.mode === 'VISUAL' ? 1 : 0)), direction)
+          } else {
+            el.setSelectionRange(step.cursor, step.cursor)
+          }
+          const lc = offsetToLineCol(step.text, step.cursor)
+          setCursorLine(lc.line + 1)
+          setCursorCol(lc.col + 1)
+          prevCursorLineRef.current = lc.line + 1
+          onCursorChange?.(lc.line + 1, lc.col + 1)
+          // Keep cursor line visible when jumping with gg / G / search / counts
+          const targetY = lc.line * 24
+          const viewTop = el.scrollTop
+          const viewHeight = el.clientHeight || 200
+          if (targetY < viewTop + 24) {
+            el.scrollTop = Math.max(0, targetY - 24)
+            handleScroll()
+          } else if (targetY + 48 > viewTop + viewHeight) {
+            el.scrollTop = Math.max(0, targetY - viewHeight + 60)
+            handleScroll()
+          }
+        }
+        if (textChanged) {
+          setTimeout(applySelection, 0)
+        } else {
+          applySelection()
+        }
+
+        for (const fx of step.sideEffects) {
+          if (fx.type === 'write') onRun?.()
+          else if (fx.type === 'quit') setVimMode(false)
+          else if (fx.type === 'write_quit') {
+            onRun?.()
+            setVimMode(false)
+          } else if (fx.type === 'set_rnu') setVimRelativeLn(Boolean(fx.value))
+          else if (fx.type === 'toggle_coach') setVimCoachVisible(Boolean(fx.value))
+          else if (fx.type === 'open_nvim') void handleOpenInNvim()
+          else if (fx.type === 'copy_register' && typeof fx.value === 'string') {
+            void copyToClipboard(fx.value)
+          }
+        }
+        return
+      }
+    }
+
     // Escape to dismiss QA panel, line hint, or blur editor so Vimium exits Insert Mode cleanly
     if (e.key === 'Escape') {
       if (isQaOpen) {
@@ -1408,7 +1584,7 @@ export function CodeEditor({
   }
 
   const copyCode = () => {
-    void navigator.clipboard.writeText(code)
+    void copyToClipboard(code)
   }
 
   const hintLineNumber = activeLineHint?.line_number ?? activeLineHint?.lineNumber
@@ -1518,7 +1694,9 @@ export function CodeEditor({
                       ...(canUseAntigravity ? ANTIGRAVITY_MODELS.map((a) => a.id) : []),
                       ...availableModels,
                     ]),
-                  ).map((m) => (
+                  )
+                    .filter((m) => isAllowedGradingModel(m) && (canUseAntigravity || !isAntigravityModel(m)))
+                    .map((m) => (
                     <option key={m} value={m} className="bg-[#09221a] text-slate-200">
                       {getModelDisplayInfo(m).label}
                     </option>
@@ -2133,7 +2311,9 @@ export function CodeEditor({
                     ?
                   </button>
                 )}
-                <span>{lineNum}</span>
+                <span className={vimMode && isCurrent ? 'text-[#2cbb5d] font-bold' : undefined}>
+                  {vimMode && vimRelativeLn && !isCurrent ? Math.abs(lineNum - cursorLine) : lineNum}
+                </span>
               </div>
             )
           })}
@@ -2232,6 +2412,26 @@ export function CodeEditor({
             </div>
           )}
 
+          {/* Neovim Block Cursor Overlay (NORMAL / VISUAL / COMMAND modes) */}
+          {vimMode && vimState.mode !== 'INSERT' && (
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute z-[5] rounded-[2px] ${
+                vimState.mode === 'NORMAL'
+                  ? 'bg-[#2cbb5d]/45 border border-[#2cbb5d]/80'
+                  : vimState.mode === 'COMMAND'
+                  ? 'bg-purple-400/35 border border-purple-400/70'
+                  : 'bg-amber-400/45 border border-amber-400/80'
+              }`}
+              style={{
+                top: `${12 + (cursorLine - 1) * 24 - scrollPos.top}px`,
+                left: `calc(12px + ${Math.max(0, cursorCol - 1)}ch - ${scrollPos.left}px)`,
+                width: '1ch',
+                height: '22px',
+              }}
+            />
+          )}
+
           {/* Textarea Input Overlay with Translucent Selection Highlight (No solid blue blur-out) */}
           <textarea
             ref={textareaRef}
@@ -2253,7 +2453,9 @@ export function CodeEditor({
             autoCapitalize="off"
             autoComplete="off"
             autoCorrect="off"
-            className="code-editor-textarea absolute inset-0 m-0 w-full h-full resize-none bg-transparent p-3 font-mono font-normal text-[0.8125rem] leading-6 text-transparent caret-white focus:outline-none whitespace-pre overflow-auto selection:bg-sky-500/35 selection:text-transparent"
+            className={`code-editor-textarea absolute inset-0 m-0 w-full h-full resize-none bg-transparent p-3 font-mono font-normal text-[0.8125rem] leading-6 text-transparent focus:outline-none whitespace-pre overflow-auto selection:bg-sky-500/35 selection:text-transparent ${
+              vimMode && vimState.mode !== 'INSERT' ? 'caret-transparent' : 'caret-white'
+            }`}
             style={{
               fontFamily: 'Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
               tabSize: 4,
@@ -2436,6 +2638,25 @@ export function CodeEditor({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Neovim / Vim Modal Status Bar & Contextual Learning Coach */}
+      {vimMode && (
+        <VimStatusBar
+          vimState={vimState}
+          readOnly={readOnly}
+          relativeLineNumbers={vimRelativeLn}
+          onToggleRelativeLineNumbers={() => setVimRelativeLn(!vimRelativeLn)}
+          coachVisible={vimCoachVisible}
+          onToggleCoach={() => setVimCoachVisible(!vimCoachVisible)}
+          onDisableVim={() => setVimMode(false)}
+          onOpenInNvim={() => void handleOpenInNvim()}
+          onSyncFromNvim={() => void handleSyncFromNvim()}
+          nvimAvailable={nvimAvailable}
+          nvimBusy={nvimBusy}
+          hasActiveNvimSession={Boolean(nvimSessionId)}
+          compact={compactFooter}
+        />
       )}
 
       {/* Footer Info */}

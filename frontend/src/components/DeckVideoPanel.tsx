@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 
 import { api, API_BASE } from '../api/client'
 import type { Deck, DeckVideoChapter, LessonDifficulty } from '../api/types'
 import { getErrorMessage } from '../utils/errors'
+import { storage } from '../utils/storage'
 import {
   DEFAULT_VIDEO_SPEED,
   DEFAULT_VIDEO_SPEED_PCT,
@@ -56,35 +57,18 @@ function resolveCaptionsSrc(videoUrl: string | null | undefined): string | null 
 }
 
 function readStoredCaptions(): boolean {
-  try {
-    const raw = window.localStorage.getItem(CAPTIONS_STORAGE_KEY)
-    if (raw === 'false') return false
-    return true
-  } catch {
-    return true
-  }
+  return storage.get(CAPTIONS_STORAGE_KEY) !== 'false'
 }
 
 function readStoredDifficulty(): LessonDifficulty {
-  try {
-    const raw = window.localStorage.getItem(VIDEO_DIFFICULTY_STORAGE_KEY)
-    if (raw === 'easy' || raw === 'medium' || raw === 'hard') return raw
-    return 'medium'
-  } catch {
-    return 'medium'
-  }
+  return storage.getOneOf(VIDEO_DIFFICULTY_STORAGE_KEY, ['easy', 'medium', 'hard'], 'medium')
 }
 
 function readStoredSpeed(): number {
-  try {
-    const raw = window.localStorage.getItem(VIDEO_SPEED_STORAGE_KEY)
-    if (!raw) return DEFAULT_VIDEO_SPEED
-    const parsed = Number(raw)
-    if (!Number.isFinite(parsed)) return DEFAULT_VIDEO_SPEED
-    return normalizeVideoSpeed(parsed)
-  } catch {
-    return DEFAULT_VIDEO_SPEED
-  }
+  const raw = storage.get(VIDEO_SPEED_STORAGE_KEY)
+  if (!raw) return DEFAULT_VIDEO_SPEED
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) ? normalizeVideoSpeed(parsed) : DEFAULT_VIDEO_SPEED
 }
 
 function useVideoPlayer(deck: Deck | null) {
@@ -95,7 +79,7 @@ function useVideoPlayer(deck: Deck | null) {
   const [hasCaptions, setHasCaptions] = useState<boolean>(true)
   const [selectedTier, setSelectedTier] = useState<LessonDifficulty>(readStoredDifficulty)
 
-  const variants = deck?.video_variants || {}
+  const variants = useMemo(() => deck?.video_variants || {}, [deck?.video_variants])
   const availableTiers = useMemo(
     () => VIDEO_TIERS.filter((t) => Boolean(variants[t.id]?.video_url)),
     [variants],
@@ -113,10 +97,13 @@ function useVideoPlayer(deck: Deck | null) {
     deck?.video_url ??
     null
 
-  const activeChaptersRaw =
-    (availableTiers.length > 0 ? variants[activeTier]?.chapters : null) ??
-    deck?.video_chapters ??
-    []
+  const activeChaptersRaw = useMemo(
+    () =>
+      (availableTiers.length > 0 ? variants[activeTier]?.chapters : null) ??
+      deck?.video_chapters ??
+      [],
+    [availableTiers.length, variants, activeTier, deck?.video_chapters],
+  )
 
   const captionsSrc = resolveCaptionsSrc(activeVideoUrl)
 
@@ -152,11 +139,7 @@ function useVideoPlayer(deck: Deck | null) {
       if (tracks.length === 0) return
       const showing = tracks[0].mode === 'showing'
       setCaptionsEnabled(showing)
-      try {
-        window.localStorage.setItem(CAPTIONS_STORAGE_KEY, String(showing))
-      } catch {
-        // ignore storage failures
-      }
+      storage.set(CAPTIONS_STORAGE_KEY, String(showing))
     }
     tracks.addEventListener('change', handleTrackChange)
     return () => tracks.removeEventListener('change', handleTrackChange)
@@ -180,37 +163,23 @@ function useVideoPlayer(deck: Deck | null) {
 
   const handleSelectTier = (tier: LessonDifficulty) => {
     setSelectedTier(tier)
-    try {
-      window.localStorage.setItem(VIDEO_DIFFICULTY_STORAGE_KEY, tier)
-    } catch {
-      // ignore storage failures
-    }
+    storage.set(VIDEO_DIFFICULTY_STORAGE_KEY, tier)
   }
 
   const handleSpeedChange = (nextSpeed: number) => {
     const normalized = normalizeVideoSpeed(nextSpeed)
     setSpeed(normalized)
-    try {
-      window.localStorage.setItem(VIDEO_SPEED_STORAGE_KEY, normalized.toFixed(2))
-    } catch {
-      // ignore storage failures
-    }
+    storage.set(VIDEO_SPEED_STORAGE_KEY, normalized.toFixed(2))
     if (videoRef.current) {
       videoRef.current.playbackRate = normalized
     }
   }
 
   const handleToggleCaptions = () => {
-    setCaptionsEnabled((prev) => {
-      const next = !prev
-      try {
-        window.localStorage.setItem(CAPTIONS_STORAGE_KEY, String(next))
-      } catch {
-        // ignore storage failures
-      }
-      syncTrackMode(next && hasCaptions)
-      return next
-    })
+    const next = !captionsEnabled
+    setCaptionsEnabled(next)
+    storage.set(CAPTIONS_STORAGE_KEY, String(next))
+    syncTrackMode(next && hasCaptions)
   }
 
   const handleSeekChapter = (chapter: DeckVideoChapter) => {

@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.models import CardLesson, CardReference, Deck, Extract, KnowledgeNode, Note, Source, User
 from app.routers.deps import current_user, parse_uuid
+from app.routers.deps import owned_source as _owned_source_base
 from app.schemas.documents import (
     AcceptDeckRequest,
     AcceptDeckResponse,
@@ -52,10 +53,7 @@ GENERATION_CONCURRENCY = 2
 
 
 async def _owned_source(db: AsyncSession, user: User, source_id: uuid.UUID) -> Source:
-    source = await db.get(Source, source_id)
-    if source is None or source.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
-    return source
+    return await _owned_source_base(db, user, source_id, detail="document not found")
 
 
 @router.post("", response_model=DocumentOut, status_code=201)
@@ -75,14 +73,7 @@ async def upload_document(
             f"{', '.join(document_service.SUPPORTED_SUFFIXES)}",
         )
 
-    data = b""
-    while chunk := await file.read(1 << 20):
-        data += chunk
-        if len(data) > document_service.MAX_DOCUMENT_BYTES:
-            raise HTTPException(
-                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                f"file exceeds {document_service.MAX_DOCUMENT_BYTES // (1024 * 1024)} MB",
-            )
+    data = await document_service.read_upload_bytes(file, document_service.MAX_DOCUMENT_BYTES)
 
     try:
         # Parsing a large PDF is CPU-bound; keep it off the event loop.
@@ -219,9 +210,9 @@ async def generate_deck(
     semaphore = asyncio.Semaphore(GENERATION_CONCURRENCY)
 
     async def one(extract: Extract, idx: int) -> tuple[Extract, list[dict] | str]:
+        if idx > 0:
+            await asyncio.sleep(min(1.5, 0.2 * idx))
         async with semaphore:
-            if idx > 0:
-                await asyncio.sleep(0.4 * idx)
             try:
                 return extract, await service.generate_cards_with_citations(
                     extract.content,
@@ -267,7 +258,7 @@ async def generate_deck(
             )
 
     next_section = body.start_section + len(window)
-    if failures > 0:
+    if failures > 0 and not cards:
         detail = "; ".join(sorted(set(warnings))[:5]) or "Deck generation failed on the selected model."
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail)
 

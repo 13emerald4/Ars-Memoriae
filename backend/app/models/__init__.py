@@ -137,6 +137,8 @@ class Deck(Base):
 
     __table_args__ = (
         CheckConstraint("default_priority BETWEEN 0 AND 100", name="ck_decks_priority"),
+        Index("idx_decks_user", "user_id"),
+        Index("idx_decks_user_parent", "user_id", "parent_id"),
     )
 
     user: Mapped[User] = relationship(back_populates="decks")
@@ -163,6 +165,7 @@ class NoteType(Base):
             "grading_profile IN ('short_answer','conceptual','math_code')",
             name="ck_note_types_profile",
         ),
+        Index("idx_note_types_user", "user_id"),
     )
 
 
@@ -192,6 +195,7 @@ class Source(Base):
     __table_args__ = (
         CheckConstraint("priority BETWEEN 0 AND 100", name="ck_sources_priority"),
         CheckConstraint("status IN ('active','postponed','done')", name="ck_sources_status"),
+        Index("idx_sources_user", "user_id"),
     )
 
     extracts: Mapped[list[Extract]] = relationship(
@@ -323,6 +327,8 @@ class Note(Base):
     cards: Mapped[list[Card]] = relationship(back_populates="note", cascade="all, delete-orphan")
     media: Mapped[list[MediaAsset]] = relationship(cascade="all, delete-orphan")
 
+    __table_args__ = (Index("idx_notes_user", "user_id"),)
+
 
 class Card(Base):
     __tablename__ = "cards"
@@ -371,6 +377,8 @@ class Card(Base):
         # Queue-composition hot paths (§9) — see migration 0003.
         Index("idx_cards_state_deck_priority", "state", "deck_id", "priority"),
         Index("idx_cards_state_due", "state", "due"),
+        Index("idx_cards_note", "note_id"),
+        Index("idx_cards_origin_extract", "origin_extract_id"),
     )
 
     note: Mapped[Note] = relationship(back_populates="cards", lazy="selectin")
@@ -421,7 +429,10 @@ class CardReference(Base):
         DateTime(timezone=True), nullable=False, default=utcnow
     )
 
-    __table_args__ = (Index("idx_card_references_card", "card_id", "position"),)
+    __table_args__ = (
+        Index("idx_card_references_card", "card_id", "position"),
+        Index("idx_card_references_extract", "extract_id"),
+    )
 
 
 class CardLesson(Base):
@@ -602,7 +613,10 @@ class MediaAsset(Base):
     storage_path: Mapped[str] = mapped_column(Text, nullable=False)
     original_name: Mapped[str | None] = mapped_column(Text)
 
-    __table_args__ = (CheckConstraint("kind IN ('image','audio')", name="ck_media_kind"),)
+    __table_args__ = (
+        CheckConstraint("kind IN ('image','audio')", name="ck_media_kind"),
+        Index("idx_media_assets_note", "note_id"),
+    )
 
 
 class QueueConfig(Base):
@@ -633,6 +647,8 @@ class Import(Base):
     cards_mapped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     warnings: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
 
+    __table_args__ = (Index("idx_imports_user", "user_id"),)
+
 
 class LeechSuggestion(Base):
     """LLM remediation output for a flagged leech (§3.2)."""
@@ -654,6 +670,7 @@ class LeechSuggestion(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('rewrite','split','ambiguous')", name="ck_leech_kind"),
         CheckConstraint("status IN ('pending','accepted','dismissed')", name="ck_leech_status"),
+        Index("idx_leech_suggestions_card_status", "card_id", "status"),
     )
 
 
@@ -757,6 +774,9 @@ class LexiconCache(Base):
     __tablename__ = "lexicon_cache"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
     term_normalized: Mapped[str] = mapped_column(Text, nullable=False)
     term_display: Mapped[str] = mapped_column(Text, nullable=False)
     definition: Mapped[str] = mapped_column(Text, nullable=False)
@@ -769,7 +789,10 @@ class LexiconCache(Base):
         DateTime(timezone=True), nullable=False, default=utcnow
     )
 
-    __table_args__ = (Index("idx_lexicon_term_normalized", "term_normalized"),)
+    __table_args__ = (
+        Index("idx_lexicon_term_normalized", "term_normalized"),
+        Index("idx_lexicon_user_term", "user_id", "term_normalized"),
+    )
 
 
 class ConceptEdge(Base):

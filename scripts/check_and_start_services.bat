@@ -7,7 +7,7 @@ set "REPO_ROOT=%SCRIPT_DIR%.."
 for %%i in ("%REPO_ROOT%") do set "REPO_ROOT=%%~fi"
 
 echo [1/3] Checking Ollama (:11434)...
-netstat -ano | findstr ":11434.*LISTENING" >nul
+netstat -ano | findstr /R ":11434 .*LISTENING" >nul
 if errorlevel 1 (
     echo Starting Ollama serve...
     start /min "Ollama Server" ollama serve
@@ -16,7 +16,7 @@ if errorlevel 1 (
 )
 
 echo [2/3] Checking FastAPI Backend (:8000)...
-netstat -ano | findstr ":8000.*LISTENING" >nul
+netstat -ano | findstr /R ":8000 .*LISTENING" >nul
 if errorlevel 1 (
     echo Starting FastAPI Backend...
     cd /d "%REPO_ROOT%\backend"
@@ -26,7 +26,7 @@ if errorlevel 1 (
 )
 
 echo [3/3] Checking Vite Frontend (:5173)...
-netstat -ano | findstr ":5173.*LISTENING" >nul
+netstat -ano | findstr /R ":5173 .*LISTENING" >nul
 if errorlevel 1 (
     echo Starting Vite Frontend...
     cd /d "%REPO_ROOT%\frontend"

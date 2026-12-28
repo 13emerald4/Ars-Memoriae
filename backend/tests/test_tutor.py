@@ -413,6 +413,7 @@ class TestOllamaRepeatRecovery:
 
     async def test_qwen25_coder_persists_to_cpu_fallback_after_gpu_repeat_aborts(self, monkeypatch):
         import httpx
+
         from app.services import grading_service
 
         monkeypatch.setattr(grading_service, "_CPU_FALLBACK_UNTIL", {})
@@ -475,6 +476,7 @@ class TestOllamaRepeatRecovery:
 
     async def test_cuda_illegal_memory_access_jumps_to_cpu_fallback(self, monkeypatch):
         import httpx
+
         from app.services import grading_service
 
         monkeypatch.setattr(grading_service, "_CPU_FALLBACK_UNTIL", {})

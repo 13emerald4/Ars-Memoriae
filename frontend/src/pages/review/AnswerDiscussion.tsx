@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
-import type { AnswerDiscussTurn, SubmitAnswerResponse } from '../../api/types'
+import type { AnswerDiscussTurn, CardMemorySnapshot, SubmitAnswerResponse } from '../../api/types'
 import { RichText } from '../../components/RichText'
 import { storage } from '../../utils/storage'
 
@@ -37,6 +37,7 @@ export function AnswerDiscussion({
   deckId,
   onInputChange,
   onAsk,
+  onUndoMemoryEdit,
   onClear,
 }: {
   history: AnswerDiscussTurn[]
@@ -50,7 +51,8 @@ export function AnswerDiscussion({
   codeLanguage?: string
   deckId?: string | null
   onInputChange: (v: string) => void
-  onAsk: (question: string) => void
+  onAsk: (question: string, opts?: { allowMemoryEdit?: boolean }) => void
+  onUndoMemoryEdit?: (turnIndex: number, previous: CardMemorySnapshot) => void | Promise<void>
   onClear: () => void
 }) {
   const inputId = useId()
@@ -63,6 +65,12 @@ export function AnswerDiscussion({
   const [panelHeight, setPanelHeight] = useState<number | null>(() => readStoredPanelHeight())
   const [isResizing, setIsResizing] = useState(false)
   const [liveAnnouncement, setLiveAnnouncement] = useState('')
+  // Per-request explicit permission toggle: always resets to false after sending.
+  const [allowMemoryEdit, setAllowMemoryEdit] = useState(false)
+  const [revertingTurnIdx, setRevertingTurnIdx] = useState<number | null>(null)
+
+  const looksLikeMemoryEditRequest = (text: string) =>
+    /\b(memory|remember|save|store|persist|hint|hints|mistake|mistakes|future review|add to card|edit.*card)\b/i.test(text)
 
   const socraticFollowup = result.socratic_followup?.trim() || ''
 
@@ -307,7 +315,13 @@ export function AnswerDiscussion({
           }`}
           aria-live="polite"
         >
-          {history.map((turn, idx) => (
+          {history.map((turn, idx) => {
+            const isLastStudentWithoutPerm =
+              turn.role === 'student' &&
+              !turn.memory_edit_allowed &&
+              looksLikeMemoryEditRequest(turn.text) &&
+              idx >= history.length - 2
+            return (
             <div
               key={idx}
               className={`min-w-0 rounded-lg px-3 py-2 text-xs leading-relaxed ${
@@ -316,22 +330,84 @@ export function AnswerDiscussion({
                   : 'border border-sky-500/25 bg-sky-950/40 text-slate-200 mr-2'
               }`}
             >
-              <div className="mb-1 text-[0.625rem] font-semibold uppercase tracking-wider text-slate-400">
-                {turn.role === 'student' ? 'You' : 'Instructor'}
+              <div className="mb-1 flex items-center justify-between gap-2 text-[0.625rem] font-semibold uppercase tracking-wider text-slate-400">
+                <span>{turn.role === 'student' ? 'You' : 'Instructor'}</span>
+                {turn.memory_edit_allowed && (
+                  <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-1.5 py-0.2 text-[0.5625rem] font-semibold text-emerald-300 normal-case tracking-normal">
+                    Memory edit granted
+                  </span>
+                )}
               </div>
               {turn.role === 'student' ? (
-                <p className="whitespace-pre-wrap break-words">{turn.text}</p>
+                <>
+                  <p className="whitespace-pre-wrap break-words">{turn.text}</p>
+                  {isLastStudentWithoutPerm && (
+                    <div className="mt-1.5 pt-1.5 border-t border-slate-700/50 flex items-center justify-end">
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => onAsk(turn.text, { allowMemoryEdit: true })}
+                        className="rounded border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-2 py-0.5 text-[0.625rem] font-medium text-emerald-300 transition cursor-pointer disabled:opacity-40"
+                        title="Re-send this single request with permission to update this card's stored memory"
+                      >
+                        Grant memory edit &amp; re-send
+                      </button>
+                    </div>
+                  )}
+                </>
               ) : (
-                <RichText
-                  text={turn.text}
-                  codeLanguage={codeLanguage}
-                  deckId={deckId}
-                  codeBlockLabel="Code Example"
-                  className="text-xs leading-relaxed text-slate-200"
-                />
+                <>
+                  <RichText
+                    text={turn.text}
+                    codeLanguage={codeLanguage}
+                    deckId={deckId}
+                    codeBlockLabel="Code Example"
+                    className="text-xs leading-relaxed text-slate-200"
+                  />
+                  {turn.memory_updates && turn.memory_updates.length > 0 && (
+                    <div className="mt-2 pt-1.5 border-t border-emerald-500/25 flex flex-wrap items-center justify-between gap-2 text-[0.6875rem]">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="font-semibold text-emerald-300">
+                          {turn.memory_reverted ? 'Memory edit reverted:' : 'Saved to card memory:'}
+                        </span>
+                        {turn.memory_updates.map((u, uIdx) => (
+                          <span
+                            key={uIdx}
+                            className={`rounded px-1.5 py-0.2 text-[0.625rem] border ${
+                              turn.memory_reverted
+                                ? 'bg-slate-800/70 border-slate-600/50 text-slate-400 line-through'
+                                : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
+                            }`}
+                          >
+                            {u.summary}
+                          </span>
+                        ))}
+                      </div>
+                      {!turn.memory_reverted && turn.memory_previous && onUndoMemoryEdit && (
+                        <button
+                          type="button"
+                          disabled={loading || revertingTurnIdx === idx}
+                          onClick={async () => {
+                            setRevertingTurnIdx(idx)
+                            try {
+                              await onUndoMemoryEdit(idx, turn.memory_previous!)
+                            } finally {
+                              setRevertingTurnIdx(null)
+                            }
+                          }}
+                          className="rounded border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 text-[0.625rem] font-medium text-amber-200 transition cursor-pointer disabled:opacity-40 shrink-0"
+                          title="Undo this memory edit and restore previous card hints"
+                        >
+                          {revertingTurnIdx === idx ? 'Undoing…' : 'Undo'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
-          ))}
+            )
+          })}
           {loading && (
             <div className="rounded-lg border border-sky-500/20 bg-sky-950/25 px-3 py-2 text-xs text-sky-300/80 mr-2">
               Thinking…
@@ -349,46 +425,73 @@ export function AnswerDiscussion({
       )}
 
       <form
-        className="shrink-0 flex items-end gap-2 pt-0.5"
+        className="shrink-0 space-y-1.5 pt-0.5"
         onSubmit={(e) => {
           e.preventDefault()
           const trimmed = input.trim()
           if (!trimmed || loading) return
-          onAsk(trimmed)
+          const grantThisRequest = allowMemoryEdit
+          setAllowMemoryEdit(false)
+          onAsk(trimmed, { allowMemoryEdit: grantThisRequest })
         }}
       >
-        <label htmlFor={inputId} className="sr-only">
-          Ask a question about your answer
-        </label>
-        <textarea
-          ref={textareaRef}
-          id={inputId}
-          rows={1}
-          style={textareaStyle}
-          className="input flex-1 resize-none py-1.5 px-2.5 text-xs leading-relaxed"
-          placeholder="Ask a follow-up about your answer, score, or tests…"
-          value={input}
-          disabled={loading}
-          onChange={(e) => onInputChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              if (e.nativeEvent.isComposing || e.keyCode === 229) {
-                return
-              }
-              if (!loading && input.trim()) {
-                e.currentTarget.form?.requestSubmit()
-              }
+        <div className="flex items-end gap-2">
+          <label htmlFor={inputId} className="sr-only">
+            Ask a question about your answer
+          </label>
+          <textarea
+            ref={textareaRef}
+            id={inputId}
+            rows={1}
+            style={textareaStyle}
+            className="input flex-1 resize-none py-1.5 px-2.5 text-xs leading-relaxed"
+            placeholder={
+              allowMemoryEdit
+                ? 'Memory edit enabled for this request — describe the hints or edits to save…'
+                : 'Ask a follow-up about your answer, score, or tests…'
             }
-          }}
-        />
-        <button
-          type="submit"
-          className="btn btn-primary shrink-0 px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40"
-          disabled={loading || !input.trim()}
-        >
-          Ask
-        </button>
+            value={input}
+            disabled={loading}
+            onChange={(e) => onInputChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                  return
+                }
+                if (!loading && input.trim()) {
+                  e.currentTarget.form?.requestSubmit()
+                }
+              }
+            }}
+          />
+          <button
+            type="button"
+            disabled={loading}
+            aria-pressed={allowMemoryEdit}
+            onClick={() => setAllowMemoryEdit((prev) => !prev)}
+            className={`shrink-0 rounded-md border px-2 py-1.5 text-[0.6875rem] font-medium transition cursor-pointer whitespace-nowrap disabled:opacity-40 ${
+              allowMemoryEdit
+                ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/30'
+                : 'border-slate-700/70 bg-slate-900/60 text-slate-400 hover:border-emerald-500/40 hover:text-emerald-200'
+            }`}
+            title="Grant permission for this single request to add, update, or remove hints/mistakes in this card's stored memory (resets OFF after sending)"
+          >
+            {allowMemoryEdit ? 'Memory edit: ON' : 'Allow memory edit'}
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary shrink-0 px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40"
+            disabled={loading || !input.trim()}
+          >
+            Ask
+          </button>
+        </div>
+        {allowMemoryEdit && (
+          <div className="text-[0.625rem] text-emerald-300/90 px-0.5">
+            One-time permission: this request can edit this card&apos;s stored review hints, recall cue, or notes (you can Undo right after).
+          </div>
+        )}
       </form>
 
       {/* Bottom vertical resize handle */}

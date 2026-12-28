@@ -1,8 +1,23 @@
-import { createContext, useContext, useState, useCallback, ReactNode, useEffect, useRef } from 'react'
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import type { LexiconGlossItem } from '../api/types'
 import { reportIdeSelection, triggerIdeRequest } from '../utils/ideBridge'
-import { LexiconPopover } from './LexiconPopover'
+
+const LexiconPopover = lazy(() =>
+  import('./LexiconPopover').then((m) => ({ default: m.LexiconPopover })),
+)
 
 export interface ActiveDeckContext {
   cardId?: string | null
@@ -131,17 +146,6 @@ export function LexiconProvider({ children }: { children: ReactNode }) {
     [syncCardGlosses],
   )
 
-  // Floating selection pill state
-  const [selectionPill, setSelectionPill] = useState<{
-    text: string
-    contextText: string
-    x: number
-    y: number
-    targetDoc: Document
-  } | null>(null)
-  const selectionPillRef = useRef(selectionPill)
-  selectionPillRef.current = selectionPill
-
   const openLexicon = useCallback(
     (
       newTerm?: string | null,
@@ -149,17 +153,6 @@ export function LexiconProvider({ children }: { children: ReactNode }) {
       newPos?: { x: number; y: number } | null,
       overrideDeckContext?: ActiveDeckContext | null,
     ) => {
-      const prevDoc = selectionPillRef.current?.targetDoc
-      setSelectionPill(null)
-      try {
-        window.getSelection()?.removeAllRanges()
-        if (prevDoc && prevDoc !== document) {
-          prevDoc.getSelection()?.removeAllRanges()
-        }
-      } catch {
-        // ignore
-      }
-
       if (marginListenersRef.current.size > 0) {
         marginListenersRef.current.forEach((listener) => {
           listener(newTerm ?? '', newContext ?? null)
@@ -183,8 +176,102 @@ export function LexiconProvider({ children }: { children: ReactNode }) {
     isOpenRef.current = false
     setIsOpen(false)
     setTerm(null)
-    setSelectionPill(null)
   }, [])
+
+  const contextValue = useMemo<LexiconContextValue>(
+    () => ({
+      openLexicon,
+      closeLexicon,
+      isLexiconOpen: isOpen,
+      setActiveDeckContext,
+      activeDeckContext,
+      syncCardGlosses,
+      registerDocument,
+      registerMarginListener,
+      hasMarginListener,
+      registerPopulateListener,
+      populateCardGlosses,
+    }),
+    [
+      openLexicon,
+      closeLexicon,
+      isOpen,
+      activeDeckContext,
+      syncCardGlosses,
+      registerDocument,
+      registerMarginListener,
+      hasMarginListener,
+      registerPopulateListener,
+      populateCardGlosses,
+    ],
+  )
+
+  return (
+    <LexiconContext.Provider value={contextValue}>
+      {children}
+
+      {/* Floating Definition Pill isolated into its own component so selection updates do not re-render consumers */}
+      <LexiconSelectionOverlay
+        isOpen={isOpen}
+        isOpenRef={isOpenRef}
+        registeredDocs={registeredDocs}
+        activeDeckContextRef={activeDeckContextRef}
+        openLexicon={openLexicon}
+      />
+
+      {/* Full Lexicon & Concordance Popover */}
+      {isOpen && (
+        <Suspense fallback={null}>
+          <LexiconPopover
+            term={term}
+            context={context}
+            cardId={currentLookupDeckContext?.cardId ?? activeDeckContext?.cardId}
+            deckName={currentLookupDeckContext?.deckName ?? activeDeckContext?.deckName}
+            thematicNature={currentLookupDeckContext?.thematicNature ?? activeDeckContext?.thematicNature}
+            existingGlosses={currentLookupDeckContext?.existingGlosses ?? activeDeckContext?.existingGlosses}
+            onAddedToCard={(updatedGlosses) => {
+              const cId = currentLookupDeckContext?.cardId ?? activeDeckContext?.cardId
+              syncCardGlosses(cId, updatedGlosses)
+              currentLookupDeckContext?.onGlossesUpdated?.(updatedGlosses)
+              activeDeckContext?.onGlossesUpdated?.(updatedGlosses)
+            }}
+            onPopulateCardGlosses={populateCardGlosses}
+            position={position}
+            onClose={closeLexicon}
+            onLookupNewTerm={(t) => setTerm(t)}
+          />
+        </Suspense>
+      )}
+    </LexiconContext.Provider>
+  )
+}
+
+function LexiconSelectionOverlay({
+  isOpen,
+  isOpenRef,
+  registeredDocs,
+  activeDeckContextRef,
+  openLexicon,
+}: {
+  isOpen: boolean
+  isOpenRef: MutableRefObject<boolean>
+  registeredDocs: Document[]
+  activeDeckContextRef: MutableRefObject<ActiveDeckContext | null>
+  openLexicon: LexiconContextValue['openLexicon']
+}) {
+  const [selectionPill, setSelectionPill] = useState<{
+    text: string
+    contextText: string
+    x: number
+    y: number
+    targetDoc: Document
+  } | null>(null)
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectionPill(null)
+    }
+  }, [isOpen])
 
   // Listen for text selection across main and registered popout reading/lesson documents
   useEffect(() => {
@@ -258,6 +345,7 @@ export function LexiconProvider({ children }: { children: ReactNode }) {
       if (word.trim().length >= 2) {
         e.preventDefault()
         e.stopPropagation()
+        setSelectionPill(null)
         openLexicon(
           word.trim(),
           (e.target as HTMLElement)?.textContent || word,
@@ -295,113 +383,83 @@ export function LexiconProvider({ children }: { children: ReactNode }) {
     return () => {
       cleanups.forEach((fn) => fn())
     }
-  }, [openLexicon, registeredDocs])
+  }, [openLexicon, registeredDocs, isOpenRef, activeDeckContextRef])
 
-  const pillElement =
-    selectionPill && !isOpen ? (
-      <div
-        style={{
-          position: 'fixed',
-          left: `${selectionPill.x}px`,
-          top: `${selectionPill.y}px`,
-          zIndex: 9998,
-          transform: 'translate(-50%, -100%)',
-        }}
-        className="animate-in fade-in zoom-in-95 duration-100 flex items-center gap-1.5"
-      >
-        <button
-          type="button"
-          data-lexicon-trigger="true"
-          onMouseDown={(e) => {
-            e.stopPropagation()
-          }}
-          onClick={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            const targetText = selectionPill.text
-            const targetCtx = selectionPill.contextText
-            const targetPos = { x: selectionPill.x, y: selectionPill.y }
-            openLexicon(targetText, targetCtx, targetPos, activeDeckContextRef.current)
-          }}
-          className="flex items-center gap-1.5 rounded-full border border-sky-400/50 bg-sky-950/95 px-3 py-1 text-xs font-semibold text-sky-200 shadow-xl backdrop-blur hover:bg-sky-900 hover:border-sky-300 transition-all hover:scale-105 active:scale-95 cursor-pointer"
-        >
-          <span>
-            Define{' '}
-            <strong className="text-white">
-              &ldquo;{selectionPill.text.length > 22
-                ? selectionPill.text.slice(0, 20) + '…'
-                : selectionPill.text}&rdquo;
-            </strong>
-          </span>
-        </button>
-        <button
-          type="button"
-          data-lexicon-trigger="true"
-          onMouseDown={(e) => {
-            e.stopPropagation()
-          }}
-          onClick={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            triggerIdeRequest('Explain this highlighted text in the context of the current card.', {
-              text: selectionPill.text,
-              context: selectionPill.contextText,
-              source: selectionPill.targetDoc === document ? 'prose' : 'popout',
-            })
-            setSelectionPill(null)
-          }}
-          className="flex items-center gap-1 rounded-full border border-emerald-400/50 bg-[#0d241b]/95 px-2.5 py-1 text-xs font-semibold text-emerald-200 shadow-xl backdrop-blur hover:bg-[#133528] hover:border-emerald-300 transition-all hover:scale-105 active:scale-95 cursor-pointer"
-          title="Highlight is synced live — click to tag as a pending prompt for Antigravity IDE"
-        >
-          <span>→ IDE</span>
-        </button>
-      </div>
-    ) : null
+  if (!selectionPill || isOpen) return null
 
-  return (
-    <LexiconContext.Provider
-      value={{
-        openLexicon,
-        closeLexicon,
-        isLexiconOpen: isOpen,
-        setActiveDeckContext,
-        activeDeckContext,
-        syncCardGlosses,
-        registerDocument,
-        registerMarginListener,
-        hasMarginListener,
-        registerPopulateListener,
-        populateCardGlosses,
+  const pillElement = (
+    <div
+      style={{
+        position: 'fixed',
+        left: `${selectionPill.x}px`,
+        top: `${selectionPill.y}px`,
+        zIndex: 9998,
+        transform: 'translate(-50%, -100%)',
       }}
+      className="animate-in fade-in zoom-in-95 duration-100 flex items-center gap-1.5"
     >
-      {children}
-
-      {/* Floating Definition Pill above highlighted text (supports popout window documents) */}
-      {pillElement &&
-        (selectionPill?.targetDoc && selectionPill.targetDoc !== document && selectionPill.targetDoc.body
-          ? createPortal(pillElement, selectionPill.targetDoc.body)
-          : pillElement)}
-
-      {/* Full Lexicon & Concordance Popover */}
-      {isOpen && (
-        <LexiconPopover
-          term={term}
-          context={context}
-          cardId={currentLookupDeckContext?.cardId ?? activeDeckContext?.cardId}
-          deckName={currentLookupDeckContext?.deckName ?? activeDeckContext?.deckName}
-          thematicNature={currentLookupDeckContext?.thematicNature ?? activeDeckContext?.thematicNature}
-          existingGlosses={currentLookupDeckContext?.existingGlosses ?? activeDeckContext?.existingGlosses}
-          onAddedToCard={(updatedGlosses) => {
-            const cId = currentLookupDeckContext?.cardId ?? activeDeckContext?.cardId
-            syncCardGlosses(cId, updatedGlosses)
-            currentLookupDeckContext?.onGlossesUpdated?.(updatedGlosses)
-            activeDeckContext?.onGlossesUpdated?.(updatedGlosses)
-          }}
-          position={position}
-          onClose={closeLexicon}
-          onLookupNewTerm={(t) => setTerm(t)}
-        />
-      )}
-    </LexiconContext.Provider>
+      <button
+        type="button"
+        data-lexicon-trigger="true"
+        onMouseDown={(e) => {
+          e.stopPropagation()
+        }}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const targetText = selectionPill.text
+          const targetCtx = selectionPill.contextText
+          const targetPos = { x: selectionPill.x, y: selectionPill.y }
+          const targetDoc = selectionPill.targetDoc
+          setSelectionPill(null)
+          try {
+            window.getSelection()?.removeAllRanges()
+            if (targetDoc && targetDoc !== document) {
+              targetDoc.getSelection()?.removeAllRanges()
+            }
+          } catch {
+            // ignore
+          }
+          openLexicon(targetText, targetCtx, targetPos, activeDeckContextRef.current)
+        }}
+        className="flex items-center gap-1.5 rounded-full border border-sky-400/50 bg-sky-950/95 px-3 py-1 text-xs font-semibold text-sky-200 shadow-xl backdrop-blur hover:bg-sky-900 hover:border-sky-300 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+      >
+        <span>
+          Define{' '}
+          <strong className="text-white">
+            &ldquo;{selectionPill.text.length > 22
+              ? selectionPill.text.slice(0, 20) + '…'
+              : selectionPill.text}&rdquo;
+          </strong>
+        </span>
+      </button>
+      <button
+        type="button"
+        data-lexicon-trigger="true"
+        onMouseDown={(e) => {
+          e.stopPropagation()
+        }}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          triggerIdeRequest('Explain this highlighted text in the context of the current card.', {
+            text: selectionPill.text,
+            context: selectionPill.contextText,
+            source: selectionPill.targetDoc === document ? 'prose' : 'popout',
+          })
+          setSelectionPill(null)
+        }}
+        className="flex items-center gap-1 rounded-full border border-emerald-400/50 bg-[#0d241b]/95 px-2.5 py-1 text-xs font-semibold text-emerald-200 shadow-xl backdrop-blur hover:bg-[#133528] hover:border-emerald-300 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+        title="Highlight is synced live — click to tag as a pending prompt for Antigravity IDE"
+      >
+        <span>→ IDE</span>
+      </button>
+    </div>
   )
+
+  return selectionPill.targetDoc &&
+    selectionPill.targetDoc !== document &&
+    selectionPill.targetDoc.body
+    ? createPortal(pillElement, selectionPill.targetDoc.body)
+    : pillElement
 }

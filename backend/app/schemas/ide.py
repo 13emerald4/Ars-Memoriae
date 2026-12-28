@@ -13,34 +13,34 @@ class IdeContextSyncIn(BaseModel):
     """Live state snapshot pushed by the active browser Review tab."""
 
     kind: Literal["card", "extract", "none"] = "none"
-    card_id: str | None = None
-    extract_id: str | None = None
-    deck_id: str | None = None
-    deck_name: str | None = None
-    url: str | None = None
+    card_id: str | None = Field(default=None, max_length=64)
+    extract_id: str | None = Field(default=None, max_length=64)
+    deck_id: str | None = Field(default=None, max_length=64)
+    deck_name: str | None = Field(default=None, max_length=512)
+    url: str | None = Field(default=None, max_length=2048)
     revealed: bool = False
-    front: str | None = None
-    back: str | None = None
+    front: str | None = Field(default=None, max_length=100_000)
+    back: str | None = Field(default=None, max_length=100_000)
     is_code_card: bool = False
-    language: str | None = None
-    starter_code: str | None = None
-    starter_tests: str | None = None
-    reference_tests: str | None = None
-    typed_answer: str = ""
-    test_code: str = ""
-    active_editor_tab: str | None = None
-    cursor_line: int | None = None
-    highlighted_text: str | None = None
-    highlight_context: str | None = None
-    highlight_source: str | None = None
+    language: str | None = Field(default=None, max_length=64)
+    starter_code: str | None = Field(default=None, max_length=100_000)
+    starter_tests: str | None = Field(default=None, max_length=100_000)
+    reference_tests: str | None = Field(default=None, max_length=100_000)
+    typed_answer: str = Field(default="", max_length=100_000)
+    test_code: str = Field(default="", max_length=100_000)
+    active_editor_tab: str | None = Field(default=None, max_length=64)
+    cursor_line: int | None = Field(default=None, ge=0)
+    highlighted_text: str | None = Field(default=None, max_length=32_000)
+    highlight_context: str | None = Field(default=None, max_length=32_000)
+    highlight_source: str | None = Field(default=None, max_length=256)
     code_run_result: dict[str, Any] | None = None
     grading_result: dict[str, Any] | None = None
-    guide_history: list[dict[str, Any]] = Field(default_factory=list)
-    discuss_history: list[dict[str, Any]] = Field(default_factory=list)
-    qa_history: list[dict[str, Any]] = Field(default_factory=list)
-    lesson_summary: str | None = None
-    active_weaknesses: list[str] = Field(default_factory=list)
-    pending_request: str | None = None
+    guide_history: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    discuss_history: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    qa_history: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    lesson_summary: str | None = Field(default=None, max_length=50_000)
+    active_weaknesses: list[str] = Field(default_factory=list, max_length=50)
+    pending_request: str | None = Field(default=None, max_length=16_000)
 
 
 class IdeFeedbackIn(BaseModel):
@@ -81,3 +81,12 @@ class IdeConfirmIn(BaseModel):
     latency_ms: int | None = Field(default=None, ge=0)
     confidence: int | None = Field(default=None, ge=1, le=4)
     advance: bool = True
+
+
+class NeovimOpenIn(BaseModel):
+    """Request to open the current IDE buffer in a local Neovim terminal."""
+
+    code: str = Field(default="", max_length=200_000)
+    language: str = Field(default="python", max_length=32)
+    title: str | None = Field(default=None, max_length=120)
+

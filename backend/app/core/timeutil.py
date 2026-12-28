@@ -28,8 +28,13 @@ def user_zone(name: str | None) -> tzinfo:
     return UTC
 
 
-def _aware(dt: datetime) -> datetime:
+def ensure_utc(dt: datetime) -> datetime:
+    """Normalize naive datetimes to UTC, preserving aware datetimes."""
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _aware(dt: datetime) -> datetime:
+    return ensure_utc(dt)
 
 
 def _study_date_local(dt: datetime, zone: tzinfo) -> datetime:

@@ -178,6 +178,93 @@ Respond with ONLY a JSON object of this shape, no prose and no code fences:
   "reasoning": "one or two sentences"}}
 """
 
+CODE_AND_TESTS_PROMPT = """You are grading TWO INDEPENDENT axes of a student's code flashcard submission in ONE pass.
+You MUST grade them completely separately without blending, averaging, or cross-penalizing scores.
+You are not given how long the user took to respond, and must not guess at or factor in response speed, confidence of phrasing, or hedging language — score the substance only.
+
+<problem_spec>
+{front}
+</problem_spec>
+
+=== AXIS 1: SOLUTION IMPLEMENTATION ONLY ===
+Evaluate `solution` EXCLUSIVELY using `<solution_section>` and `<problem_spec>`.
+NEVER deduct from `solution.score` for missing, unchanged, or broken tests. NEVER credit `solution.matched_points` with anything from `<tests_section>`.
+
+<solution_section>
+<reference_solution>
+```
+{back}
+```
+</reference_solution>
+
+<student_solution>
+```
+{user_answer}
+```
+</student_solution>
+{solution_execution_section}</solution_section>
+
+Solution scale (0 to 100):
+- 0-39: syntax/compile error, wrong formula/algorithm, or missing the core logic
+- 40-69: the key concept is present but with a notable logic, edge-case, type, or precision bug
+- 70-89: correct with at most a minor omission or non-optimal approach
+- 90-100: syntactically valid, logically correct, and matches all requirements
+
+Solution Execution Ground-Truth Rule:
+- If `<solution_execution_results>` is present and shows Compile Error, Type Error, Runtime Error, or Wrong Answer (failed tests), treat those results as ground truth, cite the exact compiler/type error or failing case in `solution.weaknesses` and `solution.reasoning`, and do NOT score `solution.score` 90-100.
+
+{solution_rubric}
+
+=== AXIS 2: UNIT TEST SUITE ONLY ===
+Evaluate `tests` EXCLUSIVELY using `<tests_section>` and `<problem_spec>`.
+NEVER deduct from `tests.score` for bugs in or absence of `<student_solution>`. NEVER credit `tests.matched_points` with test cases that appear only in `<reference_tests>`.
+
+<tests_section>
+<reference_tests>
+{ref_tests_block}
+</reference_tests>
+
+<student_tests>
+```
+{student_tests_body}
+```
+</student_tests>
+{tests_execution_section}</tests_section>
+
+Tests scale (0 to 100):
+- 0-39: empty, completely off-topic, unchanged stub, or mostly broken/invalid assertions
+- 40-69: some valid tests present, but major syntax/arity bugs or missing key cases
+- 70-89: mostly valid and covers most cases, with minor omissions
+- 90-100: valid syntax and covers all required cases and edge cases
+
+Tests Execution Ground-Truth Rule:
+- If `<tests_execution_results>` is present and shows Compile Error, Type Error, syntax errors, or failing assertions against the reference solution, treat those results as ground truth, cite the exact error or failing test in `tests.weaknesses` and `tests.reasoning`, and do NOT score `tests.score` 90-100.
+
+{tests_rubric}
+
+Card type: {card_type}
+{custom_rubric_section}{previous_weaknesses_section}
+Respond with ONLY a JSON object containing the two independent keys `"solution"` and `"tests"`, no prose and no code fences:
+{{
+  "solution": {{
+    "score": 100, "confidence": 1.0,
+    "matched_points": ["..."], "missed_points": ["..."], "overlooked_phrases": ["exact behaviors or requirements omitted"],
+    "weaknesses": ["specific conceptual, syntactic, or algorithmic flaws in the solution"],
+    "improvements": ["weaknesses from previous attempts resolved in the solution"],
+    "persistent_weaknesses": ["weaknesses from previous attempts still present in the solution"],
+    "reasoning": "one or two sentences on the solution only"
+  }},
+  "tests": {{
+    "score": 100, "confidence": 1.0,
+    "matched_points": ["..."], "missed_points": ["..."], "overlooked_phrases": ["missing test cases or assertions"],
+    "weaknesses": ["specific syntactic, arity, or coverage flaws in the submitted tests"],
+    "improvements": ["weaknesses from previous attempts resolved in the tests"],
+    "persistent_weaknesses": ["weaknesses from previous attempts still present in the tests"],
+    "reasoning": "one or two sentences on the tests only"
+  }}
+}}
+"""
+
 PROFILES: dict[str, str] = {
     "short_answer": SHORT_ANSWER_RUBRIC,
     "conceptual": CONCEPTUAL_RUBRIC,
@@ -288,6 +375,7 @@ def build_prompt(
     test_code: str | None = None,
     previous_weaknesses: list[str] | None = None,
     execution_summary: str | None = None,
+    tests_execution_summary: str | None = None,
     grade_scope: str = "default",
     reference_tests: str | None = None,
     custom_rubric: str | None = None,
@@ -320,6 +408,41 @@ def build_prompt(
         if custom_clean
         else ""
     )
+
+    if grade_scope == "solution_and_tests":
+        sol_rubric = PROFILES.get(profile, PROFILES[DEFAULT_PROFILE])
+        ref_clean = (reference_tests or "").strip()
+        ref_tests_block = (
+            f"```\n{ref_clean}\n```"
+            if ref_clean
+            else "(No separate reference test suite was provided; evaluate strictly against <problem_spec>.)"
+        )
+        student_tests_body = (test_code or "").strip()
+        sol_exec_section = (
+            f"<solution_execution_results>\n{execution_summary.strip()}\n</solution_execution_results>\n"
+            if execution_summary and execution_summary.strip()
+            else ""
+        )
+        tst_exec_section = (
+            f"<tests_execution_results>\n{tests_execution_summary.strip()}\n</tests_execution_results>\n"
+            if tests_execution_summary and tests_execution_summary.strip()
+            else ""
+        )
+        prompt_card_type = f"{card_type} (Dual independent grading: Solution Implementation + Unit Test Suite)"
+        return CODE_AND_TESTS_PROMPT.format(
+            front=front,
+            back=back,
+            user_answer=user_answer,
+            solution_execution_section=sol_exec_section,
+            solution_rubric=sol_rubric,
+            ref_tests_block=ref_tests_block,
+            student_tests_body=student_tests_body,
+            tests_execution_section=tst_exec_section,
+            tests_rubric=TEST_SUITE_RUBRIC,
+            card_type=prompt_card_type,
+            custom_rubric_section=custom_rubric_section,
+            previous_weaknesses_section=previous_weaknesses_section,
+        )
 
     if grade_scope == "tests":
         ref_clean = (reference_tests or "").strip()
@@ -809,7 +932,7 @@ The card has already been revealed and graded, so you may openly reference the p
 <student_question>
 {question}
 </student_question>
-
+{memory_section}
 Instructions:
 1. Answer `<student_question>` directly, concisely, and concretely, citing exact lines, expressions, or concepts from `<student_answer>` / `<student_tests>` and `<reference_answer>`.
 2. HONEST CALIBRATION RULE: Independently verify `<student_answer>` and `<student_tests>` against `<problem_spec>` and `<reference_answer>`.
@@ -818,6 +941,6 @@ Instructions:
 3. If `<grading_rubric>` is present, reason from that rubric while keeping spec-bounded fairness (never invent unstated requirements). If `<conversation_history>` shows an Instructor Socratic challenge and the student is answering/defending it, evaluate their defense rigorously with zero flattery and pose at most one sharper follow-up if a gap remains.
 4. Keep the explanation focused and digestible (2-6 sentences or concise bullet points, with a short code snippet only if directly helpful).
 5. Write in the same language as the card.
-6. Respond directly in clear, natural Markdown prose (no JSON wrapper, no Python dict, and no XML tags).
+{output_format_instruction}
 """
 

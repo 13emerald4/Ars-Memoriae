@@ -20,21 +20,36 @@ from fastapi import (
 )
 from sqlalchemy import ColumnElement, and_, case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from app.db import get_db
 from app.models import (
     Card,
     Deck,
-    Extract,
     GradingCache,
     KnowledgeNode,
     Note,
     NoteType,
     ReviewLog,
-    Source,
     User,
 )
-from app.routers.deps import current_user, parse_uuid
+from app.routers.deps import (
+    current_user,
+    full_session_user,
+    parse_uuid,
+)
+from app.routers.deps import (
+    owned_card as _owned_card,
+)
+from app.routers.deps import (
+    owned_deck as _owned_deck,
+)
+from app.routers.deps import (
+    owned_extract as _owned_extract,
+)
+from app.routers.deps import (
+    owned_source as _owned_source,
+)
 from app.schemas.code_practice import (
     DeckDocumentOut,
     DeckDocumentsListResponse,
@@ -110,23 +125,6 @@ def _format_note_field_values(field_values: dict | None) -> dict:
     return fv
 
 router = APIRouter(prefix="/api", tags=["decks"])
-
-
-async def _owned_deck(db: AsyncSession, user: User, deck_id: uuid.UUID) -> Deck:
-    deck = await db.get(Deck, deck_id)
-    if deck is None or deck.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "deck not found")
-    return deck
-
-
-async def _owned_card(db: AsyncSession, user: User, card_id: uuid.UUID) -> Card:
-    card = await db.get(Card, card_id)
-    if card is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    deck = await db.get(Deck, card.deck_id)
-    if deck is None or deck.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    return card
 
 
 def card_out(card: Card, deck_name: str | None = None) -> CardOut:
@@ -482,6 +480,8 @@ async def create_deck(
     if body.parent_id:
         parent = await _owned_deck(db, user, parse_uuid(body.parent_id, "parent_id"))
         parent_id = parent.id
+    if body.source_documents:
+        await document_service.validate_deck_source_documents(db, user, body.source_documents)
     deck = Deck(
         user_id=user.id,
         name=body.name,
@@ -616,6 +616,8 @@ async def update_deck(
             deck.parent_id = None
     if "position" in data:
         deck.position = data.pop("position")
+    if "source_documents" in data:
+        await document_service.validate_deck_source_documents(db, user, data["source_documents"])
     for key, value in data.items():
         setattr(deck, key, value)
 
@@ -701,6 +703,7 @@ async def deck_stats(
 
     stmt = (
         select(Card, Note)
+        .options(noload(Card.note), noload(Card.deck), noload(Note.note_type))
         .join(Note, Card.note_id == Note.id)
         .where(Card.deck_id.in_(target_ids), Card.suspended.is_(False))
     )
@@ -844,26 +847,30 @@ async def deck_all_cards_run_items(
 
 @router.delete("/decks", status_code=204)
 async def delete_all_decks(
-    user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+    user: User = Depends(full_session_user), db: AsyncSession = Depends(get_db)
 ) -> None:
     """Delete all decks belonging to the current user, cascading associated notes and cards."""
-    deck_ids = (await db.scalars(select(Deck.id).where(Deck.user_id == user.id))).all()
-    if not deck_ids:
+    user_deck_ids_subq = select(Deck.id).where(Deck.user_id == user.id)
+    has_deck = await db.scalar(user_deck_ids_subq.limit(1))
+    if not has_deck:
         return
 
     note_ids = (
-        await db.scalars(select(Card.note_id).where(Card.deck_id.in_(deck_ids)).distinct())
+        await db.scalars(
+            select(Card.note_id).where(Card.deck_id.in_(user_deck_ids_subq)).distinct()
+        )
     ).all()
 
-    await tree_service.detach_entity_node(db, KnowledgeNode.deck_id.in_(deck_ids))
+    await tree_service.detach_entity_node(db, KnowledgeNode.deck_id.in_(user_deck_ids_subq))
 
-    if note_ids:
-        notes = (await db.scalars(select(Note).where(Note.id.in_(note_ids)))).all()
+    for i in range(0, len(note_ids), 500):
+        chunk = note_ids[i : i + 500]
+        notes = (await db.scalars(select(Note).where(Note.id.in_(chunk)))).all()
         for note in notes:
             await db.delete(note)
-    await db.execute(delete(Card).where(Card.deck_id.in_(deck_ids)))
+    await db.execute(delete(Card).where(Card.deck_id.in_(user_deck_ids_subq)))
 
-    await db.execute(delete(Deck).where(Deck.id.in_(deck_ids)))
+    await db.execute(delete(Deck).where(Deck.user_id == user.id))
 
     await db.commit()
 
@@ -913,8 +920,9 @@ async def delete_deck(
         note_ids = (
             await db.scalars(select(Card.note_id).where(Card.deck_id.in_(all_deck_ids)).distinct())
         ).all()
-        if note_ids:
-            notes = (await db.scalars(select(Note).where(Note.id.in_(note_ids)))).all()
+        for i in range(0, len(note_ids), 500):
+            chunk = note_ids[i : i + 500]
+            notes = (await db.scalars(select(Note).where(Note.id.in_(chunk)))).all()
             for note in notes:
                 await db.delete(note)
         # Delete any remaining cards
@@ -1069,7 +1077,7 @@ async def list_cards(
     search: str | None = None,
     include_suspended: bool = False,
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=50000),
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CardOut]:
@@ -1089,20 +1097,40 @@ async def list_cards(
     if not include_suspended:
         stmt = stmt.where(Card.suspended.is_(False))
     if direct_only:
-        stmt = stmt.order_by(Card.position.is_(None), Card.position, Card.id).limit(limit + offset)
+        ordered_stmt = stmt.order_by(Card.position.is_(None), Card.position, Card.id)
     else:
-        stmt = stmt.order_by(Card.due.is_(None), Card.due).limit(limit + offset)
+        ordered_stmt = stmt.order_by(Card.due.is_(None), Card.due, Card.id)
 
-    cards = list((await db.scalars(stmt)).all())
-    # Tag filtering happens here rather than in SQL: TEXT[] degrades to JSON on
-    # SQLite, so array containment is not portable (see app/models docstring).
-    if tag:
-        cards = [c for c in cards if tag in (c.tags or [])]
-    out = [card_out(c) for c in cards]
-    if search:
-        needle = search.lower()
-        out = [c for c in out if needle in c.front.lower() or needle in c.back.lower()]
-    return out[offset : offset + limit]
+    if not tag and not search:
+        cards = list((await db.scalars(ordered_stmt.offset(offset).limit(limit))).all())
+        return [card_out(c) for c in cards]
+
+    # Tag / search filtering happens in Python because TEXT[] degrades to JSON on
+    # SQLite and field_values are rendered per template. Scan in bounded chunks so
+    # matches past `offset + limit` aren't dropped while bounding total DB work.
+    needle = search.lower() if search else None
+    matched: list[CardOut] = []
+    target_len = offset + limit
+    scan_offset = 0
+    chunk_size = 500
+    max_scan = 20_000
+    while len(matched) < target_len and scan_offset < max_scan:
+        batch = list((await db.scalars(ordered_stmt.offset(scan_offset).limit(chunk_size))).all())
+        if not batch:
+            break
+        scan_offset += len(batch)
+        for c in batch:
+            if tag and tag not in (c.tags or []):
+                continue
+            rendered = card_out(c)
+            if needle and needle not in rendered.front.lower() and needle not in rendered.back.lower():
+                continue
+            matched.append(rendered)
+            if len(matched) >= target_len:
+                break
+        if len(batch) < chunk_size:
+            break
+    return matched[offset:target_len]
 
 
 @router.post("/cards/reorder", response_model=list[CardOut])
@@ -1121,8 +1149,6 @@ async def reorder_cards(
         card.position = item.position
         cards_out.append(card)
     await db.commit()
-    for c in cards_out:
-        await db.refresh(c)
     return [card_out(c) for c in cards_out]
 
 
@@ -1362,15 +1388,10 @@ async def set_priority(
         obj = await _owned_card(db, user, target_id)
         obj.priority = body.priority
     elif body.target == "source":
-        obj = await db.get(Source, target_id)
-        if obj is None or obj.user_id != user.id:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "source not found")
+        obj = await _owned_source(db, user, target_id)
         obj.priority = body.priority
     elif body.target == "extract":
-        obj = await db.get(Extract, target_id)
-        source = await db.get(Source, obj.source_id) if obj else None
-        if obj is None or source is None or source.user_id != user.id:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "extract not found")
+        obj, _source = await _owned_extract(db, user, target_id)
         obj.priority = body.priority
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"unknown target {body.target!r}")
@@ -1418,14 +1439,7 @@ async def upload_deck_document(
             f"unsupported file type; upload one of: {', '.join(document_service.SUPPORTED_SUFFIXES)}",
         )
 
-    data = b""
-    while chunk := await file.read(1 << 20):
-        data += chunk
-        if len(data) > document_service.MAX_DOCUMENT_BYTES:
-            raise HTTPException(
-                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                f"file exceeds {document_service.MAX_DOCUMENT_BYTES // (1024 * 1024)} MB",
-            )
+    data = await document_service.read_upload_bytes(file, document_service.MAX_DOCUMENT_BYTES)
 
     try:
         parsed_title, segments = await asyncio.to_thread(
@@ -1559,24 +1573,9 @@ async def query_deck_documents(
     from app.services.code_ai_service import CodeAiService, rank_extracts_for_query
 
     ai_svc = CodeAiService.for_user(user, body.model)
-    source_ids = []
-    curr_deck: Deck | None = deck
-    visited_deck_ids = set()
-    while curr_deck and curr_deck.user_id == user.id and curr_deck.id not in visited_deck_ids:
-        visited_deck_ids.add(curr_deck.id)
-        for d in (curr_deck.source_documents or []):
-            if isinstance(d, dict) and d.get("source_id"):
-                try:
-                    sid = parse_uuid(d["source_id"])
-                    wanted = not body.doc_id or body.doc_id in (str(sid), str(d.get("id")))
-                    if wanted and sid not in source_ids:
-                        source_ids.append(sid)
-                except Exception:
-                    pass
-        if curr_deck.parent_id:
-            curr_deck = await db.get(Deck, curr_deck.parent_id)
-        else:
-            break
+    source_ids, rows = await document_service.query_deck_extracts(
+        db, user, deck.id, body.doc_id
+    )
 
     if not source_ids:
         return QueryDeckDocsResponse(
@@ -1588,14 +1587,6 @@ async def query_deck_documents(
             model_used=ai_svc.grading_service.model,
             available_models=[],
         )
-
-    rows = (
-        await db.execute(
-            select(Extract, Source)
-            .join(Source, Extract.source_id == Source.id)
-            .where(Extract.source_id.in_(source_ids))
-        )
-    ).all()
 
     if not rows:
         return QueryDeckDocsResponse(
@@ -1712,8 +1703,6 @@ async def auto_generate_memory_palace(
         card.spatial_y = round(room_row * 400.0 + 200.0 + radius * math.sin(angle), 1)
 
     await db.commit()
-    for c in cards:
-        await db.refresh(c)
     return [card_out(c) for c in cards]
 
 
@@ -1748,8 +1737,6 @@ async def clear_memory_palace(
             card.position = idx
 
     await db.commit()
-    for c in cards:
-        await db.refresh(c)
     return [card_out(c) for c in cards]
 
 

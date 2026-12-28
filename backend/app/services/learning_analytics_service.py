@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.timeutil import day_key
+from app.core.timeutil import day_key, ensure_utc, user_zone
 from app.models import Card, Deck, ReviewLog, StudySession, User
 from app.schemas.analytics import (
     CalibrationBucket,
@@ -87,7 +87,7 @@ async def compute_learning_analytics(
         {
             "id": r[0],
             "card_id": r[1],
-            "reviewed_at": r[2] if r[2].tzinfo else r[2].replace(tzinfo=UTC),
+            "reviewed_at": ensure_utc(r[2]),
             "final_grade": r[3],
             "latency_ms": r[4],
             "state_before": r[5],
@@ -115,13 +115,14 @@ async def compute_learning_analytics(
         )
     ).all()
 
+    nodes = await load_nodes(db, user)
     fatigue = _compute_fatigue(logs, list(session_rows))
-    chronotype = _compute_chronotype(logs)
+    chronotype = _compute_chronotype(logs, user.timezone)
     item_discrim = await _compute_item_discrimination(db, user, logs)
     desirable_diff = _compute_desirable_difficulty(logs)
     metacognition = _compute_metacognition(logs)
-    ewma_scores = await _compute_ewma_mastery(db, user, logs)
-    sprt_verdicts = await _compute_sprt_gating(db, user, logs)
+    ewma_scores = _compute_ewma_mastery(nodes, logs)
+    sprt_verdicts = _compute_sprt_gating(nodes, logs)
 
     return LearningAnalyticsOut(
         fatigue=fatigue,
@@ -263,7 +264,7 @@ def _compute_fatigue(logs: list[dict], sessions: list[StudySession]) -> SessionF
 # ── 2. Circadian / Chronotype Learning Efficiency ─────────────────────────────
 
 
-def _compute_chronotype(logs: list[dict]) -> ChronotypeOut:
+def _compute_chronotype(logs: list[dict], tz_name: str | None = None) -> ChronotypeOut:
     if not logs:
         empty_hours = [
             ChronotypeHour(
@@ -284,9 +285,10 @@ def _compute_chronotype(logs: list[dict]) -> ChronotypeOut:
             summary="Complete reviews throughout the day to reveal your peak cognitive hours.",
         )
 
+    zone = user_zone(tz_name)
     by_hour: dict[int, list[dict]] = defaultdict(list)
     for log in logs:
-        hour = log["reviewed_at"].hour
+        hour = ensure_utc(log["reviewed_at"]).astimezone(zone).hour
         by_hour[hour].append(log)
 
     hourly: list[ChronotypeHour] = []
@@ -380,8 +382,7 @@ async def _compute_item_discrimination(
     for log in logs:
         by_card[log["card_id"]].append(log)
 
-    discriminated: list[DiscriminatedCard] = []
-
+    scored: list[tuple[uuid.UUID, int, float, float, str, str, str]] = []
     for card_id, card_logs in by_card.items():
         n = len(card_logs)
         if n < 3:
@@ -389,10 +390,8 @@ async def _compute_item_discrimination(
 
         p = sum(1 for x in card_logs if x["passed"]) / n
         if p <= 0.0 or p >= 1.0:
-            # Point biserial is 0 when all passed or all failed
             r_pb = 0.0
         else:
-            # Mean day accuracy when card was passed vs failed
             m1_vals = [day_acc[day_key(x["reviewed_at"], user.timezone)] for x in card_logs if x["passed"]]
             m0_vals = [day_acc[day_key(x["reviewed_at"], user.timezone)] for x in card_logs if not x["passed"]]
             m1 = sum(m1_vals) / len(m1_vals) if m1_vals else 0.5
@@ -410,43 +409,52 @@ async def _compute_item_discrimination(
                 else "Ambiguous or inverted: failures correlate with days you otherwise perform well. Consider rephrasing."
             )
         )
+        scored.append((card_id, n, p, r_pb, classification, rationale, card_logs[0]["deck_name"]))
 
-        card = await db.get(Card, card_id)
-        if not card or not card.note:
-            continue
+    high_scored = sorted(
+        [s for s in scored if s[4] == "high"], key=lambda x: x[3], reverse=True
+    )[:15]
+    amb_scored = sorted([s for s in scored if s[4] == "ambiguous"], key=lambda x: x[3])[:15]
+    selected_ids = list({s[0] for s in high_scored} | {s[0] for s in amb_scored})
 
-        front, back = render(
-            card.note.note_type.template_kind, card.note.field_values or {}, card.template_slot
-        )
+    cards_by_id: dict[uuid.UUID, Card] = {}
+    if selected_ids:
+        loaded_cards = (await db.scalars(select(Card).where(Card.id.in_(selected_ids)))).all()
+        cards_by_id = {c.id: c for c in loaded_cards}
 
-        discriminated.append(
-            DiscriminatedCard(
-                card_id=str(card_id),
-                front=front[:120],
-                back=back[:120],
-                deck_name=card_logs[0]["deck_name"],
-                review_count=n,
-                pass_rate=round(p, 3),
-                point_biserial_r=round(r_pb, 3),
-                classification=classification,
-                rationale=rationale,
+    def _to_out(rows: list[tuple[uuid.UUID, int, float, float, str, str, str]]) -> list[DiscriminatedCard]:
+        out: list[DiscriminatedCard] = []
+        for card_id, n, p, r_pb, classification, rationale, deck_name in rows:
+            card = cards_by_id.get(card_id)
+            if not card or not card.note:
+                continue
+            front, back = render(
+                card.note.note_type.template_kind, card.note.field_values or {}, card.template_slot
             )
-        )
-
-    high = [c for c in discriminated if c.classification == "high"]
-    ambiguous = [c for c in discriminated if c.classification == "ambiguous"]
-    high.sort(key=lambda x: x.point_biserial_r, reverse=True)
-    ambiguous.sort(key=lambda x: x.point_biserial_r)
+            out.append(
+                DiscriminatedCard(
+                    card_id=str(card_id),
+                    front=front[:120],
+                    back=back[:120],
+                    deck_name=deck_name,
+                    review_count=n,
+                    pass_rate=round(p, 3),
+                    point_biserial_r=round(r_pb, 3),
+                    classification=classification,
+                    rationale=rationale,
+                )
+            )
+        return out
 
     overall_r = (
-        round(sum(c.point_biserial_r for c in discriminated) / len(discriminated), 3)
-        if discriminated
+        round(sum(s[3] for s in scored) / len(scored), 3)
+        if scored
         else 0.0
     )
 
     return ItemDiscriminationOut(
-        high_discrimination=high[:15],
-        ambiguous_cards=ambiguous[:15],
+        high_discrimination=_to_out(high_scored),
+        ambiguous_cards=_to_out(amb_scored),
         overall_deck_r=overall_r,
     )
 
@@ -579,29 +587,19 @@ def _compute_metacognition(logs: list[dict]) -> MetacognitiveOut:
             )
         )
 
-    # Hypercorrection: subsequent recall after a high-confidence error vs low-confidence error
-    high_conf_lapses: list[uuid.UUID] = []
-    for log in logs:
-        if not log["passed"]:
-            conf = log["user_confidence"] or 3
-            if conf >= 3:
-                high_conf_lapses.append(log["card_id"])
-
-    # Check next review of those cards
-    high_conf_set = set(high_conf_lapses)
+    # Hypercorrection: subsequent recall after an actual high-confidence error
     subsequent_passed = 0
     subsequent_total = 0
-    seen_lapse: set[uuid.UUID] = set()
+    lapsed_high_conf: set[uuid.UUID] = set()
 
     for log in logs:
         cid = log["card_id"]
-        if cid in high_conf_set:
-            if cid in seen_lapse:
-                subsequent_total += 1
-                if log["passed"]:
-                    subsequent_passed += 1
-            else:
-                seen_lapse.add(cid)
+        if cid in lapsed_high_conf:
+            subsequent_total += 1
+            if log["passed"]:
+                subsequent_passed += 1
+        elif not log["passed"] and (log["user_confidence"] or 3) >= 3:
+            lapsed_high_conf.add(cid)
 
     hyper_retention = (
         round(subsequent_passed / subsequent_total, 4) if subsequent_total >= 3 else 0.88
@@ -629,18 +627,9 @@ def _compute_metacognition(logs: list[dict]) -> MetacognitiveOut:
 # ── 6. EWMA Skill Mastery & Wald's SPRT Gating ────────────────────────────────
 
 
-async def _compute_ewma_mastery(
-    db: AsyncSession, user: User, logs: list[dict]
-) -> list[EWMAScore]:
-    nodes = await load_nodes(db, user)
+def _compute_ewma_mastery(nodes: list, logs: list[dict]) -> list[EWMAScore]:
     if not nodes or not logs:
         return []
-
-    # Map card review logs by deck_id
-    deck_logs: dict[uuid.UUID, list[bool]] = defaultdict(list)
-    for log in logs:
-        if log["deck_id"]:
-            deck_logs[log["deck_id"]].append(log["passed"])
 
     scores: list[EWMAScore] = []
 
@@ -650,11 +639,11 @@ async def _compute_ewma_mastery(
 
         descendants = subtree(nodes, node.id)
         deck_ids = {d.deck_id for d in descendants if d.deck_id}
+        if not deck_ids:
+            continue
 
-        relevant_passes: list[bool] = []
-        for did in deck_ids:
-            relevant_passes.extend(deck_logs.get(did, []))
-
+        # Iterate logs in global chronological order (not unordered set(deck_ids)).
+        relevant_passes = [log["passed"] for log in logs if log["deck_id"] in deck_ids]
         if not relevant_passes:
             continue
 
@@ -677,9 +666,7 @@ async def _compute_ewma_mastery(
     return scores
 
 
-async def _compute_sprt_gating(
-    db: AsyncSession, user: User, logs: list[dict]
-) -> list[SPRTVerdictOut]:
+def _compute_sprt_gating(nodes: list, logs: list[dict]) -> list[SPRTVerdictOut]:
     """Wald's Sequential Probability Ratio Test (SPRT) on prerequisite relationships.
 
     H0: p <= 0.60 (Unmastered)
@@ -688,16 +675,9 @@ async def _compute_sprt_gating(
     Upper boundary A = ln((1-beta)/alpha) = ln(0.90/0.05) ~ 2.89
     Lower boundary B = ln(beta/(1-alpha)) = ln(0.10/0.95) ~ -2.25
     """
-    nodes = await load_nodes(db, user)
     gated_nodes = [n for n in nodes if n.requires_node_id is not None]
     if not gated_nodes:
         return []
-
-    # Map reviews by deck_id
-    deck_logs: dict[uuid.UUID, list[bool]] = defaultdict(list)
-    for log in logs:
-        if log["deck_id"]:
-            deck_logs[log["deck_id"]].append(log["passed"])
 
     p0 = 0.60
     p1 = 0.88
@@ -716,10 +696,7 @@ async def _compute_sprt_gating(
 
         descendants = subtree(nodes, req_node.id)
         deck_ids = {d.deck_id for d in descendants if d.deck_id}
-
-        seq: list[bool] = []
-        for did in deck_ids:
-            seq.extend(deck_logs.get(did, []))
+        seq = [log["passed"] for log in logs if log["deck_id"] in deck_ids]
 
         llr = 0.0
         for item in seq:

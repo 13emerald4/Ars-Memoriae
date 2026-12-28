@@ -82,10 +82,16 @@ class FSRSService:
         now = datetime.now(UTC)
         if state == "new":
             return FSRSCard(card_id=PLACEHOLDER_CARD_ID, state=State.Learning, step=0, due=now)
+        mapped_state = _DB_TO_STATE.get(state, State.Learning)
+        resolved_step = (
+            (step if step is not None else 0)
+            if mapped_state in (State.Learning, State.Relearning)
+            else None
+        )
         return FSRSCard(
             card_id=PLACEHOLDER_CARD_ID,
-            state=_DB_TO_STATE[state],
-            step=step if state in ("learning", "relearning") else None,
+            state=mapped_state,
+            step=resolved_step,
             stability=stability,
             difficulty=difficulty,
             due=_aware(due) or now,
@@ -117,11 +123,12 @@ class FSRSService:
         Per FSRS correctness decoupling: latency is not an input to the review
         scheduling algorithm; review_duration is strictly None.
         """
+        rev_at = _aware(reviewed_at) or datetime.now(UTC)
         updated, _log = self.scheduler.review_card(
-            card_state, grade, reviewed_at, review_duration=None
+            card_state, grade, rev_at, review_duration=None
         )
         if self.fuzz:
-            updated.due = self._fuzz_due(updated, reviewed_at)
+            updated.due = self._fuzz_due(updated, rev_at)
         return updated, self.from_fsrs_card(updated)
 
     def _fuzz_due(self, card: FSRSCard, reviewed_at: datetime) -> datetime:
@@ -140,7 +147,7 @@ class FSRSService:
 
     def retrievability(self, card: FSRSCard, at: datetime | None = None) -> float:
         """R — probability of recall right now. Drives overdue-boost in §9."""
-        return self.scheduler.get_card_retrievability(card, at or datetime.now(UTC))
+        return self.scheduler.get_card_retrievability(card, _aware(at) or datetime.now(UTC))
 
     @staticmethod
     def compress_for_event_horizon(

@@ -19,7 +19,7 @@ export default defineConfig({
     }),
   ],
   test: {
-    include: ['src/__tests__/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}'],
   },
   server: {
     host: '0.0.0.0',

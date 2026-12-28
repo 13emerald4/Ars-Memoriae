@@ -116,7 +116,7 @@ def check_and_prompt_update() -> int:
 
     print()
     print("=" * 67)
-    print(f"  [UPDATE AVAILABLE] A new version of Ars Memoriae has been pushed!")
+    print("  [UPDATE AVAILABLE] A new version of Ars Memoriae has been pushed!")
     print(f"  Remote has {behind_count} new update{'s' if behind_count != 1 else ''}.")
     if commits:
         print("\n  Recent changes:")

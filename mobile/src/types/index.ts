@@ -30,16 +30,37 @@ export interface Extract {
 
 export interface QueueItem {
   kind: 'card' | 'extract'
-  card?: Card
-  extract?: Extract
-  stream?: string
-  priority?: number
-  counts?: {
-    due_cards: number
-    new_cards: number
-    ir_extracts: number
-    total_remaining: number
-  }
+  id: string
+  deck_or_source_id: string
+  front?: string | null
+  back?: string | null
+  extract_content?: string | null
+  priority: number
+  effective_priority?: number
+  deck_name?: string | null
+  source_title?: string | null
+  state?: 'new' | 'learning' | 'review' | 'relearning' | string | null
+  template_kind?: string | null
+  note_id?: string | null
+  title?: string | null
+}
+
+export interface SessionSummary {
+  counts: Record<string, number>
+  caps: Record<string, number>
+  budget_seconds: number
+  notes: string[]
+  items: QueueItem[]
+}
+
+export interface BatchSyncFailedItem {
+  card_id?: string
+  error?: string
+}
+
+export interface BatchSyncResponse {
+  synced_count: number
+  failed_items: BatchSyncFailedItem[]
 }
 
 export interface SubmitAnswerResponse {

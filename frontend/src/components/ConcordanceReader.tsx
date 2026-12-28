@@ -13,6 +13,7 @@ import {
 } from '../services/concordance_engine'
 import { NativeDialog } from './NativeDialog'
 import { storage } from '../utils/storage'
+import { copyToClipboard } from '../utils/clipboard'
 
 export const CONCORDANCE_ENABLED_STORAGE_KEY = 'fundamentals_concordance_enabled'
 
@@ -93,9 +94,11 @@ export function ConcordanceReader({
 
   const copyDefinition = (entry: ConcordanceEntry) => {
     const textToCopy = `[${entry.id}] ${entry.term} (${entry.primaryLocation}): ${entry.definition}`
-    void navigator.clipboard.writeText(textToCopy)
-    setCopiedId(entry.id)
-    setTimeout(() => setCopiedId(null), 2500)
+    void copyToClipboard(textToCopy).then((ok) => {
+      if (!ok) return
+      setCopiedId(entry.id)
+      setTimeout(() => setCopiedId(null), 2500)
+    })
   }
 
   /**
@@ -350,6 +353,10 @@ export function ConcordanceReader({
 
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>()
+    if (!lexiconLoaded && GUTTAG_CONCORDANCE_LEXICON.length === 0) {
+      counts.set('All', 0)
+      return counts
+    }
     for (const entry of GUTTAG_CONCORDANCE_LEXICON) {
       counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1)
     }
@@ -357,15 +364,16 @@ export function ConcordanceReader({
     return counts
   }, [lexiconLoaded])
 
-  const filteredLexicon = useMemo(
-    () => searchConcordance(lexiconSearch, selectedCategory),
-    [lexiconSearch, selectedCategory, lexiconLoaded]
-  )
+  const filteredLexicon = useMemo(() => {
+    if (!lexiconLoaded && GUTTAG_CONCORDANCE_LEXICON.length === 0) return []
+    return searchConcordance(lexiconSearch, selectedCategory)
+  }, [lexiconSearch, selectedCategory, lexiconLoaded])
 
-  const renderedContent = useMemo(
-    () => renderRichText(content),
-    [content, isEnabled, lexiconLoaded]
-  )
+  const renderedContent = useMemo(() => {
+    void lexiconLoaded
+    return renderRichText(content)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [content, isEnabled, lexiconLoaded])
 
   return (
     <div className="relative space-y-4">

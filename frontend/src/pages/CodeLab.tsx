@@ -130,15 +130,15 @@ export default function CodeLab() {
       setProblems(list)
       setCodeStats(statsData)
       setDecks(dList)
-      if (list.length > 0 && !selectedSlug) {
-        setSelectedSlug(list[0].slug)
+      if (list.length > 0) {
+        setSelectedSlug((prev) => prev || list[0].slug)
       }
     } catch (err) {
       setError(err)
     } finally {
       setLoading(false)
     }
-  }, [selectedSlug])
+  }, [])
 
   useEffect(() => {
     void loadData()

@@ -25,16 +25,22 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.models import Card, Deck, GradingCache, ReviewLog, User
+from app.models import Deck, GradingCache, ReviewLog, User
 from app.routers.deps import (
     code_execution_block_reason,
     code_runner_user,
     current_user,
     parse_uuid,
 )
+from app.routers.deps import (
+    owned_card as _owned_card,
+)
 from app.schemas.review import (
     AnswerDiscussRequest,
     AnswerDiscussResponse,
+    CardMemoryEditOut,
+    CardMemoryRestoreRequest,
+    CardMemorySnapshot,
     CodeScoreHistory,
     ConfirmReviewRequest,
     ConfirmReviewResponse,
@@ -82,16 +88,6 @@ from app.services.sync_service import sync_manager
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/review", tags=["review"])
 
-
-
-async def _owned_card(db: AsyncSession, user: User, card_id: uuid.UUID) -> Card:
-    card = await db.get(Card, card_id)
-    if card is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    deck = await db.get(Deck, card.deck_id)
-    if deck is None or deck.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    return card
 
 
 async def _disputed_recently(db: AsyncSession, card_id: uuid.UUID) -> bool:
@@ -732,38 +728,31 @@ async def submit_answer(
         sol_result: dict | None = None
         tests_result: dict | None = None
 
+        need_sol_llm = solution_applies and (not is_code_card or bool(raw_answer))
+        need_tests_llm = tests_apply and bool(raw_tests)
+
+        tests_notes: list[str] = []
+        if is_tests_unchanged_starter:
+            tests_notes.append(
+                "The submitted tests are the card's unchanged starter stub; "
+                "the student did not extend them."
+            )
+        if student_tests_summary:
+            tests_notes.append(student_tests_summary)
+        tests_execution_summary = "\n\n".join(tests_notes) if tests_notes else None
+
         if solution_applies and is_code_card and not raw_answer:
             sol_result = _unsubmitted_axis_result("solution code")
-        elif solution_applies:
-            grade_kwargs: dict = {
+        if tests_apply and not raw_tests:
+            tests_result = _unsubmitted_axis_result("unit tests")
+
+        if is_code_card and need_sol_llm and need_tests_llm:
+            # Single LLM call grades both axes independently with separate XML sections
+            # and a dual JSON schema (`{"solution": ..., "tests": ...}`).
+            dual_kwargs: dict = {
                 "front": front,
                 "back": sol_back,
                 "user_answer": body.typed_answer,
-                "profile": profile,
-                "card_type": note.note_type.template_kind,
-                "test_code": body.test_code,
-                "previous_weaknesses": card.active_weaknesses or [],
-                "model": target_model,
-                "allow_smaller_model": False,
-                "force_escalate": force_escalate,
-            }
-            if is_code_card:
-                grade_kwargs["grade_scope"] = "solution"
-            if execution_summary is not None:
-                grade_kwargs["execution_summary"] = execution_summary
-            if effective_rubric:
-                grade_kwargs["custom_rubric"] = effective_rubric
-            sol_result = await service.grade_with_escalation(**grade_kwargs)
-            if exec_res is not None:
-                _apply_execution_guardrails(sol_result, exec_res)
-
-        if tests_apply and not raw_tests:
-            tests_result = _unsubmitted_axis_result("unit tests")
-        elif tests_apply:
-            test_kwargs: dict = {
-                "front": front,
-                "back": ref_tests_str or "",
-                "user_answer": raw_tests,
                 "profile": profile,
                 "card_type": note.note_type.template_kind,
                 "test_code": raw_tests,
@@ -771,25 +760,67 @@ async def submit_answer(
                 "model": target_model,
                 "allow_smaller_model": False,
                 "force_escalate": force_escalate,
-                "grade_scope": "tests",
+                "grade_scope": "solution_and_tests",
                 "reference_tests": ref_tests_str,
             }
-            tests_notes: list[str] = []
-            if is_tests_unchanged_starter:
-                tests_notes.append(
-                    "The submitted tests are the card's unchanged starter stub; "
-                    "the student did not extend them."
-                )
-            if student_tests_summary:
-                tests_notes.append(student_tests_summary)
-            if tests_notes:
-                test_kwargs["execution_summary"] = "\n\n".join(tests_notes)
+            if execution_summary is not None:
+                dual_kwargs["execution_summary"] = execution_summary
+            if tests_execution_summary is not None:
+                dual_kwargs["tests_execution_summary"] = tests_execution_summary
             if effective_rubric:
-                test_kwargs["custom_rubric"] = effective_rubric
-            tests_result = await service.grade_with_escalation(**test_kwargs)
+                dual_kwargs["custom_rubric"] = effective_rubric
+            dual_result = await service.grade_with_escalation(**dual_kwargs)
+            sol_result = dict(dual_result["solution"])
+            tests_result = dict(dual_result["tests"])
+            if exec_res is not None:
+                _apply_execution_guardrails(sol_result, exec_res)
+        else:
+            if need_sol_llm:
+                grade_kwargs: dict = {
+                    "front": front,
+                    "back": sol_back,
+                    "user_answer": body.typed_answer,
+                    "profile": profile,
+                    "card_type": note.note_type.template_kind,
+                    "test_code": body.test_code,
+                    "previous_weaknesses": card.active_weaknesses or [],
+                    "model": target_model,
+                    "allow_smaller_model": False,
+                    "force_escalate": force_escalate,
+                }
+                if is_code_card:
+                    grade_kwargs["grade_scope"] = "solution"
+                if execution_summary is not None:
+                    grade_kwargs["execution_summary"] = execution_summary
+                if effective_rubric:
+                    grade_kwargs["custom_rubric"] = effective_rubric
+                sol_result = await service.grade_with_escalation(**grade_kwargs)
+                if exec_res is not None:
+                    _apply_execution_guardrails(sol_result, exec_res)
+
+            if need_tests_llm:
+                test_kwargs: dict = {
+                    "front": front,
+                    "back": ref_tests_str or "",
+                    "user_answer": raw_tests,
+                    "profile": profile,
+                    "card_type": note.note_type.template_kind,
+                    "test_code": raw_tests,
+                    "previous_weaknesses": card.active_weaknesses or [],
+                    "model": target_model,
+                    "allow_smaller_model": False,
+                    "force_escalate": force_escalate,
+                    "grade_scope": "tests",
+                    "reference_tests": ref_tests_str,
+                }
+                if tests_execution_summary is not None:
+                    test_kwargs["execution_summary"] = tests_execution_summary
+                if effective_rubric:
+                    test_kwargs["custom_rubric"] = effective_rubric
+                tests_result = await service.grade_with_escalation(**test_kwargs)
 
         if is_code_card:
-            # Each axis keeps its own score and comment; the FSRS score is their mean.
+            # Each axis keeps its own score and comment; FSRS uses the weaker part.
             result = _merge_separate_code_and_test_results(sol_result, tests_result, tests_skipped_reason)
         else:
             result = sol_result or {}
@@ -1042,6 +1073,129 @@ async def socratic_guide(
     )
 
 
+def _snapshot_card_memory(card: Card) -> CardMemorySnapshot:
+    return CardMemorySnapshot(
+        active_weaknesses=list(card.active_weaknesses or []),
+        mnemonic_vignette=card.mnemonic_vignette,
+        documentation=card.documentation,
+    )
+
+
+def _apply_card_memory_updates(
+    card: Card, updates: dict | None
+) -> tuple[list[CardMemoryEditOut], CardMemorySnapshot | None, CardMemorySnapshot | None]:
+    """Applies validated LLM-proposed memory edits to `card` (called only when user opted in)."""
+    if not updates or not isinstance(updates, dict):
+        return [], None, None
+
+    previous = _snapshot_card_memory(card)
+    applied: list[CardMemoryEditOut] = []
+
+    # 1. Active weaknesses (hints/mistakes shown on future reviews)
+    replace_aw = updates.get("replace_active_weaknesses")
+    add_aw = updates.get("add_active_weaknesses")
+    remove_aw = updates.get("remove_active_weaknesses")
+
+    if isinstance(replace_aw, list):
+        cleaned = []
+        seen: set[str] = set()
+        for item in replace_aw:
+            s = str(item).strip()[:300]
+            if s and s.lower() not in seen:
+                seen.add(s.lower())
+                cleaned.append(s)
+        cleaned = cleaned[:20]
+        if cleaned != previous.active_weaknesses:
+            card.active_weaknesses = cleaned
+            applied.append(
+                CardMemoryEditOut(
+                    field="active_weaknesses",
+                    action="replaced",
+                    summary=f"Replaced review hints ({len(cleaned)} items)",
+                )
+            )
+    else:
+        current_aw = list(card.active_weaknesses or [])
+        changed_aw = False
+        removed_count = 0
+        added_count = 0
+        if isinstance(remove_aw, list) and remove_aw:
+            drop_set = {str(x).strip().lower() for x in remove_aw if str(x).strip()}
+            filtered = [w for w in current_aw if str(w).strip().lower() not in drop_set]
+            removed_count = len(current_aw) - len(filtered)
+            if removed_count > 0:
+                current_aw = filtered
+                changed_aw = True
+        if isinstance(add_aw, list) and add_aw:
+            seen_aw = {str(w).strip().lower() for w in current_aw}
+            for item in add_aw:
+                s = str(item).strip()[:300]
+                if s and s.lower() not in seen_aw and len(current_aw) < 20:
+                    seen_aw.add(s.lower())
+                    current_aw.append(s)
+                    added_count += 1
+                    changed_aw = True
+        if changed_aw:
+            card.active_weaknesses = current_aw
+            parts = []
+            if added_count:
+                parts.append(f"+{added_count} hint{'s' if added_count != 1 else ''}")
+            if removed_count:
+                parts.append(f"-{removed_count} removed")
+            applied.append(
+                CardMemoryEditOut(
+                    field="active_weaknesses",
+                    action="updated",
+                    summary=", ".join(parts),
+                )
+            )
+
+    # 2. One-line mnemonic recall cue
+    set_mnem = updates.get("set_mnemonic_vignette")
+    if isinstance(set_mnem, str):
+        cleaned_mnem = set_mnem.strip()[:600] or None
+        if cleaned_mnem != previous.mnemonic_vignette:
+            card.mnemonic_vignette = cleaned_mnem
+            applied.append(
+                CardMemoryEditOut(
+                    field="mnemonic_vignette",
+                    action="cleared" if cleaned_mnem is None else "updated",
+                    summary="Cleared recall cue" if cleaned_mnem is None else "Updated recall cue",
+                )
+            )
+
+    # 3. Richer documentation / review notes
+    replace_doc = updates.get("replace_documentation")
+    append_doc = updates.get("append_documentation")
+    if isinstance(replace_doc, str):
+        cleaned_doc = replace_doc.strip()[:12_000] or None
+        if cleaned_doc != previous.documentation:
+            card.documentation = cleaned_doc
+            applied.append(
+                CardMemoryEditOut(
+                    field="documentation",
+                    action="cleared" if cleaned_doc is None else "replaced",
+                    summary="Cleared card notes" if cleaned_doc is None else "Updated card notes",
+                )
+            )
+    elif isinstance(append_doc, str) and append_doc.strip():
+        addition = append_doc.strip()[:4000]
+        base_doc = (card.documentation or "").strip()
+        if addition not in base_doc:
+            card.documentation = f"{base_doc}\n\n{addition}".strip()[:12_000] if base_doc else addition
+            applied.append(
+                CardMemoryEditOut(
+                    field="documentation",
+                    action="appended",
+                    summary="Appended review hints to card notes",
+                )
+            )
+
+    if not applied:
+        return [], None, None
+    return applied, previous, _snapshot_card_memory(card)
+
+
 @router.post("/{card_id}/discuss", response_model=AnswerDiscussResponse)
 async def discuss_answer(
     card_id: str,
@@ -1096,9 +1250,16 @@ async def discuss_answer(
             "test_code": body.test_code,
             "execution_summary": body.execution_summary,
             "grade_summary": body.grade_summary,
+            "allow_memory_edit": body.allow_memory_edit,
             "model": target_model,
             "allow_smaller_model": body.allow_smaller_model,
         }
+        if body.allow_memory_edit:
+            discuss_kwargs["card_memory"] = {
+                "active_weaknesses": list(card.active_weaknesses or []),
+                "mnemonic_vignette": card.mnemonic_vignette,
+                "documentation": card.documentation,
+            }
         if effective_rubric:
             discuss_kwargs["custom_rubric"] = effective_rubric
         res = await service.discuss_graded_answer(**discuss_kwargs)
@@ -1108,10 +1269,43 @@ async def discuss_answer(
             detail=getattr(exc, "message", str(exc)),
         ) from exc
 
+    applied: list[CardMemoryEditOut] = []
+    previous_snap: CardMemorySnapshot | None = None
+    current_snap: CardMemorySnapshot | None = None
+    if body.allow_memory_edit and res.get("memory_updates"):
+        applied, previous_snap, current_snap = _apply_card_memory_updates(
+            card, res.get("memory_updates")
+        )
+        if applied:
+            await db.commit()
+            await db.refresh(card)
+            current_snap = _snapshot_card_memory(card)
+
     return AnswerDiscussResponse(
         reply=res["reply"],
         model_used=res["model_used"],
+        memory_edit_allowed=body.allow_memory_edit,
+        memory_updates=applied,
+        memory_previous=previous_snap,
+        memory_current=current_snap,
     )
+
+
+@router.post("/{card_id}/memory-restore", response_model=CardMemorySnapshot)
+async def restore_card_memory(
+    card_id: str,
+    body: CardMemoryRestoreRequest,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CardMemorySnapshot:
+    """Restores a card's memory fields to a prior snapshot (used by Undo in Answer Discussion)."""
+    card = await _owned_card(db, user, parse_uuid(card_id))
+    card.active_weaknesses = [str(w).strip()[:300] for w in body.active_weaknesses if str(w).strip()][:20]
+    card.mnemonic_vignette = body.mnemonic_vignette.strip()[:600] if body.mnemonic_vignette and body.mnemonic_vignette.strip() else None
+    card.documentation = body.documentation.strip()[:12_000] if body.documentation and body.documentation.strip() else None
+    await db.commit()
+    await db.refresh(card)
+    return _snapshot_card_memory(card)
 
 
 @router.post("/{card_id}/weakness-hint", response_model=WeaknessHintResponse)

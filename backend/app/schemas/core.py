@@ -152,38 +152,38 @@ class QueueConfigUpdate(BaseModel):
 
 
 class DeckCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=300)
     parent_id: str | None = None
     desired_retention_override: float | None = Field(default=None, ge=0.7, le=0.99)
     default_priority: int = Field(default=50, ge=0, le=100)
     position: int = 0
     target_event_date: datetime | None = None
-    target_event_title: str | None = None
-    documentation: str | None = None
-    thematic_nature: str | None = None
-    source_documents: list[dict | str] = Field(default_factory=list)
+    target_event_title: str | None = Field(default=None, max_length=300)
+    documentation: str | None = Field(default=None, max_length=100_000)
+    thematic_nature: str | None = Field(default=None, max_length=2000)
+    source_documents: list[dict | str] = Field(default_factory=list, max_length=100)
     grading_standard_override: Literal["standard", "jane_street_socratic", "custom"] | None = None
     grading_rubric_override: str | None = Field(default=None, max_length=4000)
-    video_url: str | None = None
-    video_chapters: list[dict] = Field(default_factory=list)
+    video_url: str | None = Field(default=None, max_length=2048)
+    video_chapters: list[dict] = Field(default_factory=list, max_length=200)
     video_variants: dict[str, dict] = Field(default_factory=dict)
 
 
 class DeckUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=300)
     parent_id: str | None = None
     desired_retention_override: float | None = Field(default=None, ge=0.7, le=0.99)
     default_priority: int | None = Field(default=None, ge=0, le=100)
     position: int | None = None
     target_event_date: datetime | None = None
-    target_event_title: str | None = None
-    documentation: str | None = None
-    thematic_nature: str | None = None
-    source_documents: list[dict | str] | None = None
+    target_event_title: str | None = Field(default=None, max_length=300)
+    documentation: str | None = Field(default=None, max_length=100_000)
+    thematic_nature: str | None = Field(default=None, max_length=2000)
+    source_documents: list[dict | str] | None = Field(default=None, max_length=100)
     grading_standard_override: Literal["standard", "jane_street_socratic", "custom"] | None = None
     grading_rubric_override: str | None = Field(default=None, max_length=4000)
-    video_url: str | None = None
-    video_chapters: list[dict] | None = None
+    video_url: str | None = Field(default=None, max_length=2048)
+    video_chapters: list[dict] | None = Field(default=None, max_length=200)
     video_variants: dict[str, dict] | None = None
 
 

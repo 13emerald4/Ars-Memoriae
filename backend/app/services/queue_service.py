@@ -375,6 +375,7 @@ async def _fetch_new_rank_rows(
         .join(Deck, Deck.id == Card.deck_id)
         .where(*_eligible_filter(user, scope, locked_deck_ids), Card.state == "new")
         .order_by(
+            Card.is_schema_checkpoint.desc(),
             _effective_priority_sql().desc(),
             Card.position.asc().nulls_last(),
             Card.id,
@@ -755,30 +756,40 @@ async def attach_card_progression(
     ).all()
     counts_by_id = dict(count_rows)
 
-    latest_logs = (
-        await db.scalars(
-            select(ReviewLog)
-            .where(ReviewLog.card_id.in_(card_ids))
-            .order_by(ReviewLog.reviewed_at.desc())
+    latest_subq = (
+        select(
+            ReviewLog.card_id,
+            ReviewLog.final_grade,
+            func.row_number()
+            .over(partition_by=ReviewLog.card_id, order_by=ReviewLog.reviewed_at.desc())
+            .label("rn"),
+        )
+        .where(ReviewLog.card_id.in_(card_ids))
+        .subquery()
+    )
+    latest_rows = (
+        await db.execute(
+            select(latest_subq.c.card_id, latest_subq.c.final_grade).where(latest_subq.c.rn == 1)
         )
     ).all()
-    latest_grade_by_id: dict[uuid.UUID, str] = {}
-    for log in latest_logs:
-        if log.card_id not in latest_grade_by_id:
-            latest_grade_by_id[log.card_id] = log.final_grade
+    latest_grade_by_id: dict[uuid.UUID, str] = dict(latest_rows)
 
     now = datetime.now(UTC)
+    fsrs_svc = FSRSService(fuzz=False)
     for item, c in zip(items, cards, strict=False):
         item.review_count = counts_by_id.get(c.id, 0)
         item.last_grade = latest_grade_by_id.get(c.id)
         if c.stability is not None and c.last_review is not None and c.state == "review":
-            c_last = c.last_review if c.last_review.tzinfo else c.last_review.replace(tzinfo=UTC)
-            delta_days = (now - c_last).total_seconds() / 86400.0
-            if delta_days >= 0 and c.stability > 0:
-                ret = 0.9 ** (delta_days / c.stability)
-                item.retrievability = round(min(1.0, max(0.0, ret)), 4)
-            else:
-                item.retrievability = 1.0
+            fsrs_card = FSRSService.to_fsrs_card(
+                state=c.state,
+                stability=c.stability,
+                difficulty=c.difficulty,
+                step=c.step,
+                due=c.due,
+                last_review=c.last_review,
+            )
+            ret = fsrs_svc.retrievability(fsrs_card, now)
+            item.retrievability = round(min(1.0, max(0.0, ret)), 4)
         elif c.state == "review":
             item.retrievability = 1.0
         elif c.state == "learning":
@@ -1009,8 +1020,9 @@ async def compose_session(
     # Reallocate slack from streams that ran dry, so an empty IR list does not
     # silently shrink the session.
     leftover = budget - (n_review + n_new) * sec_review - n_ir * sec_ir
+    min_item_sec = min(sec_review, sec_ir)
     for _ in range(3):
-        if leftover < sec_review:
+        if leftover < min_item_sec:
             break
         grew = False
         if n_review < len(ranked_due):
@@ -1251,26 +1263,24 @@ async def compose_deck_all_cards_run_queue(
         d_list.sort(key=lambda d: (d.position if d.position is not None else 999999, str(d.id)))
 
     target_deck_ids: list[uuid.UUID] = []
+    visited_decks: set[uuid.UUID] = set()
+
+    def dfs(d_id: uuid.UUID) -> None:
+        if d_id in visited_decks:
+            return
+        visited_decks.add(d_id)
+        target_deck_ids.append(d_id)
+        for ch in children.get(d_id, []):
+            dfs(ch.id)
+
     if deck_id is not None:
         deck = await db.get(Deck, deck_id)
         if deck is None or deck.user_id != user.id:
             return []
-
-        def dfs(d_id: uuid.UUID):
-            target_deck_ids.append(d_id)
-            for ch in children.get(d_id, []):
-                dfs(ch.id)
-
         dfs(deck.id)
     else:
         root_decks = [d for d in all_user_decks if d.parent_id is None]
         root_decks.sort(key=lambda d: (d.position if d.position is not None else 999999, str(d.id)))
-
-        def dfs(d_id: uuid.UUID):
-            target_deck_ids.append(d_id)
-            for ch in children.get(d_id, []):
-                dfs(ch.id)
-
         for rd in root_decks:
             dfs(rd.id)
 

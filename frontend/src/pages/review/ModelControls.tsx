@@ -30,7 +30,7 @@ export function VramConstraintPrompt({
   const defaultModel =
     result.fallback_model ||
     result.available_fallback_models?.[0] ||
-    'qwen2.5-coder:1.5b'
+    'qwen3.5:4b'
   const [chosenModel, setChosenModel] = useState<string>(defaultModel)
 
   return (

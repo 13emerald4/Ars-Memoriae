@@ -393,6 +393,11 @@ export function DeckCardsViewer({
     return filteredCards.findIndex((c) => c.id === selectedCard.id)
   }, [filteredCards, selectedCard])
 
+  // Card comments state (declared before card navigation callbacks reference setShowCommentsPopover)
+  const [commentsVersion, setCommentsVersion] = useState(0)
+  const [showCommentsPopover, setShowCommentsPopover] = useState(false)
+  const [newCommentText, setNewCommentText] = useState('')
+
   const hasPrevCard = selectedCardIndex > 0
   const hasNextCard = selectedCardIndex >= 0 && selectedCardIndex < filteredCards.length - 1
 
@@ -447,11 +452,6 @@ export function DeckCardsViewer({
     window.addEventListener('keydown', handleArrowNav)
     return () => window.removeEventListener('keydown', handleArrowNav)
   }, [isOpen, showDocsModal, analyticsCardId, hasNextCard, hasPrevCard, handleNextCard, handlePrevCard])
-
-  // Card comments state
-  const [commentsVersion, setCommentsVersion] = useState(0)
-  const [showCommentsPopover, setShowCommentsPopover] = useState(false)
-  const [newCommentText, setNewCommentText] = useState('')
 
   const currentCardComments = useMemo(() => {
     if (!selectedCard?.id) return []

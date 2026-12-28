@@ -10,7 +10,6 @@ import {
 } from '../api/types'
 import { useAuth } from '../hooks/useAuth'
 import { AddToDefinitionsPrompt } from './AddToDefinitionsPrompt'
-import { useOptionalLexicon } from './LexiconContext'
 import { isTermInGlosses, looksLikeCodeTerm } from '../utils/lexiconExtractor'
 import { AllSidesResizeHandles } from './PanelEdgeHandles'
 import { storage } from '../utils/storage'
@@ -57,6 +56,10 @@ interface LexiconPopoverProps {
   thematicNature?: string | null
   existingGlosses?: LexiconGlossItem[]
   onAddedToCard?: (updatedGlosses: LexiconGlossItem[]) => void
+  onPopulateCardGlosses?: (
+    entries: LexiconGlossItem[],
+    serverUpdatedGlosses?: LexiconGlossItem[] | null,
+  ) => void
   position?: { x: number; y: number } | null
   onClose: () => void
   onLookupNewTerm?: (newTerm: string) => void
@@ -70,6 +73,7 @@ export function LexiconPopover({
   thematicNature,
   existingGlosses,
   onAddedToCard,
+  onPopulateCardGlosses,
   position,
   onClose,
   onLookupNewTerm,
@@ -84,11 +88,10 @@ export function LexiconPopover({
     isAllowedGradingModel(user.grading_model) &&
     (canUseAntigravity || !isAntigravityModel(user.grading_model))
       ? user.grading_model
-      : 'qwen2.5-coder:3b',
+      : 'qwen3.5:4b',
   )
   const selectedModelRef = useRef(selectedModel)
   selectedModelRef.current = selectedModel
-  const lexiconCtx = useOptionalLexicon()
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [entry, setEntry] = useState<LexiconEntry | null>(null)
@@ -100,6 +103,8 @@ export function LexiconPopover({
   const [dismissedTerms, setDismissedTerms] = useState<Record<string, boolean>>({})
   const [addError, setAddError] = useState<string | null>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const lookupAbortRef = useRef<AbortController | null>(null)
   const [box, setBox] = useState<{ left: number; top: number; width: number; height: number }>(() => {
     const { width, height } = loadSavedPopoverSize()
     const rawTop = position ? position.y + 12 : Math.floor(window.innerHeight / 2 - height / 2)
@@ -136,27 +141,48 @@ export function LexiconPopover({
     return () => window.removeEventListener('resize', onWinResize)
   }, [])
 
-  const doLookup = useCallback(async (lookupWord: string, modelOverride?: string) => {
-    if (!lookupWord.trim()) return
-    const targetModel = modelOverride || selectedModelRef.current
-    setLoading(true)
-    setError(null)
-    setAddError(null)
-    setShowRecent(false)
-    try {
-      const res = await api.lookupLexicon(lookupWord.trim(), context, cardId, {
-        deckName,
-        thematicNature,
-        model: targetModel,
-      })
-      setEntry(res)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lookup failed')
-      setEntry(null)
-    } finally {
-      setLoading(false)
+  const doLookup = useCallback(
+    async (lookupWord: string, modelOverride?: string) => {
+      if (!lookupWord.trim()) return
+      lookupAbortRef.current?.abort()
+      const controller = new AbortController()
+      lookupAbortRef.current = controller
+      const targetModel = modelOverride || selectedModelRef.current
+      setLoading(true)
+      setError(null)
+      setAddError(null)
+      setShowRecent(false)
+      try {
+        const res = await api.lookupLexicon(lookupWord.trim(), context, cardId, {
+          deckName,
+          thematicNature,
+          model: targetModel,
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+        setEntry(res)
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return
+        }
+        setError(err instanceof Error ? err.message : 'Lookup failed')
+        setEntry(null)
+      } finally {
+        if (lookupAbortRef.current === controller) {
+          lookupAbortRef.current = null
+          setLoading(false)
+        }
+      }
+    },
+    [context, cardId, deckName, thematicNature],
+  )
+
+  useEffect(() => {
+    return () => {
+      lookupAbortRef.current?.abort()
+      lookupAbortRef.current = null
     }
-  }, [context, cardId, deckName, thematicNature])
+  }, [])
 
   useEffect(() => {
     if (initialTerm) {
@@ -165,8 +191,16 @@ export function LexiconPopover({
   }, [initialTerm, doLookup])
 
   useEffect(() => {
-    // Fetch recent items for concordance
-    api.getRecentLexicon().then(setRecentTerms).catch(() => {})
+    let cancelled = false
+    api
+      .getRecentLexicon()
+      .then((items) => {
+        if (!cancelled) setRecentTerms(items)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [entry])
 
   const entryKey = entry?.term?.toLowerCase().trim() || ''
@@ -192,16 +226,21 @@ export function LexiconPopover({
       setAddedTerms((prev) => ({ ...prev, [entry.term.toLowerCase().trim()]: true }))
       const merged = updatedCard.lexicon_glosses || [newGloss]
       onAddedToCard?.(merged)
-      lexiconCtx?.populateCardGlosses([newGloss], updatedCard.lexicon_glosses)
+      onPopulateCardGlosses?.([newGloss], updatedCard.lexicon_glosses)
     } catch (err) {
       setAddError(err instanceof Error ? err.message : 'Failed to save to card definitions list')
     } finally {
       setAddingToCard(false)
     }
-  }, [cardId, entry, addingToCard, onAddedToCard, lexiconCtx])
+  }, [cardId, entry, addingToCard, onAddedToCard, onPopulateCardGlosses])
 
-  // Handle outside click & escape key
+  // Move focus inside dialog on mount and restore focus on close; handle outside click & escape key
   useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const focusTarget = searchInputRef.current ?? popoverRef.current
+    focusTarget?.focus({ preventScroll: true })
+
     let ready = false
     const timer = setTimeout(() => {
       ready = true
@@ -226,6 +265,9 @@ export function LexiconPopover({
       clearTimeout(timer)
       window.removeEventListener('keydown', handleKeyDown)
       document.removeEventListener('mousedown', handleClickOutside)
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus({ preventScroll: true })
+      }
     }
   }, [onClose])
 
@@ -275,6 +317,10 @@ export function LexiconPopover({
   return (
     <div
       ref={popoverRef}
+      role="dialog"
+      aria-modal="false"
+      aria-label="Concordance and Lexicon"
+      tabIndex={-1}
       style={{
         position: 'fixed',
         top: `${box.top}px`,
@@ -283,7 +329,7 @@ export function LexiconPopover({
         height: `${box.height}px`,
         zIndex: 9999,
       }}
-      className="flex flex-col rounded-2xl border border-sky-500/30 bg-[#0d131f]/95 p-4 shadow-2xl backdrop-blur-md text-slate-100 font-sans"
+      className="flex flex-col rounded-2xl border border-sky-500/30 bg-[#0d131f]/95 p-4 shadow-2xl backdrop-blur-md text-slate-100 font-sans outline-none"
     >
       <AllSidesResizeHandles
         label="concordance popover"
@@ -341,6 +387,7 @@ export function LexiconPopover({
           </button>
           <button
             type="button"
+            aria-label="Close lexicon"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-200 text-sm font-semibold p-1 hover:bg-slate-800/80 rounded transition-colors"
           >
@@ -363,7 +410,9 @@ export function LexiconPopover({
       >
         <div className="relative">
           <input
+            ref={searchInputRef}
             type="text"
+            aria-label="Search word or concept in lexicon"
             placeholder="Search word or concept in lexicon…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

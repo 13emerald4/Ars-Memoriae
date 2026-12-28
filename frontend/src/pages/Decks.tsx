@@ -1,5 +1,5 @@
 import { dialogs } from '../components/dialogs'
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError, API_BASE } from '../api/client'
 import { getErrorMessage } from '../utils/errors'
@@ -23,14 +23,16 @@ import {
   type SequentialClozeItem,
 } from '../api/types'
 import { useAuth } from '../hooks/useAuth'
+import { copyToClipboard } from '../utils/clipboard'
 import { CardAnalyticsModal } from '../components/CardAnalyticsModal'
 import { DeckReviewStatsBar, CompactDeckDistributionBars } from '../components/DeckReviewStatsBar'
 import { OcclusionEditor } from '../components/Occlusion'
 import { RichText } from '../components/RichText'
 import { Empty, ErrorNote, PriorityBar, Section, Spinner } from '../components/ui'
-import DeckCardsViewer from '../components/DeckCardsViewer'
 import { DeckVideoModal, DeckVideoPanel } from '../components/DeckVideoPanel'
 import { isCodeCard } from '../utils/codeUtils'
+
+const DeckCardsViewer = lazy(() => import('../components/DeckCardsViewer'))
 
 export default function Decks() {
   const navigate = useNavigate()
@@ -186,28 +188,51 @@ export default function Decks() {
       <JsonImportPanel onImported={load} />
       <LlmPromptPanel />
 
-      <DeckCardsViewer
-        isOpen={Boolean(viewerDeck)}
-        onClose={() => setViewerDeck(null)}
-        deckId={viewerDeck?.id ?? null}
-        deckName={viewerDeck?.name ?? null}
-        allDecks={decks}
-        onSelectCard={(card) => {
-          setViewerDeck(null)
-          const dId = card.deck_or_source_id || viewerDeck?.id
-          if (dId && dId !== '__root__') {
-            navigate(`/review?deck=${dId}&persist=1&card=${card.id}&from_viewer=1`)
-          } else {
-            navigate(`/review?persist=1&card=${card.id}&from_viewer=1`)
-          }
-        }}
-      />
+      {viewerDeck && (
+        <Suspense fallback={null}>
+          <DeckCardsViewer
+            isOpen={Boolean(viewerDeck)}
+            onClose={() => setViewerDeck(null)}
+            deckId={viewerDeck?.id ?? null}
+            deckName={viewerDeck?.name ?? null}
+            allDecks={decks}
+            onSelectCard={(card) => {
+              setViewerDeck(null)
+              const dId = card.deck_or_source_id || viewerDeck?.id
+              if (dId && dId !== '__root__') {
+                navigate(`/review?deck=${dId}&persist=1&card=${card.id}&from_viewer=1`)
+              } else {
+                navigate(`/review?persist=1&card=${card.id}&from_viewer=1`)
+              }
+            }}
+          />
+        </Suspense>
+      )}
       <DeckVideoModal
         deck={videoModalDeck}
         onClose={() => setVideoModalDeckId(null)}
       />
     </div>
   )
+}
+
+function formatDocString(d: unknown): string {
+  if (typeof d === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(d)
+      if (typeof parsed === 'object' && parsed !== null) return formatDocString(parsed)
+    } catch {
+      return d
+    }
+    return d
+  }
+  if (typeof d === 'object' && d !== null) {
+    const obj = d as Record<string, unknown>
+    const name = String(obj.title || obj.name || obj.filename || 'Document')
+    const pages = obj.pages ? ` (pp. ${String(obj.pages)})` : ''
+    return `${name}${pages}`
+  }
+  return String(d)
 }
 
 function DeckDocumentationPanel({ deck, onChange }: { deck: Deck; onChange: () => void }) {
@@ -222,24 +247,6 @@ function DeckDocumentationPanel({ deck, onChange }: { deck: Deck; onChange: () =
   const [gradingRubricOverride, setGradingRubricOverride] = useState(
     deck.grading_rubric_override || '',
   )
-  const formatDocString = (d: unknown): string => {
-    if (typeof d === 'string') {
-      try {
-        const parsed: unknown = JSON.parse(d)
-        if (typeof parsed === 'object' && parsed !== null) return formatDocString(parsed)
-      } catch {
-        return d
-      }
-      return d
-    }
-    if (typeof d === 'object' && d !== null) {
-      const obj = d as Record<string, unknown>
-      const name = String(obj.title || obj.name || obj.filename || 'Document')
-      const pages = obj.pages ? ` (pp. ${String(obj.pages)})` : ''
-      return `${name}${pages}`
-    }
-    return String(d)
-  }
 
   const [sourceDocsText, setSourceDocsText] = useState(
     (deck.source_documents || []).map(formatDocString).join('\n'),
@@ -2914,9 +2921,10 @@ function JsonImportPanel({ onImported }: { onImported: () => void }) {
   const [promptCopied, setPromptCopied] = useState(false)
 
   async function copyPrompt() {
-    await navigator.clipboard.writeText(LLM_PROMPT)
-    setPromptCopied(true)
-    setTimeout(() => setPromptCopied(false), 2000)
+    if (await copyToClipboard(LLM_PROMPT)) {
+      setPromptCopied(true)
+      setTimeout(() => setPromptCopied(false), 2000)
+    }
   }
 
   async function submit() {

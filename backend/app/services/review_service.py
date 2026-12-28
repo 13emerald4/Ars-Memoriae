@@ -116,7 +116,10 @@ async def record_review(
     state_before = card.state
     elapsed_days = None
     if card.last_review:
-        elapsed_days = (now - aware(card.last_review)).total_seconds() / 86400.0
+        last_rev = aware(card.last_review)
+        if now < last_rev:
+            now = last_rev
+        elapsed_days = (now - last_rev).total_seconds() / 86400.0
 
     # Per-deck desired retention is the "% bias per subject" knob (§16 Appendix).
     # In Event Horizon mode, retention target dynamically ramps to peak_retention_target.
@@ -181,7 +184,7 @@ async def record_review(
                 if raw is None:
                     continue
                 # The same calibration the user saw on the grading screen.
-                score = apply_bias(int(raw), user.grading_bias)
+                score = apply_bias(round(float(raw)), user.grading_bias)
                 axes[f"{axis}_score"] = score
                 axes[f"{axis}_grade"] = grade_for_score(score)
                 axes[f"{axis}_reasoning"] = response.get(f"{axis}_reasoning")

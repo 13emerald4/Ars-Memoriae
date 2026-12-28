@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react'
 import { API_BASE } from '../api/client'
 import { CodeEditor } from './CodeEditor'
+import { RichText, hasSlideStyling, stripSlideMarkup } from './RichText'
 import { looksLikeCode, extractCleanCode, detectCodeLanguage } from '../utils/codeUtils'
 
 export interface TokenSegment {
@@ -16,8 +17,8 @@ export interface DiffStats {
   recallPercent: number
 }
 
-export const TOKEN_REGEX = /(!\[\]\([^)]+\)|\[audio\]\([^)]+\)|(?<=^|\n)\s*(?:\d+|[a-zA-Z]|[ivxIVX]+)[\.\)]\s+|[\p{L}\p{N}_$]+(?:-[\p{L}\p{N}_$]+)*|[^\s\p{L}\p{N}]+|\s+)/gu
-export const CODE_TOKEN_REGEX = /(!\[\]\([^)]+\)|\[audio\]\([^)]+\)|[\p{L}\p{N}_$]+|[^\s\p{L}\p{N}]+|\s+)/gu
+export const TOKEN_REGEX = /(!\[[^\]]*\]\([^)]+\)|\[audio\]\([^)]+\)|(?<=^|\n)\s*(?:\d+|[a-zA-Z]|[ivxIVX]+)[\.\)]\s+|[\p{L}\p{N}_$]+(?:-[\p{L}\p{N}_$]+)*|[^\s\p{L}\p{N}]+|\s+)/gu
+export const CODE_TOKEN_REGEX = /(!\[[^\]]*\]\([^)]+\)|\[audio\]\([^)]+\)|[\p{L}\p{N}_$]+|[^\s\p{L}\p{N}]+|\s+)/gu
 
 export function isWord(token: string): boolean {
   if (!token || /^\s+$/.test(token)) return false
@@ -261,7 +262,7 @@ export function computeTokenDiff(
 
   // 1. Annotate Reference tokens
   const annotatedRef: TokenSegment[] = refRawTokens.map((tok) => {
-    if (/^!\[\]\(/.test(tok) || /^\[audio\]\(/.test(tok)) {
+    if (/^!\[[^\]]*\]\(/.test(tok) || /^\[audio\]\(/.test(tok)) {
       return { text: tok, type: 'media' }
     }
     if (!wordCheck(tok)) {
@@ -280,7 +281,7 @@ export function computeTokenDiff(
 
   // 2. Annotate User tokens
   const annotatedUser: TokenSegment[] = userRawTokens.map((tok) => {
-    if (/^!\[\]\(/.test(tok) || /^\[audio\]\(/.test(tok)) {
+    if (/^!\[[^\]]*\]\(/.test(tok) || /^\[audio\]\(/.test(tok)) {
       return { text: tok, type: 'media' }
     }
     if (!wordCheck(tok)) {
@@ -337,17 +338,17 @@ function RenderTokenSegments({
     <div className={`whitespace-pre-wrap break-words ${className}`}>
       {segments.map((seg, i) => {
         if (seg.type === 'media') {
-          const img = seg.text.match(/^!\[\]\(([^)]+)\)$/)
+          const img = seg.text.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
           if (img) {
-            const src = img[1].startsWith('/')
-              ? `${API_BASE}${img[1]}`
-              : img[1]
+            const src = img[2].startsWith('/')
+              ? `${API_BASE}${img[2]}`
+              : img[2]
             return (
               <img
                 key={i}
                 src={src}
-                alt=""
-                className="my-2 max-h-72 rounded-lg border border-ink-line"
+                alt={img[1]}
+                className="my-2 max-h-80 rounded-lg border border-ink-line object-contain"
               />
             )
           }
@@ -440,6 +441,13 @@ export function AnswerComparison({
 }: AnswerComparisonProps) {
   const [activeCodeTab, setActiveCodeTab] = React.useState<'solution' | 'tests'>('solution')
   const [refViewMode, setRefViewMode] = React.useState<'ide' | 'diff'>('ide')
+  const hasStyledRef = useMemo(() => hasSlideStyling(referenceAnswer), [referenceAnswer])
+  const [proseRefMode, setProseRefMode] = React.useState<'styled' | 'diff'>(() =>
+    hasSlideStyling(referenceAnswer) ? 'styled' : 'diff',
+  )
+  React.useEffect(() => {
+    setProseRefMode(hasStyledRef ? 'styled' : 'diff')
+  }, [referenceAnswer, hasStyledRef])
   const hasUserAnswer = Boolean(userAnswer && userAnswer.trim().length > 0)
   const hasTestCode = Boolean(userTestCode && userTestCode.trim().length > 0)
 
@@ -448,7 +456,10 @@ export function AnswerComparison({
       looksLikeCode(referenceAnswer) ||
       (hasUserAnswer && looksLikeCode(userAnswer))
   )
-  const cleanRef = useMemo(() => (isCode ? extractCleanCode(referenceAnswer) : referenceAnswer), [isCode, referenceAnswer])
+  const cleanRef = useMemo(
+    () => (isCode ? extractCleanCode(referenceAnswer) : stripSlideMarkup(referenceAnswer)),
+    [isCode, referenceAnswer],
+  )
   const cleanUser = useMemo(() => (isCode ? extractCleanCode(userAnswer) : userAnswer), [isCode, userAnswer])
   const refLang = useMemo(
     () => (isCode ? detectCodeLanguage(cleanRef, codeLanguage) : codeLanguage),
@@ -456,7 +467,7 @@ export function AnswerComparison({
   )
 
   const { userSegments, refSegments, stats } = useMemo(() => {
-    const activeRef = isCode ? cleanRef : referenceAnswer
+    const activeRef = cleanRef
     const activeUser = isCode ? cleanUser : userAnswer
     const tokenRegex = isCode ? CODE_TOKEN_REGEX : TOKEN_REGEX
     const wordCheck = isCode ? isCodeWord : isWord
@@ -603,6 +614,34 @@ export function AnswerComparison({
                 </button>
               </div>
             )}
+            {!isCode && hasUserAnswer && hasStyledRef && (
+              <div className="inline-flex rounded-md bg-[#161616] p-0.5 border border-ink-line text-[0.6875rem] ml-1">
+                <button
+                  type="button"
+                  onClick={() => setProseRefMode('styled')}
+                  className={`px-2 py-0.5 rounded transition ${
+                    proseRefMode === 'styled'
+                      ? 'bg-sky-600/30 text-sky-200 border border-sky-500/50 font-medium'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="Slide formatting, colors, highlights, stars & images"
+                >
+                  Slide Style
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProseRefMode('diff')}
+                  className={`px-2 py-0.5 rounded transition ${
+                    proseRefMode === 'diff'
+                      ? 'bg-amber-600/30 text-amber-200 border border-amber-500/50 font-medium'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="Word-by-word recall diff"
+                >
+                  Diff
+                </button>
+              </div>
+            )}
           </div>
 
           {hasUserAnswer ? (
@@ -654,7 +693,7 @@ export function AnswerComparison({
               placeholder="// Reference solution"
             />
           </div>
-        ) : hasUserAnswer ? (
+        ) : hasUserAnswer && (isCode || proseRefMode === 'diff') ? (
           <RenderTokenSegments
             segments={refSegments}
             mode="ref"
@@ -665,15 +704,15 @@ export function AnswerComparison({
             }
           />
         ) : (
-          <div
-            className={`whitespace-pre-wrap break-words ${
+          <RichText
+            text={referenceAnswer}
+            plainCodeBlocks={true}
+            className={
               isCode
                 ? 'text-slate-200 font-mono text-xs'
                 : 'text-slate-200 text-sm leading-relaxed'
-            }`}
-          >
-            {referenceAnswer}
-          </div>
+            }
+          />
         )}
       </div>
     </div>

@@ -98,11 +98,11 @@ def _get_cpu_name() -> str:
     try:
         if sys_name == "Windows":
             import winreg
-            key = winreg.OpenKey(
+            with winreg.OpenKey(
                 winreg.HKEY_LOCAL_MACHINE,
                 r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
-            )
-            name, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+            ) as key:
+                name, _ = winreg.QueryValueEx(key, "ProcessorNameString")
             return name.strip()
         elif sys_name == "Darwin":
             out = subprocess.check_output(
@@ -222,7 +222,7 @@ def detect_hardware() -> HardwareProfile:
             recommended_size = "4b"
             recommended_model = "qwen3.5:4b"
             tier = "budget"
-            headline = "Recommended: Qwen 3.5 4B / Gemma 4 E4B (The Speed Demon)"
+            headline = "Recommended: Qwen 3.5 4B (The Speed Demon)"
             rationale = (
                 f"Detected Apple Silicon with {ram_gb} GB unified memory. The 4B speed-demon model leaves plenty of headroom "
                 "while executing evaluations with near-instant token streaming."
@@ -262,7 +262,7 @@ def detect_hardware() -> HardwareProfile:
         recommended_size = "4b"
         recommended_model = "qwen3.5:4b"
         tier = "budget"
-        headline = "Recommended: Qwen 3.5 4B / Gemma 4 E4B (The Speed Demon)"
+        headline = "Recommended: Qwen 3.5 4B (The Speed Demon)"
         rationale = (
             f"Detected {ram_gb} GB system RAM. The 4B speed-demon model is lightweight, fast, and guaranteed to run smoothly "
             "without memory pressure on your machine."
@@ -293,7 +293,7 @@ def detect_hardware() -> HardwareProfile:
         ),
         ModelOptionInfo(
             id="qwen3.5:4b",
-            name="Qwen 3.5 4B / Gemma 4 E4B (The Speed Demon)",
+            name="Qwen 3.5 4B (The Speed Demon)",
             size="4b",
             vram_approx="~2.5 GB VRAM",
             status="recommended" if recommended_size == "4b" else "supported",
@@ -435,6 +435,7 @@ def get_vram_metrics(
     model_vram_bytes = 0
     try:
         import httpx
+
         from app.services.grading_service import ollama_trust_env
 
         with httpx.Client(timeout=2.0, trust_env=ollama_trust_env(ollama_base_url)) as client:

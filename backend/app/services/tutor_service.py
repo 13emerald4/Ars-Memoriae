@@ -752,12 +752,14 @@ async def sync_tutor_weakness_to_card(
     history = list(card.weakness_history or [])
     history.append(
         {
-            "text": clean,
+            "reviewed_at": _now_iso(),
             "source": "socratic_tutor",
+            "weaknesses_identified": [clean],
+            "text": clean,
             "recorded_at": _now_iso(),
         }
     )
-    card.weakness_history = history[-30:]
+    card.weakness_history = history[-50:]
     return clean
 
 
@@ -779,13 +781,18 @@ async def _collect_deck_subtree_cards(
         children_map.setdefault(d.parent_id, []).append(d)
 
     ordered_deck_ids: list[uuid.UUID] = []
+    visited: set[uuid.UUID] = set()
     q: deque[uuid.UUID] = deque([root.id])
     while q:
         curr = q.popleft()
+        if curr in visited:
+            continue
+        visited.add(curr)
         ordered_deck_ids.append(curr)
         kids = sorted(children_map.get(curr, []), key=lambda x: (x.position, x.name.lower()))
         for kid in kids:
-            q.append(kid.id)
+            if kid.id not in visited:
+                q.append(kid.id)
 
     card_rows = await db.execute(
         select(Card, Note, CardLesson)
@@ -1077,6 +1084,29 @@ async def create_or_resume_session(
     branches: list[dict[str, Any]]
     subskills: list[dict[str, Any]]
 
+    if reuse_active and not resume_state:
+        existing_stmt = select(TutorSession).where(
+            TutorSession.user_id == user.id,
+            TutorSession.scope == ("card" if card_id else "deck"),
+            TutorSession.phase != "completed",
+        )
+        if card_id:
+            try:
+                existing_cuuid = uuid.UUID(card_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Card not found") from exc
+            existing_stmt = existing_stmt.where(TutorSession.card_id == existing_cuuid)
+        else:
+            try:
+                existing_duuid = uuid.UUID(str(deck_id))
+            except ValueError as exc:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deck not found") from exc
+            existing_stmt = existing_stmt.where(TutorSession.deck_id == existing_duuid)
+        existing_stmt = existing_stmt.order_by(TutorSession.updated_at.desc()).limit(1)
+        existing = (await db.execute(existing_stmt)).scalar_one_or_none()
+        if existing is not None:
+            return existing
+
     if card_id:
         scope = "card"
         try:
@@ -1106,21 +1136,6 @@ async def create_or_resume_session(
         resolved_deck_id = deck.id
         topic = deck.name
         branches, subskills = build_deck_curriculum(deck.name, items, subdeck_names)
-
-    if reuse_active and not resume_state:
-        existing_stmt = select(TutorSession).where(
-            TutorSession.user_id == user.id,
-            TutorSession.scope == scope,
-            TutorSession.phase != "completed",
-        )
-        if scope == "card":
-            existing_stmt = existing_stmt.where(TutorSession.card_id == resolved_card_id)
-        else:
-            existing_stmt = existing_stmt.where(TutorSession.deck_id == resolved_deck_id)
-        existing_stmt = existing_stmt.order_by(TutorSession.updated_at.desc()).limit(1)
-        existing = (await db.execute(existing_stmt)).scalar_one_or_none()
-        if existing is not None:
-            return existing
 
     safe_branch = max(0, min(branch_index, max(0, len(branches) - 1)))
     difficulty_bias = 0
@@ -1436,7 +1451,10 @@ async def process_tutor_turn(
         verdict = str(eval_data.get("verdict") or "partial").lower().strip()
         if verdict not in {"correct", "partial", "wrong"}:
             verdict = "partial"
-        est = int(eval_data.get("estimated_level") or 0)
+        try:
+            est = round(float(eval_data.get("estimated_level") or 0))
+        except (TypeError, ValueError):
+            est = 0
         misc = str(eval_data.get("misconception")).strip()[:160] if eval_data.get("misconception") else None
 
         if verdict == "wrong" and misc:

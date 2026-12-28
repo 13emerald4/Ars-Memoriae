@@ -109,6 +109,13 @@ async def registration_status(db: AsyncSession = Depends(get_db)) -> Registratio
 async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)) -> TokenResponse:
     from app.services.hardware_service import detect_hardware
 
+    if not await registration_open(db):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Sign-up is closed: this instance already has an account. "
+            "The operator can set ALLOW_REGISTRATION=1 to allow more.",
+        )
+
     email = body.email.lower()
     # Both are CPU / subprocess work; keep them off the event loop.
     password_hash = await asyncio.to_thread(hash_password, body.password)
@@ -209,6 +216,9 @@ async def change_password(
     user.token_version += 1
     await db.commit()
     await db.refresh(user)
+    from app.services.sync_service import sync_manager
+
+    await sync_manager.disconnect_user(user.id)
     return TokenResponse(access_token=_session_token(user))
 
 
@@ -221,6 +231,9 @@ async def logout_everywhere(
     user.token_version += 1
     await db.commit()
     await db.refresh(user)
+    from app.services.sync_service import sync_manager
+
+    await sync_manager.disconnect_user(user.id)
     return TokenResponse(access_token=_session_token(user))
 
 
@@ -246,7 +259,7 @@ async def me(user: User = Depends(current_user)) -> UserOut:
 
 @router.patch("/me", response_model=UserOut)
 async def update_me(
-    body: UserUpdate, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+    body: UserUpdate, user: User = Depends(full_session_user), db: AsyncSession = Depends(get_db)
 ) -> UserOut:
     from app.services.grading_service import is_antigravity_authorized, is_antigravity_model
 

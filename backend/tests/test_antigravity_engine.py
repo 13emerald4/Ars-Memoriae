@@ -41,29 +41,36 @@ class _FakeSubprocess:
 
 
 def test_antigravity_model_allowlist_and_schema_conversion():
-    assert is_antigravity_model("antigravity:gemini-4-hydrogen-low") is True
-    assert is_antigravity_model("antigravity:gemini-4-hydrogen-medium") is True
-    assert is_antigravity_model("antigravity:gemini-4-hydrogen-high") is True
-    assert is_antigravity_model("antigravity:gemini-3.8-flash-medium") is True
-    assert is_antigravity_model("ANTIGRAVITY:Claude-Sonnet-4-6") is True
-    assert is_antigravity_model("antigravity:gpt-oss-120b-medium") is True
+    # Only Gemini Helium (low, medium, high) are permitted Antigravity models.
+    assert is_antigravity_model("antigravity:gemini-helium-low") is True
+    assert is_antigravity_model("antigravity:gemini-helium-medium") is True
+    assert is_antigravity_model("antigravity:gemini-helium-high") is True
+    assert is_antigravity_model("ANTIGRAVITY:Gemini-Helium-Low") is True
+
+    # Former Antigravity models must now be rejected.
+    assert is_antigravity_model("antigravity:gemini-4-hydrogen-low") is False
+    assert is_antigravity_model("antigravity:gemini-4-hydrogen-medium") is False
+    assert is_antigravity_model("antigravity:gemini-4-hydrogen-high") is False
+    assert is_antigravity_model("antigravity:gemini-3.8-flash-medium") is False
+    assert is_antigravity_model("ANTIGRAVITY:Claude-Sonnet-4-6") is False
+    assert is_antigravity_model("antigravity:gpt-oss-120b-medium") is False
     assert is_antigravity_model("antigravity:bogus-model") is False
     assert is_antigravity_model("qwen2.5-coder:7b") is False
 
     # Existing Ollama-specific predicate must stay strict for local discovery.
-    assert is_allowed_qwen_coder_model("antigravity:gemini-3.8-flash-medium") is False
-    assert is_allowed_grading_model("antigravity:gemini-3.8-flash-medium") is True
+    assert is_allowed_qwen_coder_model("antigravity:gemini-helium-medium") is False
+    assert is_allowed_grading_model("antigravity:gemini-helium-medium") is True
     assert is_allowed_grading_model("qwen2.5-coder:7b") is True
 
-    assert strip_antigravity_prefix("ANTIGRAVITY:Gemini-3.8-Flash-Low") == "gemini-3.8-flash-low"
-    assert model_provider("antigravity:gemini-3.8-flash-low") == "antigravity"
-    assert model_provider("qwen2.5-coder:3b") == "ollama"
+    assert strip_antigravity_prefix("ANTIGRAVITY:Gemini-Helium-Low") == "gemini-helium-low"
+    assert model_provider("antigravity:gemini-helium-low") == "antigravity"
+    assert model_provider("qwen3.5:4b") == "ollama"
 
     # Fail-closed default: resolve_model ignores Antigravity unless allow_antigravity=True.
-    assert resolve_model("antigravity:gemini-3.8-flash-medium") == settings.default_grading_model
+    assert resolve_model("antigravity:gemini-helium-medium") == settings.default_grading_model
     assert (
-        resolve_model("antigravity:gemini-3.8-flash-medium", allow_antigravity=True)
-        == "antigravity:gemini-3.8-flash-medium"
+        resolve_model("antigravity:gemini-helium-medium", allow_antigravity=True)
+        == "antigravity:gemini-helium-medium"
     )
 
     lowered = _to_standard_json_schema(SCORE_SCHEMA)
@@ -72,15 +79,16 @@ def test_antigravity_model_allowlist_and_schema_conversion():
     assert lowered["properties"]["matched_points"]["type"] == "array"
     assert lowered["properties"]["matched_points"]["items"]["type"] == "string"
 
-    # Pydantic validators permit Antigravity models and still reject unknown ones.
-    assert UserUpdate(grading_model="antigravity:gemini-4-hydrogen-medium").grading_model == "antigravity:gemini-4-hydrogen-medium"
-    assert UserUpdate(grading_model="antigravity:gemini-3.8-flash-low").grading_model == "antigravity:gemini-3.8-flash-low"
-    assert SubmitAnswerRequest(typed_answer="x", latency_ms=100, model="antigravity:claude-sonnet-4-6").model == "antigravity:claude-sonnet-4-6"
-    assert SocraticRequest(model="antigravity:gemini-3.8-flash-medium").model == "antigravity:gemini-3.8-flash-medium"
-    assert SocraticLineHintRequest(code="x", line_number=1, model="antigravity:gemini-3.8-flash-high").model == "antigravity:gemini-3.8-flash-high"
+    # Pydantic validators permit Gemini Helium models and reject former/unknown ones.
+    assert UserUpdate(grading_model="antigravity:gemini-helium-low").grading_model == "antigravity:gemini-helium-low"
+    assert UserUpdate(grading_model="antigravity:gemini-helium-medium").grading_model == "antigravity:gemini-helium-medium"
+    assert SubmitAnswerRequest(typed_answer="x", latency_ms=100, model="antigravity:gemini-helium-high").model == "antigravity:gemini-helium-high"
+    assert SocraticRequest(model="antigravity:gemini-helium-medium").model == "antigravity:gemini-helium-medium"
+    assert SocraticLineHintRequest(code="x", line_number=1, model="antigravity:gemini-helium-high").model == "antigravity:gemini-helium-high"
 
-    with pytest.raises(ValueError):
-        UserUpdate(grading_model="antigravity:unknown-provider")
+    for disallowed in ("antigravity:unknown-provider", "antigravity:gemini-4-hydrogen-low", "antigravity:claude-sonnet-4-6"):
+        with pytest.raises(ValueError):
+            UserUpdate(grading_model=disallowed)
 
 
 @pytest.mark.asyncio
@@ -111,7 +119,7 @@ async def test_generate_antigravity_invokes_agy_with_schema_and_uses_structured_
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
     # Unauthorized/default GradingService fails closed even if passed an Antigravity model string.
-    blocked_svc = GradingService(model="antigravity:gemini-3.8-flash-medium")
+    blocked_svc = GradingService(model="antigravity:gemini-helium-medium")
     assert blocked_svc.allow_antigravity is False
     assert blocked_svc.model == settings.default_grading_model
     assert model_provider(blocked_svc.model) == "ollama"
@@ -123,13 +131,13 @@ async def test_generate_antigravity_invokes_agy_with_schema_and_uses_structured_
         return "{}"
 
     monkeypatch.setattr(blocked_svc, "_generate_ollama", fake_blocked_ollama)
-    await blocked_svc._generate("hello", model="antigravity:gemini-3.8-flash-medium")
+    await blocked_svc._generate("hello", model="antigravity:gemini-helium-medium")
     assert ollama_fallback_models == [settings.default_grading_model]
     assert seen_cmds == []
     with pytest.raises(GradingUnavailable):
-        await blocked_svc._generate_antigravity("hello", model="antigravity:gemini-3.8-flash-medium")
+        await blocked_svc._generate_antigravity("hello", model="antigravity:gemini-helium-medium")
 
-    svc = GradingService(model="antigravity:gemini-3.8-flash-medium", allow_antigravity=True)
+    svc = GradingService(model="antigravity:gemini-helium-medium", allow_antigravity=True)
     result = await svc.grade_with_escalation(
         front="Implement add(a, b)",
         back="return a + b",
@@ -142,7 +150,7 @@ async def test_generate_antigravity_invokes_agy_with_schema_and_uses_structured_
     # Antigravity never drops down to local Ollama `qwen2.5-coder:7b`.
     assert len(seen_cmds) == 1
     cmd = seen_cmds[0]
-    assert "--model" in cmd and cmd[cmd.index("--model") + 1] in ("gemini-3.8-flash-medium", "gemini-3.8-flash")
+    assert "--model" in cmd and cmd[cmd.index("--model") + 1] in ("gemini-helium-medium", "gemini-helium")
     if "--effort" in cmd:
         assert cmd[cmd.index("--effort") + 1] == "medium"
     assert "--json-schema" in cmd
@@ -152,7 +160,7 @@ async def test_generate_antigravity_invokes_agy_with_schema_and_uses_structured_
 
     assert result["score"] == 92
     assert result["grade"] == "easy"
-    assert result["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert result["model_used"] == "antigravity:gemini-helium-medium"
     assert result["escalated"] is False
 
 
@@ -166,9 +174,9 @@ async def test_generate_antigravity_surfaces_signin_error(monkeypatch):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    svc = GradingService(model="antigravity:gemini-3.8-flash-low", allow_antigravity=True)
+    svc = GradingService(model="antigravity:gemini-helium-low", allow_antigravity=True)
     with pytest.raises(GradingUnavailable) as exc:
-        await svc._generate("hello", model="antigravity:gemini-3.8-flash-low")
+        await svc._generate("hello", model="antigravity:gemini-helium-low")
     assert "sign in" in str(exc.value).lower() or "sign-in" in str(exc.value).lower()
 
 
@@ -183,12 +191,12 @@ async def test_leech_remediation_uses_antigravity_model(monkeypatch):
         return json.dumps({"kind": "split", "rationale": "Split concepts", "cards": [{"front": "A", "back": "B"}]})
 
     monkeypatch.setattr(GradingService, "_generate_antigravity", fake_agy)
-    svc = GradingService(model="antigravity:claude-sonnet-4-6", allow_antigravity=True)
+    svc = GradingService(model="antigravity:gemini-helium-high", allow_antigravity=True)
     out = await svc.suggest_leech_remediation("Q", "A", 4, ["wrong"])
     hint = await svc.generate_weakness_hint("Q", "A", ["off-by-one"])
     assert out["kind"] == "split"
     assert hint["hint"] == "Check loop boundary condition."
-    assert called_models == ["antigravity:claude-sonnet-4-6", "antigravity:claude-sonnet-4-6"]
+    assert called_models == ["antigravity:gemini-helium-high", "antigravity:gemini-helium-high"]
 
 
 @pytest.mark.asyncio
@@ -202,7 +210,7 @@ async def test_all_ai_endpoints_route_to_antigravity_subscription(auth_client, m
                 "connected": True,
                 "installed": True,
                 "cli_path": "agy",
-                "models": ["antigravity:gemini-3.8-flash-medium", "antigravity:claude-sonnet-4-6"],
+                "models": ["antigravity:gemini-helium-medium", "antigravity:gemini-helium-high"],
                 "catalog": [],
                 "error": None,
             },
@@ -308,15 +316,15 @@ async def test_all_ai_endpoints_route_to_antigravity_subscription(auth_client, m
     # Switch user to Antigravity subscription model + grant consent.
     patch_resp = await auth_client.patch(
         "/api/me",
-        json={"llm_grading_consent": True, "grading_model": "antigravity:gemini-3.8-flash-medium"},
+        json={"llm_grading_consent": True, "grading_model": "antigravity:gemini-helium-medium"},
     )
     assert patch_resp.status_code == 200, patch_resp.text
-    assert patch_resp.json()["grading_model"] == "antigravity:gemini-3.8-flash-medium"
+    assert patch_resp.json()["grading_model"] == "antigravity:gemini-helium-medium"
 
     # 1. /api/models, /api/llm/status, /api/llm/vram
     models_resp = await auth_client.get("/api/models")
     assert models_resp.status_code == 200
-    assert "antigravity:gemini-3.8-flash-medium" in models_resp.json()["models"]
+    assert "antigravity:gemini-helium-medium" in models_resp.json()["models"]
 
     status_resp = await auth_client.get("/api/llm/status")
     assert status_resp.status_code == 200
@@ -325,7 +333,7 @@ async def test_all_ai_endpoints_route_to_antigravity_subscription(auth_client, m
     assert status_resp.json()["model_ready"] is True
     assert status_resp.json()["vram"] is None
 
-    vram_resp = await auth_client.get("/api/llm/vram?model=antigravity:gemini-3.8-flash-medium")
+    vram_resp = await auth_client.get("/api/llm/vram?model=antigravity:gemini-helium-medium")
     assert vram_resp.status_code == 200
     assert vram_resp.json()["gpu_name"] == "Antigravity Subscription (Cloud)"
 
@@ -399,12 +407,12 @@ async def test_all_ai_endpoints_route_to_antigravity_subscription(auth_client, m
         json={"typed_answer": "debt minimization", "latency_ms": 1200},
     )
     assert ans.status_code == 200, ans.text
-    assert ans.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert ans.json()["model_used"] == "antigravity:gemini-helium-medium"
     assert ans.json()["score"] == 88
 
     guide = await auth_client.post(f"/api/review/{card_id}/guide", json={"history": [], "message": "hint"})
     assert guide.status_code == 200, guide.text
-    assert guide.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert guide.json()["model_used"] == "antigravity:gemini-helium-medium"
 
     line_hint = await auth_client.post(
         f"/api/review/{card_id}/line-hint",
@@ -415,16 +423,16 @@ async def test_all_ai_endpoints_route_to_antigravity_subscription(auth_client, m
 
     lesson = await auth_client.get(f"/api/review/{card_id}/lesson")
     assert lesson.status_code == 200, lesson.text
-    assert lesson.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert lesson.json()["model_used"] == "antigravity:gemini-helium-medium"
 
     # Neuroscience endpoints (via _call_ollama bridge -> _generate_antigravity)
     mut = await auth_client.post(f"/api/review/{card_id}/mutate-prompt", json={"mutation_type": "counterfactual"})
     assert mut.status_code == 200, mut.text
-    assert mut.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert mut.json()["model_used"] == "antigravity:gemini-helium-medium"
 
     mnem = await auth_client.post(f"/api/review/{card_id}/generate-mnemonic")
     assert mnem.status_code == 200, mnem.text
-    assert mnem.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert mnem.json()["model_used"] == "antigravity:gemini-helium-medium"
 
     pred = await auth_client.post(
         f"/api/review/{card_id}/predict",
@@ -452,7 +460,7 @@ async def test_all_ai_endpoints_route_to_antigravity_subscription(auth_client, m
         json={"term": "Binary Search Tree", "card_id": card_id, "deck_name": "Antigravity Deck"},
     )
     assert lex.status_code == 200, lex.text
-    assert lex.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert lex.json()["model_used"] == "antigravity:gemini-helium-medium"
 
     # Code Practice + Deck Docs QA
     forge = await auth_client.post(
@@ -473,25 +481,25 @@ async def test_all_ai_endpoints_route_to_antigravity_subscription(auth_client, m
         json={"selected_code": "debt minimization", "mode": "docs", "deck_id": deck_id},
     )
     assert explain.status_code == 200, explain.text
-    assert explain.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert explain.json()["model_used"] == "antigravity:gemini-helium-medium"
 
     ask_docs = await auth_client.post(
         "/api/code/ask-docs",
         json={"question": "Why does it shift?", "deck_id": deck_id},
     )
     assert ask_docs.status_code == 200, ask_docs.text
-    assert ask_docs.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert ask_docs.json()["model_used"] == "antigravity:gemini-helium-medium"
 
     q_docs = await auth_client.post(
         f"/api/decks/{deck_id}/query-docs",
         json={"query": "debt minimization"},
     )
     assert q_docs.status_code == 200, q_docs.text
-    assert q_docs.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert q_docs.json()["model_used"] == "antigravity:gemini-helium-medium"
 
     # Confirm all outbound generations went to the Antigravity model
     assert len(agy_calls) >= 14
-    assert all(m == "antigravity:gemini-3.8-flash-medium" for m, _ in agy_calls)
+    assert all(m == "antigravity:gemini-helium-medium" for m, _ in agy_calls)
 
 
 @pytest.mark.asyncio
@@ -528,7 +536,7 @@ async def test_antigravity_restricted_to_owner_only(client, monkeypatch):
     async def fake_discover_agy():
         nonlocal agy_discovery_calls
         agy_discovery_calls += 1
-        return (["antigravity:gemini-3.8-flash-medium"], "C:\\fake\\agy.cmd", None)
+        return (["antigravity:gemini-helium-medium"], "C:\\fake\\agy.cmd", None)
 
     async def fake_agy_exec(self, prompt, model, schema=None, **kwargs):
         agy_exec_calls.append(model)
@@ -565,20 +573,20 @@ async def test_antigravity_restricted_to_owner_only(client, monkeypatch):
     # 3. Owner DOES see Antigravity models and discovery runs only for owner.
     owner_models = await client.get("/api/models", headers=owner_headers)
     assert owner_models.status_code == 200
-    assert "antigravity:gemini-3.8-flash-medium" in owner_models.json()["models"]
+    assert "antigravity:gemini-helium-medium" in owner_models.json()["models"]
     assert owner_models.json()["providers"]["antigravity"]["authorized"] is True
     assert agy_discovery_calls == 1
 
     owner_patch = await client.patch(
         "/api/me",
         headers=owner_headers,
-        json={"grading_model": "antigravity:gemini-3.8-flash-medium"},
+        json={"grading_model": "antigravity:gemini-helium-medium"},
     )
     assert owner_patch.status_code == 200
 
     # 4. Other user is rejected (403) when trying to query VRAM, save preference, or invoke any AI route with antigravity:*.
     vram_forbidden = await client.get(
-        "/api/llm/vram?model=antigravity:gemini-3.8-flash-medium",
+        "/api/llm/vram?model=antigravity:gemini-helium-medium",
         headers=other_headers,
     )
     assert vram_forbidden.status_code == 403
@@ -586,7 +594,7 @@ async def test_antigravity_restricted_to_owner_only(client, monkeypatch):
     patch_forbidden = await client.patch(
         "/api/me",
         headers=other_headers,
-        json={"grading_model": "antigravity:gemini-3.8-flash-medium"},
+        json={"grading_model": "antigravity:gemini-helium-medium"},
     )
     assert patch_forbidden.status_code == 403
 
@@ -624,42 +632,42 @@ async def test_antigravity_restricted_to_owner_only(client, monkeypatch):
         client.post(
             f"/api/review/{card_id}/answer",
             headers=other_headers,
-            json={"typed_answer": "A", "latency_ms": 500, "model": "antigravity:gemini-3.8-flash-medium"},
+            json={"typed_answer": "A", "latency_ms": 500, "model": "antigravity:gemini-helium-medium"},
         ),
         client.post(
             f"/api/review/{card_id}/guide",
             headers=other_headers,
-            json={"history": [], "message": "hint", "model": "antigravity:gemini-3.8-flash-medium"},
+            json={"history": [], "message": "hint", "model": "antigravity:gemini-helium-medium"},
         ),
         client.post(
             f"/api/review/{card_id}/line-hint",
             headers=other_headers,
-            json={"code": "x = 1", "line_number": 1, "language": "python", "model": "antigravity:gemini-3.8-flash-medium"},
+            json={"code": "x = 1", "line_number": 1, "language": "python", "model": "antigravity:gemini-helium-medium"},
         ),
         client.post(
             f"/api/extracts/{ext_id}/generate-cards",
             headers=other_headers,
-            json={"max_cards": 1, "model": "antigravity:gemini-3.8-flash-medium"},
+            json={"max_cards": 1, "model": "antigravity:gemini-helium-medium"},
         ),
         client.post(
             f"/api/documents/{src_id}/generate-deck",
             headers=other_headers,
-            json={"max_cards_per_section": 1, "model": "antigravity:gemini-3.8-flash-medium"},
+            json={"max_cards_per_section": 1, "model": "antigravity:gemini-helium-medium"},
         ),
         client.post(
             "/api/code/explain-selection",
             headers=other_headers,
-            json={"selected_code": "x", "mode": "docs", "deck_id": deck_id, "model": "antigravity:gemini-3.8-flash-medium"},
+            json={"selected_code": "x", "mode": "docs", "deck_id": deck_id, "model": "antigravity:gemini-helium-medium"},
         ),
         client.post(
             "/api/code/ask-docs",
             headers=other_headers,
-            json={"question": "why?", "deck_id": deck_id, "model": "antigravity:gemini-3.8-flash-medium"},
+            json={"question": "why?", "deck_id": deck_id, "model": "antigravity:gemini-helium-medium"},
         ),
         client.post(
             f"/api/decks/{deck_id}/query-docs",
             headers=other_headers,
-            json={"query": "x", "model": "antigravity:gemini-3.8-flash-medium"},
+            json={"query": "x", "model": "antigravity:gemini-helium-medium"},
         ),
     ]
     for coro in blocked_requests:
@@ -670,7 +678,7 @@ async def test_antigravity_restricted_to_owner_only(client, monkeypatch):
     #    while explicit antigravity requests raise HTTP 403 in both GradingService.for_user and CodeAiService.for_user.
     stale_other = types.SimpleNamespace(
         email=other_email,
-        grading_model="antigravity:gemini-3.8-flash-medium",
+        grading_model="antigravity:gemini-helium-medium",
     )
     fallback_svc = GradingService.for_user(stale_other)
     assert fallback_svc.allow_antigravity is False
@@ -682,11 +690,11 @@ async def test_antigravity_restricted_to_owner_only(client, monkeypatch):
     assert model_provider(fallback_code_svc.grading_service.model) == "ollama"
 
     with pytest.raises(HTTPException) as exc_grade:
-        GradingService.for_user(stale_other, requested_model="antigravity:gemini-3.8-flash-medium")
+        GradingService.for_user(stale_other, requested_model="antigravity:gemini-helium-medium")
     assert exc_grade.value.status_code == 403
 
     with pytest.raises(HTTPException) as exc_code:
-        CodeAiService.for_user(stale_other, requested_model="antigravity:gemini-3.8-flash-medium")
+        CodeAiService.for_user(stale_other, requested_model="antigravity:gemini-helium-medium")
     assert exc_code.value.status_code == 403
 
     assert agy_exec_calls == []
@@ -694,7 +702,7 @@ async def test_antigravity_restricted_to_owner_only(client, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(auth_client, monkeypatch):
-    """Switching to antigravity:gemini-3.8-flash-low must bypass stale medium caches
+    """Switching to antigravity:gemini-helium-low must bypass stale medium caches
     (GradingCache, CardLesson, LexiconCache) and return HTTP 503 with zero fallback
     to smaller or Ollama models across all AI endpoints when the selected model fails."""
     state = {"fail": False}
@@ -710,8 +718,8 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
                 "installed": True,
                 "cli_path": "agy",
                 "models": [
-                    "antigravity:gemini-3.8-flash-low",
-                    "antigravity:gemini-3.8-flash-medium",
+                    "antigravity:gemini-helium-low",
+                    "antigravity:gemini-helium-medium",
                 ],
                 "catalog": [],
                 "error": None,
@@ -779,7 +787,7 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
                         "reasoning": "Missed core mechanism.",
                     }
                 )
-            score_val = 74 if model == "antigravity:gemini-3.8-flash-low" else 88
+            score_val = 74 if model == "antigravity:gemini-helium-low" else 88
             return json.dumps(
                 {
                     "score": score_val,
@@ -815,7 +823,7 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
 
     patch_med = await auth_client.patch(
         "/api/me",
-        json={"llm_grading_consent": True, "grading_model": "antigravity:gemini-3.8-flash-medium"},
+        json={"llm_grading_consent": True, "grading_model": "antigravity:gemini-helium-medium"},
     )
     assert patch_med.status_code == 200, patch_med.text
 
@@ -900,23 +908,23 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
     assert med_ans.json()["cached"] is False
 
     med_lesson = await auth_client.get(f"/api/review/{card1_id}/lesson")
-    assert med_lesson.status_code == 200 and med_lesson.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert med_lesson.status_code == 200 and med_lesson.json()["model_used"] == "antigravity:gemini-helium-medium"
     assert med_lesson.json()["cached"] is False
 
     med_lex = await auth_client.post(
         "/api/lexicon/lookup",
         json={"term": "Ephemeral Quorum Lease", "card_id": card1_id, "deck_name": "Strict Model Deck"},
     )
-    assert med_lex.status_code == 200 and med_lex.json()["model_used"] == "antigravity:gemini-3.8-flash-medium"
+    assert med_lex.status_code == 200 and med_lex.json()["model_used"] == "antigravity:gemini-helium-medium"
     assert med_lex.json()["cached"] is False
 
-    # Switch user to antigravity:gemini-3.8-flash-low.
+    # Switch user to antigravity:gemini-helium-low.
     patch_low = await auth_client.patch(
         "/api/me",
-        json={"grading_model": "antigravity:gemini-3.8-flash-low"},
+        json={"grading_model": "antigravity:gemini-helium-low"},
     )
     assert patch_low.status_code == 200, patch_low.text
-    assert patch_low.json()["grading_model"] == "antigravity:gemini-3.8-flash-low"
+    assert patch_low.json()["grading_model"] == "antigravity:gemini-helium-low"
 
     seen_models.clear()
 
@@ -927,7 +935,7 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
     )
     assert low_ans.status_code == 200, low_ans.text
     assert low_ans.json()["cached"] is False
-    assert low_ans.json()["model_used"] == "antigravity:gemini-3.8-flash-low"
+    assert low_ans.json()["model_used"] == "antigravity:gemini-helium-low"
     assert low_ans.json()["score"] == 74
 
     low_ans_cached = await auth_client.post(
@@ -939,8 +947,8 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
     low_lesson = await auth_client.get(f"/api/review/{card1_id}/lesson")
     assert low_lesson.status_code == 200, low_lesson.text
     assert low_lesson.json()["cached"] is False
-    assert low_lesson.json()["model_used"] == "antigravity:gemini-3.8-flash-low"
-    assert "antigravity:gemini-3.8-flash-low" in low_lesson.json()["body"]
+    assert low_lesson.json()["model_used"] == "antigravity:gemini-helium-low"
+    assert "antigravity:gemini-helium-low" in low_lesson.json()["body"]
 
     low_lesson_cached = await auth_client.get(f"/api/review/{card1_id}/lesson")
     assert low_lesson_cached.json()["cached"] is True
@@ -951,7 +959,7 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
     )
     assert low_lex.status_code == 200, low_lex.text
     assert low_lex.json()["cached"] is False
-    assert low_lex.json()["model_used"] == "antigravity:gemini-3.8-flash-low"
+    assert low_lex.json()["model_used"] == "antigravity:gemini-helium-low"
 
     low_lex_cached = await auth_client.post(
         "/api/lexicon/lookup",
@@ -960,9 +968,9 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
     assert low_lex_cached.json()["cached"] is True
 
     assert seen_models == [
-        "antigravity:gemini-3.8-flash-low",
-        "antigravity:gemini-3.8-flash-low",
-        "antigravity:gemini-3.8-flash-low",
+        "antigravity:gemini-helium-low",
+        "antigravity:gemini-helium-low",
+        "antigravity:gemini-helium-low",
     ]
 
     # 2) Strict zero-fallback HTTP 503 verification across ALL 17 AI endpoints when low fails.
@@ -992,7 +1000,7 @@ async def test_strict_model_no_fallback_and_cache_invalidation_on_model_switch(a
         assert resp.status_code == 503, f"Expected HTTP 503 for {label} when selected model fails, got {resp.status_code}: {resp.text}"
 
     assert len(fail_models) >= 17
-    assert all(m == "antigravity:gemini-3.8-flash-low" for m in fail_models)
+    assert all(m == "antigravity:gemini-helium-low" for m in fail_models)
     assert ollama_calls == []
 
 
@@ -1002,6 +1010,7 @@ async def test_antigravity_cli_falls_back_on_selector_event_loop(monkeypatch):
     raises NotImplementedError; _run_cli_subprocess must transparently run via Popen in a thread."""
     import asyncio
     import sys
+
     from app.services import grading_service
 
     async def raise_not_impl(*args, **kwargs):
@@ -1010,17 +1019,18 @@ async def test_antigravity_cli_falls_back_on_selector_event_loop(monkeypatch):
     monkeypatch.setattr(asyncio, "create_subprocess_exec", raise_not_impl)
 
     rc, out, err = await grading_service._run_cli_subprocess(
-        [sys.executable, "-c", 'print("gemini-3.8-flash-low")'],
+        [sys.executable, "-c", 'print("gemini-helium-low")'],
         cwd=str(grading_service._antigravity_sandbox_dir()),
         timeout=10.0,
     )
     assert rc == 0
-    assert out.decode("utf-8").strip() == "gemini-3.8-flash-low"
+    assert out.decode("utf-8").strip() == "gemini-helium-low"
     assert err == b""
 
 
 def test_parse_agy_usage_json_and_tsv_fallback():
     from datetime import UTC, datetime
+
     from app.services.antigravity_usage_service import parse_agy_usage_output
 
     now = datetime(2026, 12, 5, 19, 15, 0, tzinfo=UTC)
@@ -1115,7 +1125,7 @@ def test_parse_agy_usage_json_and_tsv_fallback():
         "Gemini Models\tWeekly Limit Remaining\t80%\t2026-12-10T23:33:26Z\n"
         "Gemini Models\tFive Hour Limit Remaining\t95%\t2026-12-05T23:36:35Z\n"
     )
-    parsed_tsv = parse_agy_usage_output(tsv_out, active_model="antigravity:gemini-3.8-flash-low", now=now)
+    parsed_tsv = parse_agy_usage_output(tsv_out, active_model="antigravity:gemini-helium-low", now=now)
     assert len(parsed_tsv["groups"]) == 1
     assert parsed_tsv["groups"][0]["buckets"][0]["remaining_pct"] == 80.0
     assert parsed_tsv["groups"][0]["buckets"][1]["remaining_pct"] == 95.0
@@ -1124,6 +1134,7 @@ def test_parse_agy_usage_json_and_tsv_fallback():
 @pytest.mark.asyncio
 async def test_antigravity_usage_endpoint_tracks_tokens_and_enforces_owner(client, monkeypatch):
     import uuid
+
     from app.services.antigravity_usage_service import reset_antigravity_quota_tracking_state
 
     reset_antigravity_quota_tracking_state()
@@ -1241,7 +1252,7 @@ async def test_antigravity_usage_endpoint_tracks_tokens_and_enforces_owner(clien
     await client.patch(
         "/api/me",
         headers=owner_headers,
-        json={"llm_grading_consent": True, "grading_model": "antigravity:gemini-4-hydrogen-medium"},
+        json={"llm_grading_consent": True, "grading_model": "antigravity:gemini-helium-medium"},
     )
     deck_id = (
         await client.post("/api/decks", headers=owner_headers, json={"name": "Telemetry Deck"})
@@ -1277,7 +1288,7 @@ async def test_antigravity_usage_endpoint_tracks_tokens_and_enforces_owner(clien
     assert usage_resp.status_code == 200, usage_resp.text
     payload = usage_resp.json()
 
-    assert payload["active_model"] == "antigravity:gemini-4-hydrogen-medium"
+    assert payload["active_model"] == "antigravity:gemini-helium-medium"
     assert payload["subscription"]["available"] is True
     buckets = {b["window"]: b for b in payload["subscription"]["groups"][0]["buckets"]}
     assert buckets["5h"]["remaining_pct"] == 89.2

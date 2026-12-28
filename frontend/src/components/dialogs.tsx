@@ -41,8 +41,8 @@ interface Toast {
 }
 
 type Pending =
-  | { kind: 'confirm'; options: ConfirmOptions; resolve: (ok: boolean) => void }
-  | { kind: 'prompt'; options: PromptOptions; resolve: (value: string | null) => void }
+  | { id: number; kind: 'confirm'; options: ConfirmOptions; resolve: (ok: boolean) => void }
+  | { id: number; kind: 'prompt'; options: PromptOptions; resolve: (value: string | null) => void }
 
 interface Store {
   queue: Pending[]
@@ -53,6 +53,7 @@ let store: Store = { queue: [], toasts: [] }
 const listeners = new Set<() => void>()
 let hostMounted = false
 let nextToastId = 1
+let nextDialogId = 1
 
 function update(next: Store) {
   store = next
@@ -66,7 +67,10 @@ export const dialogs = {
       return Promise.resolve(window.confirm(opts.title))
     }
     return new Promise<boolean>((resolve) => {
-      update({ ...store, queue: [...store.queue, { kind: 'confirm', options: opts, resolve }] })
+      update({
+        ...store,
+        queue: [...store.queue, { id: nextDialogId++, kind: 'confirm', options: opts, resolve }],
+      })
     })
   },
 
@@ -78,7 +82,10 @@ export const dialogs = {
       return Promise.resolve(value && value.trim() ? value.trim() : null)
     }
     return new Promise<string | null>((resolve) => {
-      update({ ...store, queue: [...store.queue, { kind: 'prompt', options: opts, resolve }] })
+      update({
+        ...store,
+        queue: [...store.queue, { id: nextDialogId++, kind: 'prompt', options: opts, resolve }],
+      })
     })
   },
 
@@ -139,7 +146,7 @@ export function DialogHost() {
 
   return (
     <>
-      {current && <DialogPanel key={snapshot.queue.length + current.options.title} pending={current} />}
+      {current && <DialogPanel key={current.id} pending={current} />}
       <div
         className="pointer-events-none fixed bottom-4 right-4 z-[120] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
         role="status"

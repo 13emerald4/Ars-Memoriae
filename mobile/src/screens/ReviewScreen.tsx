@@ -46,10 +46,10 @@ export function ReviewScreen({ onOpenPairing }: ReviewScreenProps) {
   useEffect(() => {
     void loadNext()
 
-    // Listen for real-time events that change queue state (e.g. from desktop actions)
+    // Reload queue when desktop reviews or mutates queue state while mobile is idle
     const unsubscribe = mobileSync.subscribe((event) => {
       if (event.type === 'QUEUE_INVALIDATED' || event.type === 'CARD_REVIEWED') {
-        // Queue state changed remotely
+        void loadNext()
       }
     })
 
@@ -57,8 +57,8 @@ export function ReviewScreen({ onOpenPairing }: ReviewScreenProps) {
   }, [loadNext])
 
   const handleConfirm = async (grade: Grade, typedAnswer: string, latencyMs: number) => {
-    if (!queueItem?.card) return
-    const cardId = queueItem.card.id
+    if (!queueItem || queueItem.kind !== 'card') return
+    const cardId = queueItem.id
 
     try {
       // Attempt online confirmation
@@ -75,6 +75,16 @@ export function ReviewScreen({ onOpenPairing }: ReviewScreenProps) {
     }
 
     // Immediately load the next card
+    await loadNext()
+  }
+
+  const handleNextExtract = async () => {
+    if (!queueItem || queueItem.kind !== 'extract') return
+    try {
+      await mobileApi.scheduleExtract(queueItem.id)
+    } catch {
+      // Continue advancing queue even if extract reschedule hits transient error
+    }
     await loadNext()
   }
 
@@ -107,18 +117,19 @@ export function ReviewScreen({ onOpenPairing }: ReviewScreenProps) {
         </View>
       )}
 
-      {queueItem?.card ? (
+      {queueItem?.kind === 'card' ? (
         <ReviewCard
-          card={queueItem.card}
+          key={queueItem.id}
+          card={queueItem}
           onConfirm={handleConfirm}
           onSubmitAnswer={(cid, ans, lat) => mobileApi.submitAnswer(cid, ans, lat)}
         />
-      ) : queueItem?.extract ? (
+      ) : queueItem?.kind === 'extract' ? (
         <View style={styles.extractContainer}>
           <Text style={styles.extractBadge}>INCREMENTAL READING</Text>
-          <Text style={styles.extractTitle}>{queueItem.extract.title}</Text>
-          <Text style={styles.extractContent}>{queueItem.extract.content}</Text>
-          <TouchableOpacity style={styles.nextButton} onPress={loadNext}>
+          <Text style={styles.extractTitle}>{queueItem.source_title || queueItem.title || 'Reading Extract'}</Text>
+          <Text style={styles.extractContent}>{queueItem.extract_content || ''}</Text>
+          <TouchableOpacity style={styles.nextButton} onPress={handleNextExtract}>
             <Text style={styles.nextButtonText}>Next Item →</Text>
           </TouchableOpacity>
         </View>

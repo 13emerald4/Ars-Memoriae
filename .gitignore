@@ -56,3 +56,32 @@ graphify-out/cache/
 backend/.ide_live_context.json
 backend/.ide_bridge_token
 
+# Knowledge graph, scratch datasets & generated artifacts
+graphify-out/
+nfl-bdb-2027/
+tools/
+public/assets/aistudio/DEBUG_THIS_MFER_*.mp4
+cpsc210_summaries_files/
+cpsc210_summaries.html
+cpsc210_summaries.qmd
+/*.tex
+/test.pdf
+/test_htmlbox*.pdf
+/typescript_socratic_guide.pdf
+backend/package-lock.json
+
+# Loose backend one-off parsing/audit scripts & dumps
+backend/analyze_cards.py
+backend/audit_script.py
+backend/detailed_audit.py
+backend/extract_49.py
+backend/extract_raw_q.py
+backend/extracted_q_raw.json
+backend/parse_by_section.py
+backend/parse_sections.py
+backend/pdf_extracted_text.txt
+backend/print_samples.py
+backend/span321_current_cards.json
+backend/test_qa_split.py
+backend/test_sections.py
+

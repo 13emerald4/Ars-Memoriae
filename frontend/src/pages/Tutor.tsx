@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import {
   ALL_GENERATION_MODEL_OPTIONS,
+  isAllowedGradingModel,
+  isAntigravityModel,
   type Deck,
   type TutorMessage,
   type TutorSessionOut,
@@ -19,6 +21,7 @@ import { Empty, ErrorNote, Spinner } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
 import { useSplitPaneLayout } from '../hooks/useSplitPaneLayout'
 import { storage } from '../utils/storage'
+import { copyToClipboard } from '../utils/clipboard'
 
 const PHASE_META: Record<string, { label: string; badge: string }> = {
   diagnostic: {
@@ -114,8 +117,9 @@ export default function Tutor() {
   const [targetLevel, setTargetLevel] = useState<4 | 5>(4)
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     const saved = storage.get('ars_tutor_model')
-    if (saved) return saved
-    return user?.grading_model || 'qwen3.5:9b'
+    if (saved && isAllowedGradingModel(saved)) return saved
+    if (user?.grading_model && isAllowedGradingModel(user.grading_model)) return user.grading_model
+    return 'qwen3.5:9b'
   })
   const [ollamaModels, setOllamaModels] = useState<string[]>([])
   const [input, setInput] = useState('')
@@ -147,12 +151,17 @@ export default function Tutor() {
     }))
     const seen = new Set(preset.map((m) => m.id))
     for (const om of ollamaModels) {
-      if (!seen.has(om)) {
+      if (isAllowedGradingModel(om) && (canUseAntigravity || !isAntigravityModel(om)) && !seen.has(om)) {
         seen.add(om)
         preset.push({ id: om, label: `${om} (Local Ollama)` })
       }
     }
-    if (selectedModel && !seen.has(selectedModel)) {
+    if (
+      selectedModel &&
+      isAllowedGradingModel(selectedModel) &&
+      (canUseAntigravity || !isAntigravityModel(selectedModel)) &&
+      !seen.has(selectedModel)
+    ) {
       preset.unshift({ id: selectedModel, label: selectedModel })
     }
     return preset
@@ -212,7 +221,7 @@ export default function Tutor() {
   useEffect(() => {
     const key = sessionId ? `s:${sessionId}` : deckId ? `d:${deckId}` : cardId ? `c:${cardId}` : ''
     if (!key) {
-      if (!session) setError(null)
+      setError(null)
       return
     }
     if (autoLaunchKeyRef.current === key) return
@@ -243,6 +252,9 @@ export default function Tutor() {
 
     return () => {
       cancelled = true
+      if (autoLaunchKeyRef.current === key) {
+        autoLaunchKeyRef.current = ''
+      }
     }
   }, [sessionId, deckId, cardId, targetLevel, selectedModel, refreshSidebarLists, launchAttempt])
 
@@ -763,9 +775,11 @@ export default function Tutor() {
                   type="button"
                   className="text-xs text-sky-300 hover:text-sky-200 cursor-pointer"
                   onClick={() => {
-                    void navigator.clipboard.writeText(session.skill_map_ascii)
-                    setCopiedAscii(true)
-                    setTimeout(() => setCopiedAscii(false), 1800)
+                    void copyToClipboard(session.skill_map_ascii).then((ok) => {
+                      if (!ok) return
+                      setCopiedAscii(true)
+                      setTimeout(() => setCopiedAscii(false), 1800)
+                    })
                   }}
                 >
                   {copiedAscii ? 'Copied ✓' : 'Copy ASCII'}

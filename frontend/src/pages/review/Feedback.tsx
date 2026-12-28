@@ -186,7 +186,7 @@ export function GradeReasoning({
           <div className="flex items-center gap-1.5">
             <span className="text-[0.6875rem] text-slate-400">Retry with:</span>
             <DiscreteModelSelector
-              activeModel={activeModel || result.model_used || 'qwen2.5-coder:3b'}
+              activeModel={activeModel || result.model_used || 'qwen3.5:4b'}
               installedModels={installedModels}
               grading={grading}
               hasAnswer={hasAnswer}

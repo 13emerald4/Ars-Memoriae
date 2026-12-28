@@ -14,9 +14,18 @@ IR chunker, with every piece inheriting its parent's locator.
 from __future__ import annotations
 
 import re
+import uuid
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.ir_service import chunk_text, extract_readable
+
+if TYPE_CHECKING:
+    from app.models import Extract, Source, User
 
 MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
 # Long enough for a textbook chapter, bounded so one upload can't wedge the
@@ -104,7 +113,8 @@ def _decode(data: bytes) -> str:
 
 
 def _stem(filename: str) -> str:
-    return re.sub(r"\.[A-Za-z0-9]{1,8}$", "", filename.rsplit("/", 1)[-1]) or "Document"
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    return re.sub(r"\.[A-Za-z0-9]{1,8}$", "", base) or "Document"
 
 
 def _markdown_title(text: str) -> str:
@@ -129,9 +139,11 @@ def _extract_pdf(filename: str, data: bytes) -> tuple[str, list[Segment]]:
         # An empty user password is common on "protected" PDFs and costs
         # nothing to try before refusing the upload.
         try:
-            reader.decrypt("")
+            res = reader.decrypt("")
         except Exception as exc:
             raise DocumentError("this PDF is password-protected") from exc
+        if not res:
+            raise DocumentError("this PDF is password-protected")
 
     title = ""
     try:
@@ -153,6 +165,10 @@ def _extract_pdf(filename: str, data: bytes) -> tuple[str, list[Segment]]:
         # piece keeps the page number.
         for piece in chunk_text(text) or [text]:
             segments.append(Segment(locator=f"p. {i}", text=piece))
+            if len(segments) >= MAX_SEGMENTS:
+                break
+        if len(segments) >= MAX_SEGMENTS:
+            break
 
     return title or _stem(filename), segments
 
@@ -222,3 +238,132 @@ def quote_is_grounded(quote: str, passage: str) -> bool:
     if len(q) < 12 or not p:
         return False
     return q in p
+
+
+async def read_upload_bytes(file: UploadFile, max_bytes: int = MAX_DOCUMENT_BYTES) -> bytes:
+    """Read an uploaded file in chunks without O(N^2) byte concatenation."""
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(1 << 20):
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                f"file exceeds {max_bytes // (1024 * 1024)} MB",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def validate_deck_source_documents(
+    db: AsyncSession, user: User, docs: list[dict] | None
+) -> None:
+    """Ensure any source_id referenced in Deck.source_documents belongs to `user`."""
+    if not docs:
+        return
+    from app.models import Source
+
+    candidate_ids: list[uuid.UUID] = []
+    for entry in docs:
+        if isinstance(entry, dict):
+            raw_sid = entry.get("source_id")
+            if not raw_sid:
+                continue
+            try:
+                sid = uuid.UUID(str(raw_sid))
+            except (ValueError, TypeError, AttributeError):
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid source_id") from None
+        elif isinstance(entry, str):
+            try:
+                sid = uuid.UUID(entry.strip())
+            except ValueError:
+                continue
+        else:
+            continue
+        if sid not in candidate_ids:
+            candidate_ids.append(sid)
+    if not candidate_ids:
+        return
+    owned_ids = set(
+        (
+            await db.scalars(
+                select(Source.id).where(Source.user_id == user.id, Source.id.in_(candidate_ids))
+            )
+        ).all()
+    )
+    if len(owned_ids) != len(candidate_ids):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "source not found")
+
+
+async def collect_deck_source_ids(
+    db: AsyncSession,
+    user: User,
+    deck_id: str | uuid.UUID | None,
+    doc_id: str | None = None,
+    *,
+    fallback_to_user_sources: bool = False,
+) -> list[uuid.UUID]:
+    """Walk the deck parent hierarchy to gather attached document source IDs owned by user."""
+    from app.models import Deck, Source
+
+    source_ids: list[uuid.UUID] = []
+    parsed_deck_id: uuid.UUID | None = None
+    if isinstance(deck_id, uuid.UUID):
+        parsed_deck_id = deck_id
+    elif deck_id:
+        try:
+            parsed_deck_id = uuid.UUID(str(deck_id))
+        except (ValueError, TypeError, AttributeError):
+            parsed_deck_id = None
+
+    if parsed_deck_id is not None:
+        curr_deck = await db.get(Deck, parsed_deck_id)
+        visited_deck_ids: set[uuid.UUID] = set()
+        while curr_deck and curr_deck.user_id == user.id and curr_deck.id not in visited_deck_ids:
+            visited_deck_ids.add(curr_deck.id)
+            for d in (curr_deck.source_documents or []):
+                if isinstance(d, dict) and d.get("source_id"):
+                    try:
+                        sid = uuid.UUID(str(d["source_id"]))
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+                    wanted = not doc_id or doc_id in (str(sid), str(d.get("id")))
+                    if wanted and sid not in source_ids:
+                        source_ids.append(sid)
+            if curr_deck.parent_id:
+                curr_deck = await db.get(Deck, curr_deck.parent_id)
+            else:
+                break
+
+    if fallback_to_user_sources and not parsed_deck_id and not source_ids:
+        user_sources = (
+            await db.execute(select(Source.id).where(Source.user_id == user.id).limit(20))
+        ).scalars().all()
+        source_ids = list(user_sources)
+    return source_ids
+
+
+async def query_deck_extracts(
+    db: AsyncSession,
+    user: User,
+    deck_id: str | uuid.UUID | None,
+    doc_id: str | None = None,
+    *,
+    fallback_to_user_sources: bool = False,
+) -> tuple[list[uuid.UUID], list[tuple[Extract, Source]]]:
+    """Return owned source_ids and (Extract, Source) rows for a deck's attached documents."""
+    from app.models import Extract, Source
+
+    source_ids = await collect_deck_source_ids(
+        db, user, deck_id, doc_id, fallback_to_user_sources=fallback_to_user_sources
+    )
+    if not source_ids:
+        return [], []
+    rows = (
+        await db.execute(
+            select(Extract, Source)
+            .join(Source, Extract.source_id == Source.id)
+            .where(Source.user_id == user.id, Extract.source_id.in_(source_ids))
+        )
+    ).all()
+    return source_ids, [(ext, src) for ext, src in rows]

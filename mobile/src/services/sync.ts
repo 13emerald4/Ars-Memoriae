@@ -9,8 +9,8 @@ type StateListener = (state: SyncConnectionState) => void
 
 class MobileSyncService {
   private ws: WebSocket | null = null
-  private pingInterval: any = null
-  private reconnectTimer: any = null
+  private pingInterval: ReturnType<typeof setInterval> | null = null
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private connectionState: SyncConnectionState = 'disconnected'
   private syncListeners: Set<SyncListener> = new Set()
   private stateListeners: Set<StateListener> = new Set()
@@ -38,6 +38,17 @@ class MobileSyncService {
     }
   }
 
+  private clearTimers() {
+    if (this.pingInterval) {
+      clearInterval(this.pingInterval)
+      this.pingInterval = null
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+  }
+
   public async start(): Promise<void> {
     this.isDisposed = false
     await this.connect()
@@ -45,19 +56,21 @@ class MobileSyncService {
 
   public stop(): void {
     this.isDisposed = true
-    if (this.pingInterval) clearInterval(this.pingInterval)
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.clearTimers()
     if (this.ws) {
-      try {
-        this.ws.close()
-      } catch {}
+      const closing = this.ws
       this.ws = null
+      closing.onclose = null
+      try {
+        closing.close()
+      } catch {}
     }
     this.setState('disconnected')
   }
 
   private async connect(): Promise<void> {
     if (this.isDisposed) return
+    this.clearTimers()
 
     const config = await storage.getPairingConfig()
     if (!config) {
@@ -65,25 +78,37 @@ class MobileSyncService {
       return
     }
 
+    if (this.ws) {
+      const stale = this.ws
+      this.ws = null
+      stale.onclose = null
+      try {
+        stale.close()
+      } catch {}
+    }
+
     this.setState('connecting')
 
     try {
-      const wsUrl = config.server_url.replace(/^http/, 'ws') + `/api/sync/ws?token=${encodeURIComponent(config.token)}`
-      this.ws = new WebSocket(wsUrl)
+      // Authenticate via first-frame AUTH message rather than URL query params.
+      const wsUrl = `${config.server_url.replace(/^http/, 'ws')}/api/sync/ws`
+      const socket = new WebSocket(wsUrl)
+      this.ws = socket
 
-      this.ws.onopen = () => {
+      socket.onopen = () => {
+        if (this.ws !== socket || this.isDisposed) return
+        socket.send(JSON.stringify({ type: 'AUTH', token: config.token }))
         this.setState('connected')
-        // Automatically flush any reviews recorded while offline
         void this.flushOfflineQueue()
 
         this.pingInterval = setInterval(() => {
-          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(JSON.stringify({ type: 'PING' }))
+          if (this.ws === socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: 'PING' }))
           }
         }, 20000)
       }
 
-      this.ws.onmessage = (event) => {
+      socket.onmessage = (event) => {
         try {
           const parsed = JSON.parse(event.data) as SyncEvent
           this.syncListeners.forEach((fn) => fn(parsed))
@@ -92,41 +117,55 @@ class MobileSyncService {
         }
       }
 
-      this.ws.onclose = () => {
-        if (this.pingInterval) clearInterval(this.pingInterval)
+      socket.onclose = (event) => {
+        if (this.ws === socket) this.ws = null
+        this.clearTimers()
         this.setState('disconnected')
-        if (!this.isDisposed) {
-          this.reconnectTimer = setTimeout(() => void this.connect(), 3500)
+        // Do not retry rejected/expired tokens in a loop (WS policy violation 1008).
+        if (!this.isDisposed && event?.code !== 1008) {
+          this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null
+            void this.connect()
+          }, 3500)
         }
       }
 
-      this.ws.onerror = () => {
-        if (this.ws) {
-          try {
-            this.ws.close()
-          } catch {}
-        }
+      socket.onerror = () => {
+        try {
+          socket.close()
+        } catch {}
       }
     } catch {
       this.setState('disconnected')
       if (!this.isDisposed) {
-        this.reconnectTimer = setTimeout(() => void this.connect(), 5000)
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = null
+          void this.connect()
+        }, 5000)
       }
     }
   }
 
   public async flushOfflineQueue(): Promise<number> {
-    const queue = await storage.getOfflineQueue()
-    if (!queue.length) return 0
+    const MAX_BATCH = 500
+    let totalSynced = 0
 
-    try {
-      const res = await mobileApi.batchSync(queue)
-      await storage.clearOfflineQueue()
-      return res.synced_count
-    } catch (err) {
-      console.debug('[Sync] Offline queue flush deferred', err)
-      return 0
+    while (true) {
+      const queue = await storage.getOfflineQueue()
+      if (!queue.length) break
+      const chunk = queue.slice(0, MAX_BATCH)
+      try {
+        const res = await mobileApi.batchSync(chunk)
+        totalSynced += res.synced_count
+        await storage.removeOfflinePrefix(chunk.length)
+        if (chunk.length < MAX_BATCH) break
+      } catch (err) {
+        console.debug('[Sync] Offline queue flush deferred', err)
+        break
+      }
     }
+
+    return totalSynced
   }
 }
 

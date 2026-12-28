@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 import re
+import urllib.parse
+import uuid
 
 import httpx
 from fastapi import HTTPException, status
@@ -192,7 +194,7 @@ async def _fetch_encyclopedic_summary(term: str, is_spanish: bool = False) -> st
         async with httpx.AsyncClient(timeout=2.0) as client:
             langs = ["es", "en"] if is_spanish else ["en", "es"]
             for lang in langs:
-                encoded = term.replace(" ", "_")
+                encoded = urllib.parse.quote(term.replace(" ", "_"), safe="")
                 url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{encoded}"
                 resp = await client.get(url, headers={"User-Agent": "ArsMemoriae-Lexicon/1.0"})
                 if resp.status_code == 200:
@@ -208,6 +210,45 @@ async def _fetch_encyclopedic_summary(term: str, is_spanish: bool = False) -> st
     except Exception as exc:
         log.debug("Encyclopedic lookup skipped: %s", exc)
     return None
+
+
+def _upsert_lexicon_cache(
+    existing: LexiconCache | None,
+    *,
+    user_id: uuid.UUID | None,
+    term_normalized: str,
+    term_display: str,
+    definition: str,
+    context_explanation: str | None,
+    example: str | None,
+    domain: str | None,
+    related_terms: list,
+    model_used: str | None,
+) -> LexiconCache:
+    from app.models import utcnow
+
+    if existing is not None:
+        existing.term_display = term_display
+        existing.definition = definition
+        existing.context_explanation = context_explanation
+        existing.example = example
+        existing.domain = domain
+        existing.related_terms = related_terms
+        existing.model_used = model_used
+        existing.created_at = utcnow()
+        return existing
+
+    return LexiconCache(
+        user_id=user_id,
+        term_normalized=term_normalized,
+        term_display=term_display,
+        definition=definition,
+        context_explanation=context_explanation,
+        example=example,
+        domain=domain,
+        related_terms=related_terms,
+        model_used=model_used,
+    )
 
 
 async def lookup_term(
@@ -280,14 +321,14 @@ async def lookup_term(
     service.default_feature = "lexicon"
     model_name = service.model
 
-    # 1. Check database cache with domain and active-model validation
+    # 1. Check database cache scoped to user with domain and active-model validation
+    cache_stmt = select(LexiconCache).where(LexiconCache.term_normalized == norm_term)
+    if user is not None:
+        cache_stmt = cache_stmt.where(LexiconCache.user_id == user.id)
+    else:
+        cache_stmt = cache_stmt.where(LexiconCache.user_id.is_(None))
     cached_entry = (
-        await db.execute(
-            select(LexiconCache)
-            .where(LexiconCache.term_normalized == norm_term)
-            .order_by(LexiconCache.created_at.desc())
-            .limit(1)
-        )
+        await db.execute(cache_stmt.order_by(LexiconCache.created_at.desc()).limit(1))
     ).scalar_one_or_none()
 
     if cached_entry:
@@ -328,7 +369,9 @@ async def lookup_term(
             (not is_cs_subject and not entry_is_cs)
         )
         if domain_matches:
-            db_entry = LexiconCache(
+            db_entry = _upsert_lexicon_cache(
+                cached_entry,
+                user_id=user.id if user is not None else None,
                 term_normalized=norm_term,
                 term_display=clean_term,
                 definition=entry["definition"],
@@ -338,7 +381,8 @@ async def lookup_term(
                 related_terms=entry.get("related_terms", []),
                 model_used="curated_lexicon",
             )
-            db.add(db_entry)
+            if cached_entry is None:
+                db.add(db_entry)
             await db.commit()
             await db.refresh(db_entry)
             return {
@@ -352,6 +396,12 @@ async def lookup_term(
                 "model_used": "curated_lexicon",
                 "created_at": db_entry.created_at,
             }
+
+    if user is not None and not user.llm_grading_consent:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "LLM consent is required for non-curated lexicon lookups.",
+        )
 
     # 3. Concordance extraction from deck cards (True Concordance)
     deck_occurrences = []
@@ -438,7 +488,12 @@ async def lookup_term(
         model_used = service.last_used_model or model_name
 
         # Safety post-processing: If Spanish context was tainted with Expected Time of Arrival
-        if is_spanish and "expected time of arrival" in definition.lower() and encyclopedic_ref:
+        if (
+            is_spanish
+            and norm_term == "eta"
+            and "expected time of arrival" in definition.lower()
+            and encyclopedic_ref
+        ):
             definition = "ETA (Euskadi Ta Askatasuna): armed Basque nationalist and separatist organization in Spain."
             domain = "Spanish History & Politics"
     except GradingUnavailable:
@@ -447,8 +502,10 @@ async def lookup_term(
         log.warning("Lexicon lookup failed on '%s' for '%s': %s", model_name, clean_term, exc)
         raise GradingUnavailable(f"Lexicon lookup failed on '{model_name}': {exc}") from exc
 
-    # Persist to database cache
-    db_entry = LexiconCache(
+    # Persist to database cache (upsert per user+term)
+    db_entry = _upsert_lexicon_cache(
+        cached_entry,
+        user_id=user.id if user is not None else None,
         term_normalized=norm_term,
         term_display=clean_term,
         definition=definition,
@@ -458,7 +515,8 @@ async def lookup_term(
         related_terms=related_terms,
         model_used=model_used,
     )
-    db.add(db_entry)
+    if cached_entry is None:
+        db.add(db_entry)
     await db.commit()
     await db.refresh(db_entry)
 
@@ -475,12 +533,20 @@ async def lookup_term(
     }
 
 
-async def get_recent_terms(db: AsyncSession, limit: int = 15) -> list[dict]:
+async def get_recent_terms(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID | None = None,
+    limit: int = 15,
+) -> list[dict]:
+    stmt = select(LexiconCache)
+    if user_id is not None:
+        stmt = stmt.where(LexiconCache.user_id == user_id)
+    else:
+        stmt = stmt.where(LexiconCache.user_id.is_(None))
     rows = (
         await db.execute(
-            select(LexiconCache)
-            .order_by(LexiconCache.created_at.desc())
-            .limit(limit * 2)
+            stmt.order_by(LexiconCache.created_at.desc()).limit(limit * 2)
         )
     ).scalars().all()
 

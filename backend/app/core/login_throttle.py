@@ -28,10 +28,12 @@ EMAIL_FREE_ATTEMPTS = 40
 # Stands in for "any address" in the key.
 _ANY = "*"
 
-# (ip, email) -> (consecutive failures, locked until [monotonic seconds])
-_failures: dict[tuple[str, str], tuple[int, float]] = {}
+_FAILURE_TTL_SECONDS = 60 * 60.0
 
-_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+# (ip, email) -> (consecutive failures, locked until, last failure [monotonic seconds])
+_failures: dict[tuple[str, str], tuple[int, float, float]] = {}
+
+_LOOPBACK = {"127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1"}
 
 
 def _now() -> float:
@@ -62,11 +64,15 @@ def retry_after(ip: str, email: str) -> int:
 
 
 def _evict() -> None:
-    """Make room without forgetting active lockouts: drop expired entries
-    first, then the oldest half. Clearing everything would let a flood of
-    junk emails wipe a real lockout."""
+    """Make room without forgetting active lockouts or recent attempt counters:
+    drop expired lockouts and stale unlocked entries first, then oldest half."""
     now = _now()
-    for key in [k for k, (_, until) in _failures.items() if until <= now]:
+    stale_keys = [
+        k
+        for k, (_, until, last_seen) in _failures.items()
+        if (until > 0 and until <= now) or (until == 0.0 and now - last_seen > _FAILURE_TTL_SECONDS)
+    ]
+    for key in stale_keys:
         del _failures[key]
     if len(_failures) >= _MAX_TRACKED:
         for key in list(_failures)[: len(_failures) // 2]:
@@ -74,13 +80,14 @@ def _evict() -> None:
 
 
 def _bump(key: tuple[str, str], free_attempts: int) -> None:
-    count = _failures.pop(key, (0, 0.0))[0] + 1
+    now = _now()
+    count = _failures.pop(key, (0, 0.0, 0.0))[0] + 1
     locked_until = 0.0
     if count >= free_attempts:
         lock = min(MAX_LOCK_SECONDS, BASE_LOCK_SECONDS * 2 ** (count - free_attempts))
-        locked_until = _now() + lock
+        locked_until = now + lock
     # Re-inserted at the end, so dict order doubles as recency for _evict.
-    _failures[key] = (count, locked_until)
+    _failures[key] = (count, locked_until, now)
 
 
 def record_failure(ip: str, email: str) -> None:

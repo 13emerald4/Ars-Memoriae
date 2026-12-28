@@ -29,7 +29,7 @@ from typing import Any
 # (SECRET_KEY, DATABASE_URL, ...) for free.
 _WORKER_ENV_KEYS = frozenset({
     "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC",
-    "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "NODE_OPTIONS",
+    "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL",
 })
 
 _PYTHON_WORKER = Path(__file__).with_name("code_sandbox_worker.py")
@@ -89,21 +89,22 @@ def _kill_tree_pid(pid: int) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 check=False,
+                timeout=5,
             )
         else:
             # The worker leads its own session (start_new_session), so its
             # process group is exactly the worker and its descendants.
             os.killpg(pid, signal.SIGKILL)
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         pass
 
 
-def _kill_tree(proc: asyncio.subprocess.Process) -> None:
+async def _kill_tree(proc: asyncio.subprocess.Process) -> None:
     """Kill the worker *and* anything it spawned; proc.kill() alone leaves
     grandchildren running after a timeout."""
     if proc.returncode is not None:
         return
-    _kill_tree_pid(proc.pid)
+    await asyncio.to_thread(_kill_tree_pid, proc.pid)
     with contextlib.suppress(ProcessLookupError):
         proc.kill()
 
@@ -203,7 +204,7 @@ async def _read_capped(
         buf += chunk
         if len(buf) > limit:
             over = True
-            _kill_tree(proc)
+            await _kill_tree(proc)
     if over:
         raise _OutputLimitExceeded
     return bytes(buf)
@@ -364,7 +365,7 @@ async def _run_worker_now(
                 )
         except _OutputLimitExceeded:
             if proc is not None:
-                _kill_tree(proc)
+                await _kill_tree(proc)
                 await _reap(proc)
             return _failure(
                 "Output Limit Exceeded",
@@ -374,7 +375,7 @@ async def _run_worker_now(
             )
         except TimeoutError:
             if proc is not None:
-                _kill_tree(proc)
+                await _kill_tree(proc)
                 await _reap(proc)
             return {
                 "status": "Time Limit Exceeded",
@@ -434,6 +435,18 @@ async def run_python_code(
     )
 
 
+_CACHED_NODE_BIN: str | None = None
+
+
+def _resolve_node_bin() -> str:
+    global _CACHED_NODE_BIN
+    if _CACHED_NODE_BIN is None:
+        _CACHED_NODE_BIN = (
+            shutil.which("node") or shutil.which("node.exe") or r"C:\Program Files\nodejs\node.EXE"
+        )
+    return _CACHED_NODE_BIN
+
+
 async def run_node_code(
     code: str,
     test_cases: list[dict],
@@ -453,15 +466,15 @@ async def run_node_code(
     and test harness globals. Loading the compiler takes a moment, so the
     timeout grows.
     """
-    node_bin = shutil.which("node") or shutil.which("node.exe") or r"C:\Program Files\nodejs\node.EXE"
-    extra: dict[str, Any] = {}
+    node_bin = _resolve_node_bin()
+    if type_check or type_check_tests:
+        timeout_sec += TYPE_CHECK_EXTRA_SECONDS
+    extra: dict[str, Any] = {"timeout_ms": int(max(1.0, timeout_sec) * 1000)}
     if type_check:
         extra["type_check"] = True
         extra["type_tests"] = type_tests or ""
     if type_check_tests:
         extra["type_check_tests"] = True
-    if type_check or type_check_tests:
-        timeout_sec += TYPE_CHECK_EXTRA_SECONDS
     return await _run_worker(
         # V8 reserves far more address space than it uses, so Node gets a
         # heap cap instead of RLIMIT_AS.

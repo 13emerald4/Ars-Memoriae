@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # UBC Library Remote Access Launcher (Memorization & Code Lab)
 # Creates a secure, encrypted HTTPS tunnel so you can access the app from any
 # UBC Library computer (Mac M1, Windows lab PC, tablet, or phone).
@@ -65,13 +65,17 @@ if (-not (Test-Path $cloudflaredExe) -and -not $cloudflaredCmd) {
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -Uri $cfUrl -OutFile $cloudflaredExe -UseBasicParsing
-        Write-Host "  ✓ Download complete." -ForegroundColor Green
+        $cfHash = (Get-FileHash -Path $cloudflaredExe -Algorithm SHA256).Hash
+        Write-Host "  ✓ Download complete (SHA256: $cfHash)." -ForegroundColor Green
+        Write-Host "    Verify this checksum against https://github.com/cloudflare/cloudflared/releases/latest before trusting." -ForegroundColor DarkGray
     } catch {
         Write-Host "  ⚠️ Could not download cloudflared directly: $_" -ForegroundColor Red
     }
 }
 
 $tunnelUrl = ""
+$cfProc = $null
+$sshProc = $null
 
 if (Test-Path $cloudflaredExe) {
     Write-Host "[3/3] Starting Cloudflare Quick Tunnel on port 8000..." -ForegroundColor Gray
@@ -100,7 +104,7 @@ if (-not $tunnelUrl) {
     if ($sshCmd) {
         $sshLog = Join-Path $env:TEMP "ssh_tunnel.log"
         if (Test-Path $sshLog) { Remove-Item $sshLog -Force }
-        $sshProc = Start-Process -FilePath "ssh" -ArgumentList "-R 80:127.0.0.1:8000 -o StrictHostKeyChecking=no nokey@localhost.run" -RedirectStandardOutput $sshLog -PassThru -WindowStyle Hidden
+        $sshProc = Start-Process -FilePath "ssh" -ArgumentList "-R 80:127.0.0.1:8000 -o StrictHostKeyChecking=accept-new nokey@localhost.run" -RedirectStandardOutput $sshLog -PassThru -WindowStyle Hidden
         for ($i = 0; $i -lt 25; $i++) {
             Start-Sleep -Milliseconds 800
             if (Test-Path $sshLog) {
@@ -155,6 +159,7 @@ if ($tunnelUrl) {
         }
     } finally {
         if ($cfProc -and -not $cfProc.HasExited) { Stop-Process -Id $cfProc.Id -Force -ErrorAction SilentlyContinue }
+        if ($sshProc -and -not $sshProc.HasExited) { Stop-Process -Id $sshProc.Id -Force -ErrorAction SilentlyContinue }
     }
 } else {
     Write-Host ""

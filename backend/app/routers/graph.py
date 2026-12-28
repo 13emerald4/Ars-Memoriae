@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import uuid
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.models import Card, Deck, User
+from app.models import User
 from app.routers.deps import current_user, parse_uuid
+from app.routers.deps import owned_card as _owned_card
 from app.schemas.graph import (
     AutoLinkResult,
     ConceptEdgeCreate,
@@ -22,19 +21,6 @@ from app.services import graph_service
 from app.services.rendering import render
 
 router = APIRouter(prefix="/api/graph", tags=["associative-graph"])
-
-
-async def _owned_card(db: AsyncSession, user: User, card_id: uuid.UUID) -> Card:
-    """A card the caller owns, or 404. Edges and activation walks only ever
-    touch the caller's own cards: a foreign id answers exactly like a missing
-    one, so the endpoint can't be used to probe or read another account."""
-    card = await db.get(Card, card_id)
-    if card is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    deck = await db.get(Deck, card.deck_id)
-    if deck is None or deck.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    return card
 
 
 @router.get("", response_model=ConceptGraphOut)

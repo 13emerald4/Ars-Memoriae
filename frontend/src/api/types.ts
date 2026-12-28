@@ -380,9 +380,26 @@ export interface ConfirmReviewResponse {
   automaticity_exceeded?: boolean
 }
 
+export interface CardMemorySnapshot {
+  active_weaknesses: string[]
+  mnemonic_vignette?: string | null
+  documentation?: string | null
+}
+
+export interface CardMemoryEditOut {
+  field: 'active_weaknesses' | 'mnemonic_vignette' | 'documentation'
+  action: string
+  summary: string
+}
+
 export interface AnswerDiscussTurn {
   role: 'student' | 'assistant'
   text: string
+  memory_edit_allowed?: boolean
+  memory_updates?: CardMemoryEditOut[]
+  memory_previous?: CardMemorySnapshot | null
+  memory_current?: CardMemorySnapshot | null
+  memory_reverted?: boolean
 }
 
 export interface AnswerDiscussRequest {
@@ -394,6 +411,7 @@ export interface AnswerDiscussRequest {
   grade_summary?: Record<string, unknown>
   model?: string
   allow_smaller_model?: boolean
+  allow_memory_edit?: boolean
 }
 
 export interface AnswerDiscussResponse {
@@ -401,6 +419,10 @@ export interface AnswerDiscussResponse {
   model_used?: string | null
   degraded: boolean
   degraded_reason?: string | null
+  memory_edit_allowed?: boolean
+  memory_updates?: CardMemoryEditOut[]
+  memory_previous?: CardMemorySnapshot | null
+  memory_current?: CardMemorySnapshot | null
 }
 
 export interface User {
@@ -1126,7 +1148,7 @@ export const ALLOWED_QWEN_CODER_MODELS: QwenCoderModelOption[] = [
   },
   {
     id: 'qwen3.5:4b',
-    name: 'Qwen 3.5 4B / Gemma 4 E4B',
+    name: 'Qwen 3.5 4B',
     archetype: '(The Speed Demon)',
     size: '4B',
     vramApprox: '~2.5 GB VRAM',
@@ -1147,67 +1169,25 @@ export const ANTIGRAVITY_MODEL_PREFIX = 'antigravity:'
 
 export const ANTIGRAVITY_MODELS: AntigravityModelOption[] = [
   {
-    id: 'antigravity:gemini-4-hydrogen-low',
-    slug: 'gemini-4-hydrogen-low',
-    name: 'Gemini 4 Hydrogen (Low)',
+    id: 'antigravity:gemini-helium-low',
+    slug: 'gemini-helium-low',
+    name: 'Gemini Helium (Low)',
     tier: 'Fast / Low Thinking',
-    desc: 'Fastest Gemini 4 Hydrogen thinking level with low subscription quota cost',
+    desc: 'Fastest Gemini Helium thinking level with low subscription quota cost',
   },
   {
-    id: 'antigravity:gemini-4-hydrogen-medium',
-    slug: 'gemini-4-hydrogen-medium',
-    name: 'Gemini 4 Hydrogen (Medium)',
+    id: 'antigravity:gemini-helium-medium',
+    slug: 'gemini-helium-medium',
+    name: 'Gemini Helium (Medium)',
     tier: 'Balanced Thinking',
-    desc: 'Balanced Gemini 4 Hydrogen reasoning for grading, definitions, and tutoring',
+    desc: 'Balanced Gemini Helium reasoning for grading, definitions, and tutoring',
   },
   {
-    id: 'antigravity:gemini-4-hydrogen-high',
-    slug: 'gemini-4-hydrogen-high',
-    name: 'Gemini 4 Hydrogen (High)',
+    id: 'antigravity:gemini-helium-high',
+    slug: 'gemini-helium-high',
+    name: 'Gemini Helium (High)',
     tier: 'Deep Thinking',
-    desc: 'Highest-depth Gemini 4 Hydrogen thinking for nuance, math, and code review',
-  },
-  {
-    id: 'antigravity:gemini-3.8-flash-low',
-    slug: 'gemini-3.8-flash-low',
-    name: 'Gemini 3.8 Flash (Low)',
-    tier: 'Fast / Low Quota',
-    desc: 'Fastest Antigravity response with low subscription quota cost per grade',
-  },
-  {
-    id: 'antigravity:gemini-3.8-flash-medium',
-    slug: 'gemini-3.8-flash-medium',
-    name: 'Gemini 3.8 Flash (Medium)',
-    tier: 'Balanced Default',
-    desc: 'Balanced reasoning speed and grading accuracy via Antigravity CLI',
-  },
-  {
-    id: 'antigravity:gemini-3.8-flash-high',
-    slug: 'gemini-3.8-flash-high',
-    name: 'Gemini 3.8 Flash (High)',
-    tier: 'Deep Reasoning',
-    desc: 'High reasoning effort for nuance, math, and technical grading',
-  },
-  {
-    id: 'antigravity:claude-sonnet-4-6',
-    slug: 'claude-sonnet-4-6',
-    name: 'Claude Sonnet 4.6 (Thinking)',
-    tier: 'Coding & Prose',
-    desc: 'Strong code review, Socratic tutoring, and prose evaluation',
-  },
-  {
-    id: 'antigravity:claude-opus-4-6-thinking',
-    slug: 'claude-opus-4-6-thinking',
-    name: 'Claude Opus 4.6 (Thinking)',
-    tier: 'Max Reasoning',
-    desc: 'Highest-depth reasoning for difficult proofs and complex designs',
-  },
-  {
-    id: 'antigravity:gpt-oss-120b-medium',
-    slug: 'gpt-oss-120b-medium',
-    name: 'GPT-OSS 120B (Medium)',
-    tier: 'Open Weights',
-    desc: '120B open-weights model hosted on your Antigravity subscription',
+    desc: 'Highest-depth Gemini Helium thinking for nuance, math, and code review',
   },
 ]
 
@@ -1238,11 +1218,8 @@ export function isAllowedQwenCoderModel(modelName: string): boolean {
   if (m.includes('qwen3.5') || m.includes('qwen-3.5')) {
     return /(?:^|[:\-_])(9b|4b)(?:[:\-_]|$)/i.test(m)
   }
-  if (m.includes('gemma')) {
-    return /(?:^|[:\-_])(e4b|4b|2b|gemma4|gemma3|gemma2)(?:[:\-_]|$)/i.test(m)
-  }
   if (m.includes('qwen2.5-coder')) {
-    return /(?:^|[:\-_])(7b|3b|1\.5b)(?:[:\-_]|$)/i.test(m)
+    return /(?:^|[:\-_])7b(?:[:\-_]|$)/i.test(m)
   }
   return false
 }
@@ -1250,9 +1227,7 @@ export function isAllowedQwenCoderModel(modelName: string): boolean {
 export function isAntigravityModel(modelName?: string | null): boolean {
   if (!modelName) return false
   const m = modelName.toLowerCase().trim()
-  if (!m.startsWith(ANTIGRAVITY_MODEL_PREFIX)) return false
-  const slug = m.slice(ANTIGRAVITY_MODEL_PREFIX.length)
-  return /^(?:gemini|claude|gpt-oss)-[a-z0-9._-]{1,64}$/i.test(slug)
+  return ANTIGRAVITY_MODELS.some((a) => a.id === m)
 }
 
 export function isAllowedGradingModel(modelName?: string | null): boolean {
@@ -1330,10 +1305,10 @@ export function getModelDisplayInfo(modelName: string): {
       provider: 'ollama',
     }
   }
-  if (m.includes('4b') || m.includes('e4b') || m.includes('gemma') || m.includes('3b') || m.includes('1.5b')) {
+  if (m.includes('4b')) {
     return {
-      label: 'Qwen 3.5 4B / Gemma 4 E4B',
-      short: 'Qwen 3.5 4B / Gemma',
+      label: 'Qwen 3.5 4B',
+      short: 'Qwen 3.5 4B',
       archetype: '(The Speed Demon)',
       badge: 'Speed Demon',
       desc: 'Ultra lightweight & instant response (~2.5 GB VRAM)',

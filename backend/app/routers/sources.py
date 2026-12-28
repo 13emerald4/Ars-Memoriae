@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.models import Card, CardLesson, Deck, Extract, KnowledgeNode, Note, Source, User
-from app.routers.deps import current_user, parse_uuid
+from app.routers.deps import (
+    current_user,
+    full_session_user,
+    parse_uuid,
+)
+from app.routers.deps import (
+    owned_extract as _owned_extract,
+)
+from app.routers.deps import (
+    owned_source as _owned_source,
+)
 from app.schemas.core import (
     AcceptCardsRequest,
     ExtractOut,
@@ -33,21 +42,6 @@ from app.services.question_format_service import (
 )
 
 router = APIRouter(prefix="/api", tags=["incremental-reading"])
-
-
-async def _owned_source(db: AsyncSession, user: User, source_id: uuid.UUID) -> Source:
-    source = await db.get(Source, source_id)
-    if source is None or source.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "source not found")
-    return source
-
-
-async def _owned_extract(db: AsyncSession, user: User, extract_id: uuid.UUID) -> tuple[Extract, Source]:
-    extract = await db.get(Extract, extract_id)
-    if extract is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "extract not found")
-    source = await _owned_source(db, user, extract.source_id)
-    return extract, source
 
 
 def _extract_out(extract: Extract, source: Source) -> ExtractOut:
@@ -161,9 +155,26 @@ async def list_sources(
             select(Source).where(Source.user_id == user.id).order_by(Source.created_at.desc())
         )
     ).all()
+    if not sources:
+        return []
+    counts_rows = (
+        await db.execute(
+            select(
+                Extract.source_id,
+                func.count(Extract.id),
+                func.sum(case((Extract.status == "active", 1), else_=0)),
+            )
+            .join(Source, Extract.source_id == Source.id)
+            .where(Source.user_id == user.id)
+            .group_by(Extract.source_id)
+        )
+    ).all()
+    counts_by_source = {
+        sid: (int(total or 0), int(active or 0)) for sid, total, active in counts_rows
+    }
     out = []
     for s in sources:
-        total, active = await ir_service.source_progress(db, s.id)
+        total, active = counts_by_source.get(s.id, (0, 0))
         out.append(
             SourceOut(
                 id=str(s.id),
@@ -212,7 +223,7 @@ async def update_source(
 
 @router.delete("/sources", status_code=204)
 async def delete_all_sources(
-    user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+    user: User = Depends(full_session_user), db: AsyncSession = Depends(get_db)
 ) -> None:
     """Delete all reading sources/documents belonging to the user."""
     sources = (await db.scalars(select(Source).where(Source.user_id == user.id))).all()

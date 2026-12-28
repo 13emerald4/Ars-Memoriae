@@ -7,25 +7,25 @@ size (1.5B, 3B, or 7B) should be pulled and run locally.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
 
 # Safe terminal encoding on Windows legacy code pages
 if hasattr(sys.stdout, "reconfigure"):
-    try:
+    with contextlib.suppress(Exception):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
 
-# Add backend directory to sys.path
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "backend"))
-
-from app.services.hardware_service import detect_hardware
 
 
 def main() -> None:
+    backend_dir = str(REPO_ROOT / "backend")
+    if backend_dir not in sys.path:
+        sys.path.insert(0, backend_dir)
+    from app.services.hardware_service import detect_hardware
+
     parser = argparse.ArgumentParser(description="Inspect hardware and recommend local AI model size.")
     parser.add_argument("--model-only", "-m", action="store_true", help="Print only the recommended model ID (e.g. qwen2.5-coder:3b)")
     parser.add_argument("--size-only", "-s", action="store_true", help="Print only the size tag (e.g. 3b)")

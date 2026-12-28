@@ -67,7 +67,7 @@ export function normalizeStatement(line: string, language: string = 'typescript'
  */
 export function tokenizeLine(code: string): string[] {
   const regex =
-    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[\s\S]*?`|===|!==|==|!=|<=|>=|=>|&&|\|\||[a-zA-Z_$][a-zA-Z0-9_$]*|\d+(?:\.\d+)?|[()\[\]{}:,.<>=+\-*/%&|^~!]|\S)/g
+    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[\s\S]*?`|===|!==|==|!=|<=|>=|=>|&&|\|\||[a-zA-Z_$][a-zA-Z0-9_$]*|\d+(?:\.\d+)?|[()[\]{}:,.<>=+\-*/%&|^~!]|\S)/g
   const tokens: string[] = []
   let match: RegExpExecArray | null
   while ((match = regex.exec(code)) !== null) {
@@ -147,7 +147,9 @@ function extractIdentifiers(line: string): string[] {
  * Extracts qualified property accesses, e.g. `account.interestRate` -> ['account.interestRate'].
  */
 function extractQualifiedProperties(line: string): string[] {
-  const matches = line.match(/\b([a-zA-Z_$][a-zA-Z0-9_$]*\.[a-zA-Z_$][a-zA-Z0-9_$]*)\b/g)
+  const matches = line.match(
+    /(?<![A-Za-z0-9_$])([a-zA-Z_$][a-zA-Z0-9_$]*\.[a-zA-Z_$][a-zA-Z0-9_$]*)(?![A-Za-z0-9_$])/g,
+  )
   return matches ? Array.from(new Set(matches)) : []
 }
 
@@ -269,8 +271,9 @@ export function compareStatementLogic(
   const refQualified = extractQualifiedProperties(rNorm)
   for (const qProp of refQualified) {
     const [obj, prop] = qProp.split('.')
+    const escapedProp = prop.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     // If reference uses `obj.prop`, but user used `prop` and NOT `obj.prop`
-    const userHasProp = new RegExp(`\\b${prop}\\b`).test(uNorm)
+    const userHasProp = new RegExp(`(?<![A-Za-z0-9_$])${escapedProp}(?![A-Za-z0-9_$])`).test(uNorm)
     const userHasQualified = uNorm.includes(`${obj}.${prop}`)
 
     if (userHasProp && !userHasQualified) {

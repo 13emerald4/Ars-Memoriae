@@ -6,10 +6,19 @@ import { NativePopover } from './components/NativePopover'
 import { useAuth } from './hooks/useAuth'
 import { createSyncSocket } from './api/client'
 import { WorkspaceProvider, useWorkspace } from './components/WorkspaceContext'
-import { WorkspaceCustomizerDrawer } from './components/WorkspaceCustomizerDrawer'
-import { CommandPalette } from './components/CommandPalette'
 import { ALL_NAV_ROUTES } from './utils/workspaceModules'
 import { useHiddenPanels } from './hooks/useHiddenPanels'
+
+const WorkspaceCustomizerDrawer = lazy(() =>
+  import('./components/WorkspaceCustomizerDrawer').then((m) => ({
+    default: m.WorkspaceCustomizerDrawer,
+  })),
+)
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({
+    default: m.CommandPalette,
+  })),
+)
 
 const CodeLab = lazy(() => import('./pages/CodeLab'))
 const Decks = lazy(() => import('./pages/Decks'))
@@ -491,7 +500,8 @@ function AppLayout() {
     location.pathname.startsWith('/review') ||
     location.pathname.startsWith('/tutor')
   const { isFullscreen, isZenMode } = useFullscreen()
-  const { config, setCustomizerOpen, setCommandPaletteOpen } = useWorkspace()
+  const { config, setCustomizerOpen, setCommandPaletteOpen, customizerOpen, commandPaletteOpen } =
+    useWorkspace()
   const [headerHovered, setHeaderHovered] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -764,8 +774,16 @@ function AppLayout() {
         </Suspense>
       </main>
 
-      <WorkspaceCustomizerDrawer />
-      <CommandPalette />
+      {customizerOpen && (
+        <Suspense fallback={null}>
+          <WorkspaceCustomizerDrawer />
+        </Suspense>
+      )}
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
       <DialogHost />
     </div>
   )

@@ -11,6 +11,7 @@ from collections import defaultdict, deque
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from app.models import Card, ConceptEdge, Deck, SisterPair, User
 from app.services.rendering import render
@@ -241,19 +242,36 @@ async def auto_discover_edges(db: AsyncSession, user: User) -> list[ConceptEdge]
     """Auto-discovers associative links from sister pairs and shared lexicon glosses."""
     created_edges: list[ConceptEdge] = []
 
+    existing_pairs: set[tuple[uuid.UUID, uuid.UUID]] = set(
+        (
+            await db.execute(
+                select(ConceptEdge.source_card_id, ConceptEdge.target_card_id).where(
+                    ConceptEdge.user_id == user.id
+                )
+            )
+        ).all()
+    )
+
     # 1. Links from Sister Pairs (confusables & convergent notes)
     sister_stmt = select(SisterPair).where(
         SisterPair.user_id == user.id, SisterPair.status == "open"
     )
     sisters = (await db.scalars(sister_stmt)).all()
 
+    sister_note_ids = list({nid for sp in sisters for nid in (sp.note_a_id, sp.note_b_id)})
+    cards_by_note: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    if sister_note_ids:
+        note_card_rows = (
+            await db.execute(
+                select(Card.id, Card.note_id).where(Card.note_id.in_(sister_note_ids))
+            )
+        ).all()
+        for cid, nid in note_card_rows:
+            cards_by_note[nid].append(cid)
+
     for sp in sisters:
-        cards_a = (
-            await db.scalars(select(Card).where(Card.note_id == sp.note_a_id))
-        ).all()
-        cards_b = (
-            await db.scalars(select(Card).where(Card.note_id == sp.note_b_id))
-        ).all()
+        cards_a = cards_by_note.get(sp.note_a_id, [])
+        cards_b = cards_by_note.get(sp.note_b_id, [])
         rel = (
             "contrasts_with"
             if sp.kind == "interference"
@@ -261,20 +279,14 @@ async def auto_discover_edges(db: AsyncSession, user: User) -> list[ConceptEdge]
             if sp.kind == "convergent"
             else "associative"
         )
-        for ca in cards_a:
-            for cb in cards_b:
-                existing = await db.scalar(
-                    select(ConceptEdge).where(
-                        ConceptEdge.user_id == user.id,
-                        ConceptEdge.source_card_id == ca.id,
-                        ConceptEdge.target_card_id == cb.id,
-                    )
-                )
-                if not existing and ca.id != cb.id:
+        for ca_id in cards_a:
+            for cb_id in cards_b:
+                if ca_id != cb_id and (ca_id, cb_id) not in existing_pairs:
+                    existing_pairs.add((ca_id, cb_id))
                     edge = ConceptEdge(
                         user_id=user.id,
-                        source_card_id=ca.id,
-                        target_card_id=cb.id,
+                        source_card_id=ca_id,
+                        target_card_id=cb_id,
                         relationship_type=rel,
                         weight=1.2 if sp.kind == "interference" else 1.0,
                     )
@@ -285,17 +297,20 @@ async def auto_discover_edges(db: AsyncSession, user: User) -> list[ConceptEdge]
     all_cards = (
         await db.scalars(
             select(Card)
+            .options(noload(Card.note), noload(Card.deck))
             .join(Deck, Deck.id == Card.deck_id)
             .where(Deck.user_id == user.id, Card.suspended.is_(False))
         )
     ).all()
 
     term_to_cards: dict[str, list[uuid.UUID]] = defaultdict(list)
+    seen_term_card: set[tuple[str, uuid.UUID]] = set()
     for c in all_cards:
         glosses = c.lexicon_glosses or []
         for g in glosses:
             term = g.get("term", "").lower().strip()
-            if term and len(term) > 3:
+            if term and len(term) > 3 and (term, c.id) not in seen_term_card:
+                seen_term_card.add((term, c.id))
                 term_to_cards[term].append(c.id)
 
     for c_ids in term_to_cards.values():
@@ -303,14 +318,8 @@ async def auto_discover_edges(db: AsyncSession, user: User) -> list[ConceptEdge]
             for i in range(len(c_ids)):
                 for j in range(i + 1, min(len(c_ids), i + 3)):
                     c1, c2 = c_ids[i], c_ids[j]
-                    existing = await db.scalar(
-                        select(ConceptEdge).where(
-                            ConceptEdge.user_id == user.id,
-                            ConceptEdge.source_card_id == c1,
-                            ConceptEdge.target_card_id == c2,
-                        )
-                    )
-                    if not existing:
+                    if c1 != c2 and (c1, c2) not in existing_pairs:
+                        existing_pairs.add((c1, c2))
                         edge = ConceptEdge(
                             user_id=user.id,
                             source_card_id=c1,
@@ -323,7 +332,5 @@ async def auto_discover_edges(db: AsyncSession, user: User) -> list[ConceptEdge]
 
     if created_edges:
         await db.commit()
-        for e in created_edges:
-            await db.refresh(e)
 
     return created_edges

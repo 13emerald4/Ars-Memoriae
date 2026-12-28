@@ -9,7 +9,6 @@ Implements:
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from typing import Any
@@ -18,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Card, SisterPair, User
-from app.services.grading_service import GradingService
+from app.services.grading_service import GradingService, parse_json
 from app.services.rendering import render
 
 log = logging.getLogger(__name__)
@@ -103,10 +102,7 @@ Guidelines:
 
     try:
         raw = await service._call_ollama(sys_prompt, user_prompt)
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if not match:
-            raise ValueError("LLM response missing JSON object")
-        parsed = json.loads(match.group(0))
+        parsed = parse_json(raw)
         variant = str(parsed.get("variant_question", "")).strip()
         if not variant:
             raise ValueError("LLM returned empty variant_question")
@@ -159,10 +155,7 @@ Instructions:
 
     try:
         raw = await service._call_ollama(sys_prompt, user_prompt)
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if not match:
-            raise ValueError("LLM response missing JSON object")
-        parsed = json.loads(match.group(0))
+        parsed = parse_json(raw)
         vignette = str(parsed.get("vignette", "")).strip()
         if not vignette:
             raise ValueError("LLM returned empty vignette")
@@ -219,10 +212,7 @@ Output JSON:
 
     try:
         raw = await service._call_ollama(sys_prompt, user_prompt)
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if not match:
-            raise ValueError("LLM response missing JSON object")
-        parsed = json.loads(match.group(0))
+        parsed = parse_json(raw)
         is_accurate = bool(parsed.get("is_accurate", False))
         feedback = str(parsed.get("feedback", "")).strip()
         if not feedback:
@@ -302,10 +292,7 @@ Output JSON:
 
     try:
         raw = await service._call_ollama(sys_prompt, user_prompt)
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if not match:
-            raise ValueError("LLM response missing JSON object")
-        parsed = json.loads(match.group(0))
+        parsed = parse_json(raw)
         return {
             "pair_id": str(pair.id),
             "concept_a_title": title_a,

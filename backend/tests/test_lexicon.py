@@ -39,6 +39,8 @@ async def test_lookup_binary_approximations_curated(auth_client: AsyncClient):
 async def test_lookup_custom_term_with_mocked_llm(auth_client: AsyncClient, monkeypatch):
     from app.services.grading_service import GradingService
 
+    await auth_client.patch("/api/me", json={"llm_grading_consent": True})
+
     async def mock_generate(self, prompt, model=None, thinking_budget=None):
         return json.dumps({
             "definition": "Amortized analysis averages the running time over a sequence of operations.",
@@ -74,6 +76,8 @@ async def test_lookup_custom_term_with_mocked_llm(auth_client: AsyncClient, monk
 @pytest.mark.asyncio
 async def test_lookup_non_cs_deck_does_not_force_programming(auth_client: AsyncClient, monkeypatch):
     from app.services.grading_service import GradingService
+
+    await auth_client.patch("/api/me", json={"llm_grading_consent": True})
 
     captured_prompts = []
 
@@ -209,3 +213,73 @@ async def test_lexicon_nonexistent_and_invalid_card_rejected(auth_client: AsyncC
     )
     assert resp_malformed.status_code == 404
     assert "Card not found" in resp_malformed.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_lexicon_requires_consent_for_non_curated_terms(auth_client: AsyncClient):
+    """Non-curated lookups must not reach Wikipedia or LLM without explicit user consent."""
+    resp = await auth_client.post(
+        "/api/lexicon/lookup",
+        json={"term": "obscure_uncached_concept_xyz"},
+    )
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_lexicon_cache_and_recent_are_tenant_isolated(
+    auth_client: AsyncClient, client: AsyncClient, monkeypatch
+):
+    """User A's cached LLM definition & recent lookup history must never leak to User B."""
+    import uuid
+
+    from app.services.grading_service import GradingService
+
+    await auth_client.patch("/api/me", json={"llm_grading_consent": True})
+
+    async def mock_generate(self, prompt, model=None, thinking_budget=None):
+        return json.dumps({
+            "definition": "Tenant-A private definition",
+            "context_explanation": "Secret deck context A",
+            "example": "Example A",
+            "domain": "Private Study",
+            "related_terms": [],
+        })
+
+    monkeypatch.setattr(GradingService, "_generate", mock_generate)
+    resp_a = await auth_client.post(
+        "/api/lexicon/lookup",
+        json={"term": "tenant_isolated_term"},
+    )
+    assert resp_a.status_code == 200
+    assert resp_a.json()["definition"] == "Tenant-A private definition"
+
+    email_b = f"user-{uuid.uuid4().hex[:8]}@example.com"
+    reg_b = await client.post(
+        "/api/auth/register", json={"email": email_b, "password": "hunter2hunter2"}
+    )
+    assert reg_b.status_code == 201
+    headers_b = {"Authorization": f"Bearer {reg_b.json()['access_token']}"}
+    await client.patch("/api/me", json={"llm_grading_consent": True}, headers=headers_b)
+
+    recent_b = await client.get("/api/lexicon/recent", headers=headers_b)
+    assert recent_b.status_code == 200
+    assert all(item["term"] != "tenant_isolated_term" for item in recent_b.json())
+
+    async def mock_generate_b(self, prompt, model=None, thinking_budget=None):
+        return json.dumps({
+            "definition": "Tenant-B fresh definition",
+            "context_explanation": "Context B",
+            "example": "Example B",
+            "domain": "Private Study",
+            "related_terms": [],
+        })
+
+    monkeypatch.setattr(GradingService, "_generate", mock_generate_b)
+    resp_b = await client.post(
+        "/api/lexicon/lookup",
+        json={"term": "tenant_isolated_term"},
+        headers=headers_b,
+    )
+    assert resp_b.status_code == 200
+    assert resp_b.json()["cached"] is False
+    assert resp_b.json()["definition"] == "Tenant-B fresh definition"

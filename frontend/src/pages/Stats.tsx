@@ -23,20 +23,21 @@ export default function Stats() {
   const [error, setError] = useState<unknown>(null)
 
   const load = useCallback(async () => {
-    try {
-      setStats(await api.stats())
-    } catch (err) {
-      setError(err)
+    const [statsRes, analyticsRes, bankRes] = await Promise.allSettled([
+      api.stats(),
+      api.learningAnalytics(),
+      api.bank(),
+    ])
+    if (statsRes.status === 'fulfilled') {
+      setStats(statsRes.value)
+    } else {
+      setError(statsRes.reason)
     }
-    try {
-      setAnalytics(await api.learningAnalytics())
-    } catch {
-      /* supplementary analytics */
+    if (analyticsRes.status === 'fulfilled') {
+      setAnalytics(analyticsRes.value)
     }
-    try {
-      setBank(await api.bank())
-    } catch {
-      /* the bank is supplementary — never block the rest of Stats on it */
+    if (bankRes.status === 'fulfilled') {
+      setBank(bankRes.value)
     }
   }, [])
 

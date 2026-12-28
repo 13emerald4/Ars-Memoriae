@@ -47,5 +47,5 @@ async def recent_terms(
     db: AsyncSession = Depends(get_db),
 ) -> list[RecentLexiconItem]:
     """Return recently explored vocabulary terms for concordance exploration."""
-    items = await lexicon_service.get_recent_terms(db, limit=20)
+    items = await lexicon_service.get_recent_terms(db, user_id=user.id, limit=20)
     return [RecentLexiconItem(**it) for it in items]

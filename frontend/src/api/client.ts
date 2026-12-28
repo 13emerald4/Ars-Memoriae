@@ -425,6 +425,14 @@ export const api = {
       trace: { operation: 'Discuss Answer', model: payload.model ?? null },
     })
   },
+  restoreCardMemory: (
+    cardId: string,
+    snapshot: import('./types').CardMemorySnapshot,
+  ) =>
+    post<import('./types').CardMemorySnapshot>(
+      `/api/review/${cardId}/memory-restore`,
+      snapshot,
+    ),
   confirmReview: (
     cardId: string,
     final_grade: Grade,
@@ -639,20 +647,26 @@ export const api = {
       optimizer_installed: boolean
       reason: string | null
     }>('/api/optimize'),
-  exportUrl: () => `${BASE}/api/export`,
-  csvUrl: () => `${BASE}/api/export/review-logs.csv`,
   downloadExport: async (path: string, filename: string) => {
-    const resp = await fetch(`${BASE}${path}`, {
-      headers: { Authorization: `Bearer ${token.get() ?? ''}` },
-    })
+    const t = token.get()
+    const headers: Record<string, string> = {}
+    if (t) headers.Authorization = `Bearer ${t}`
+    const resp = await fetch(`${BASE}${path}`, { headers })
+    if (resp.status === 401 && t) {
+      token.clear()
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+      throw new ApiError(401, 'Session expired. Please sign in again.')
+    }
     if (!resp.ok) throw new ApiError(resp.status, 'Export failed')
     const blob = await resp.blob()
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
     a.download = filename
+    document.body.appendChild(a)
     a.click()
-    URL.revokeObjectURL(url)
+    a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
   },
 
   // ── memory athlete / champion methods (§Features 4, 5, & 6) ─────────────
@@ -749,7 +763,12 @@ export const api = {
     term: string,
     context?: string | null,
     cardId?: string | null,
-    options?: { deckName?: string | null; thematicNature?: string | null; model?: string | null },
+    options?: {
+      deckName?: string | null
+      thematicNature?: string | null
+      model?: string | null
+      signal?: AbortSignal
+    },
   ) =>
     post<LexiconEntry>(
       '/api/lexicon/lookup',
@@ -761,7 +780,10 @@ export const api = {
         thematic_nature: options?.thematicNature,
         model: options?.model ?? undefined,
       },
-      { trace: { operation: 'Lexicon Lookup', model: options?.model ?? null } },
+      {
+        signal: options?.signal,
+        trace: { operation: 'Lexicon Lookup', model: options?.model ?? null },
+      },
     ),
   getRecentLexicon: () => request<RecentLexiconItem[]>('/api/lexicon/recent'),
   syncStatus: () => request<SyncStatus>('/api/sync/status'),
@@ -832,6 +854,33 @@ export const api = {
   // ── real-time Antigravity IDE bridge ─────────────────────────────────────
   syncIdeContext: (payload: IdeContextSyncPayload) =>
     put<{ status: string; updated_at: string }>('/api/ide/context', payload),
+
+  // ── local Neovim (nvim.exe) handoff ──────────────────────────────────────
+  neovimStatus: () =>
+    request<{
+      available: boolean
+      executable: string | null
+      version: string | null
+      active_sessions: number
+    }>('/api/ide/neovim/status'),
+  openInNeovim: (body: { code: string; language?: string; title?: string | null }) =>
+    post<{
+      session_id: string
+      file_path: string
+      opened_with: string
+      language: string
+    }>('/api/ide/neovim/open', body),
+  syncFromNeovim: (sessionId: string) =>
+    request<{
+      session_id: string
+      code: string
+      file_path: string
+      language: string
+      mtime: number
+      updated_at: string
+    }>(`/api/ide/neovim/sessions/${sessionId}`),
+  closeNeovimSession: (sessionId: string) =>
+    request<{ closed: boolean }>(`/api/ide/neovim/sessions/${sessionId}`, { method: 'DELETE' }),
 }
 
 /** Fresh id for one attempt at a card (see `confirmReview`). */
@@ -847,69 +896,95 @@ const WS_POLICY_VIOLATION = 1008
 const WS_RETRY_MIN_MS = 2_000
 const WS_RETRY_MAX_MS = 60_000
 
-export function createSyncSocket(onMessage: (event: SyncEvent) => void): () => void {
-  if (!token.get()) return () => {}
+const syncListeners = new Set<(event: SyncEvent) => void>()
+let sharedWs: WebSocket | null = null
+let sharedPingInterval: ReturnType<typeof setInterval> | null = null
+let sharedReconnectTimeout: ReturnType<typeof setTimeout> | null = null
+let sharedRetryDelay = WS_RETRY_MIN_MS
 
-  let ws: WebSocket | null = null
-  let pingInterval: ReturnType<typeof setInterval> | null = null
-  let reconnectTimeout: ReturnType<typeof setTimeout> | null = null
-  let retryDelay = WS_RETRY_MIN_MS
-  let disposed = false
+function teardownSharedSyncSocket() {
+  if (sharedPingInterval) {
+    clearInterval(sharedPingInterval)
+    sharedPingInterval = null
+  }
+  if (sharedReconnectTimeout) {
+    clearTimeout(sharedReconnectTimeout)
+    sharedReconnectTimeout = null
+  }
+  if (sharedWs) {
+    const closing = sharedWs
+    sharedWs = null
+    closing.onclose = null
+    closing.close()
+  }
+  sharedRetryDelay = WS_RETRY_MIN_MS
+}
 
-  function connect() {
-    if (disposed) return
-    // Read at connect time: the token can be replaced while the page is open
-    // (password change, "sign out everywhere").
-    const current = token.get()
-    if (!current) return
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const wsBase = BASE ? BASE.replace(/^http/, 'ws') : `${protocol}//${window.location.host}`
-    const socket = new WebSocket(`${wsBase}/api/sync/ws`)
-    ws = socket
+function connectSharedSyncSocket() {
+  if (syncListeners.size === 0 || sharedWs) return
+  // Read at connect time: the token can be replaced while the page is open
+  // (password change, "sign out everywhere").
+  const current = token.get()
+  if (!current) return
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const wsBase = BASE ? BASE.replace(/^http/, 'ws') : `${protocol}//${window.location.host}`
+  const socket = new WebSocket(`${wsBase}/api/sync/ws`)
+  sharedWs = socket
 
-    socket.onopen = () => {
-      // The token goes in the first frame, not the URL: URLs are written to
-      // server and proxy access logs.
-      socket.send(JSON.stringify({ type: 'AUTH', token: current }))
-      pingInterval = setInterval(() => {
-        if (socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify({ type: 'PING' }))
-        }
-      }, 25000)
-    }
-
-    socket.onmessage = (e) => {
-      try {
-        const parsed = JSON.parse(e.data) as SyncEvent
-        if (parsed.type === 'CONNECTED') retryDelay = WS_RETRY_MIN_MS
-        onMessage(parsed)
-      } catch (err) {
-        console.debug('Failed to parse WS sync event', err)
+  socket.onopen = () => {
+    // The token goes in the first frame, not the URL: URLs are written to
+    // server and proxy access logs.
+    socket.send(JSON.stringify({ type: 'AUTH', token: current }))
+    sharedPingInterval = setInterval(() => {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'PING' }))
       }
-    }
+    }, 25000)
+  }
 
-    socket.onclose = (e) => {
-      if (pingInterval) clearInterval(pingInterval)
-      pingInterval = null
-      if (disposed) return
-      // The server refused the token. Retrying with the same one can only be
-      // refused again; a new sign-in creates a new socket.
-      if (e.code === WS_POLICY_VIOLATION) return
-      reconnectTimeout = setTimeout(connect, retryDelay)
-      retryDelay = Math.min(WS_RETRY_MAX_MS, retryDelay * 2)
-    }
-
-    socket.onerror = () => {
-      socket.close()
+  socket.onmessage = (e) => {
+    try {
+      const parsed = JSON.parse(e.data) as SyncEvent
+      if (parsed.type === 'CONNECTED') sharedRetryDelay = WS_RETRY_MIN_MS
+      for (const listener of Array.from(syncListeners)) {
+        listener(parsed)
+      }
+    } catch (err) {
+      console.debug('Failed to parse WS sync event', err)
     }
   }
 
-  connect()
+  socket.onclose = (e) => {
+    if (sharedPingInterval) {
+      clearInterval(sharedPingInterval)
+      sharedPingInterval = null
+    }
+    if (sharedWs === socket) sharedWs = null
+    if (syncListeners.size === 0) return
+    // The server refused the token. Retrying with the same one can only be
+    // refused again; a new sign-in creates a new socket.
+    if (e.code === WS_POLICY_VIOLATION) return
+    sharedReconnectTimeout = setTimeout(() => {
+      sharedReconnectTimeout = null
+      connectSharedSyncSocket()
+    }, sharedRetryDelay)
+    sharedRetryDelay = Math.min(WS_RETRY_MAX_MS, sharedRetryDelay * 2)
+  }
+
+  socket.onerror = () => {
+    socket.close()
+  }
+}
+
+export function createSyncSocket(onMessage: (event: SyncEvent) => void): () => void {
+  if (!token.get()) return () => {}
+  syncListeners.add(onMessage)
+  connectSharedSyncSocket()
 
   return () => {
-    disposed = true
-    if (pingInterval) clearInterval(pingInterval)
-    if (reconnectTimeout) clearTimeout(reconnectTimeout)
-    if (ws) ws.close()
+    syncListeners.delete(onMessage)
+    if (syncListeners.size === 0) {
+      teardownSharedSyncSocket()
+    }
   }
 }

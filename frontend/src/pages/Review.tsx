@@ -1,5 +1,5 @@
 import { dialogs } from '../components/dialogs'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, newReviewAttemptId } from '../api/client'
@@ -9,13 +9,11 @@ import type {
   DeckDocMessage,
   Grade,
   Lesson,
-  PretestPredictionResponse,
   QueueItem,
   RunCodeResponse,
   SessionSummary,
   SocraticLineHintResponse,
   SocraticTurn,
-  SpreadingActivationNode,
   StuckAlert,
   SubmitAnswerResponse,
 } from '../api/types'
@@ -54,10 +52,11 @@ import {
 } from '../hooks/useWorkbenchLayout'
 import { hiddenPanels, useHiddenPanels } from '../hooks/useHiddenPanels'
 import { useVimiumMode } from '../hooks/useVimiumMode'
+import { useVimMode } from '../hooks/useVimMode'
+import { getVimMode } from '../utils/vimMode'
 import { useBlitzSprint } from '../hooks/useBlitzSprint'
 import { useIdeBridgeSync } from '../hooks/useIdeBridgeSync'
-import DeckCardsViewer from '../components/DeckCardsViewer'
-import SavedCardsDrawer from '../components/SavedCardsDrawer'
+import { useReviewNeuro } from '../hooks/useReviewNeuro'
 import { type SavedCardDraft, saveDraft, removeDraft, getDraftForCard, getSavedDraftsCount } from '../utils/savedCardDrafts'
 import { getAllCardsRunProgress, saveAllCardsRunProgress, clearAllCardsRunProgress } from '../utils/allCardsRunStorage'
 import { isCodeCard as checkIsCodeCard, extractCleanCode } from '../utils/codeUtils'
@@ -66,12 +65,19 @@ import { StuckBanner, BreakOverlay, SocraticGuide, ExtractCard, BlitzScorecardMo
 import { LessonGate, ReferenceReadings, RevealedLesson, ThematicDocumentationCard, PrimerDrawer } from './review/LessonGate'
 import { VramConstraintPrompt, DiscreteModelSelector } from './review/ModelControls'
 import { LiveGradingStatusStrip, LlmErrorDiagnosticBanner } from './review/LlmActivityBanner'
-import { LlmDiagnosticsModal } from '../components/LlmDiagnosticsModal'
 import { useLlmTraces } from '../utils/llmDiagnostics'
 import { GradeReasoning, OverlookedAnalysisCard } from './review/Feedback'
 import { AnswerDiscussion } from './review/AnswerDiscussion'
 import { SessionHeader } from './review/SessionHeader'
 import { useReviewDeckViewer } from './review/useReviewDeckViewer'
+
+const DeckCardsViewer = lazy(() => import('../components/DeckCardsViewer'))
+const SavedCardsDrawer = lazy(() => import('../components/SavedCardsDrawer'))
+const LlmDiagnosticsModal = lazy(() =>
+  import('../components/LlmDiagnosticsModal').then((m) => ({
+    default: m.LlmDiagnosticsModal,
+  })),
+)
 import {
   advancePersistQueue,
   buildChronologicalPersistQueue,
@@ -95,6 +101,7 @@ export default function Review() {
   const { user, refresh } = useAuth()
   const { config: wsConfig, applyPreset, toggleReviewModule, setCustomizerOpen } = useWorkspace()
   const [vimiumMode] = useVimiumMode()
+  const [vimMode, , toggleVimMode] = useVimMode()
   const navigate = useNavigate()
   // `?branch=<node id>` restricts the session to one knowledge-tree branch.
   const [params, setParams] = useSearchParams()
@@ -123,7 +130,7 @@ export default function Review() {
     isAllowedGradingModel(user.grading_model) &&
     (canUseAntigravity || !isAntigravityModel(user.grading_model))
       ? user.grading_model
-      : 'qwen2.5-coder:3b',
+      : 'qwen3.5:4b',
   )
   const [installedModels, setInstalledModels] = useState<string[]>([])
   const gradingAbortRef = useRef<AbortController | null>(null)
@@ -497,6 +504,13 @@ export default function Review() {
     // Enable Escape, Alt+W, Alt+P to dock back, Alt+O to toggle problem statement
     popup.document.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        const target = e.target as HTMLElement | null
+        const inVimEditor =
+          getVimMode() &&
+          Boolean(target && target.classList && target.classList.contains('code-editor-textarea'))
+        if (inVimEditor || e.defaultPrevented) {
+          return
+        }
         e.preventDefault()
         handleDockBackIde()
       } else if (e.altKey && (e.code === 'KeyW' || e.code === 'KeyP')) {
@@ -505,6 +519,9 @@ export default function Review() {
       } else if (e.altKey && e.code === 'KeyO') {
         e.preventDefault()
         setPopoutShowProblem((prev) => !prev)
+      } else if (e.altKey && e.code === 'KeyV') {
+        e.preventDefault()
+        toggleVimMode()
       }
     })
 
@@ -513,7 +530,7 @@ export default function Review() {
       setPopoutShowLexicon(true)
     }
     setIsIdePoppedOut(true)
-  }, [handleDockBackIde, layoutMode, item?.title, item?.deck_name, item?.lexicon_glosses?.length])
+  }, [handleDockBackIde, layoutMode, item?.title, item?.deck_name, item?.lexicon_glosses?.length, toggleVimMode])
 
   // Clean up popup window on unmount or main window unload
   useEffect(() => {
@@ -745,117 +762,38 @@ export default function Review() {
   }, [])
 
   // ── Neuroscience Enhancements State ─────────────────────────────────────────
-  const [showMnemonic, setShowMnemonic] = useState(false)
-  const [mnemonicLoading, setMnemonicLoading] = useState(false)
-  const [mnemonicText, setMnemonicText] = useState<string | null>(null)
-
-  const [mutatedPrompt, setMutatedPrompt] = useState<string | null>(null)
-  const [mutationType, setMutationType] = useState<string>('counterfactual')
-  const [mutationLoading, setMutationLoading] = useState(false)
-
-  const [showAssociative, setShowAssociative] = useState(false)
-  const [associativeLoading, setAssociativeLoading] = useState(false)
-  const [relatedNodes, setRelatedNodes] = useState<SpreadingActivationNode[]>([])
-
-  const [showPretest, setShowPretest] = useState(false)
-  const [pretestPrediction, setPretestPrediction] = useState('')
-  const [pretestConfidence, setPretestConfidence] = useState(2)
-  const [pretestResult, setPretestResult] = useState<PretestPredictionResponse | null>(null)
-  const [pretestSubmitting, setPretestSubmitting] = useState(false)
-
-  useEffect(() => {
-    setShowMnemonic(false)
-    setMnemonicText(item?.mnemonic_vignette || null)
-    setMutatedPrompt(null)
-    setShowAssociative(false)
-    setRelatedNodes([])
-    setPretestPrediction('')
-    setPretestResult(null)
-    if (user?.enable_prediction_mode && item?.state === 'new') {
-      setShowPretest(true)
-    } else {
-      setShowPretest(false)
-    }
-  }, [item?.id, user?.enable_prediction_mode])
-
-  const handleToggleMnemonic = async () => {
-    if (showMnemonic) {
-      setShowMnemonic(false)
-      return
-    }
-    setShowMnemonic(true)
-    if (!mnemonicText && item?.id) {
-      setMnemonicLoading(true)
-      try {
-        const res = await api.generateMnemonic(item.id)
-        setMnemonicText(res.mnemonic_vignette)
-      } catch (err) {
-        console.error('Failed to generate mnemonic:', err)
-      } finally {
-        setMnemonicLoading(false)
-      }
-    }
-  }
-
-  const handleRegenerateMnemonic = async () => {
-    if (!item?.id) return
-    setMnemonicLoading(true)
-    try {
-      const res = await api.generateMnemonic(item.id)
-      setMnemonicText(res.mnemonic_vignette)
-    } catch (err) {
-      console.error('Failed to regenerate mnemonic:', err)
-    } finally {
-      setMnemonicLoading(false)
-    }
-  }
-
-  const handleMutatePrompt = async (mType?: string) => {
-    if (!item?.id) return
-    const targetType = mType || mutationType
-    setMutationLoading(true)
-    try {
-      const res = await api.mutatePrompt(item.id, targetType)
-      setMutatedPrompt(res.mutated_prompt)
-      setMutationType(targetType)
-    } catch (err) {
-      console.error('Failed to mutate prompt:', err)
-    } finally {
-      setMutationLoading(false)
-    }
-  }
-
-  const handleToggleAssociative = async () => {
-    if (showAssociative) {
-      setShowAssociative(false)
-      return
-    }
-    setShowAssociative(true)
-    if (relatedNodes.length === 0 && item?.id) {
-      setAssociativeLoading(true)
-      try {
-        const res = await api.getRelatedCards(item.id)
-        setRelatedNodes(res.activated_nodes)
-      } catch (err) {
-        console.error('Failed to get related cards:', err)
-      } finally {
-        setAssociativeLoading(false)
-      }
-    }
-  }
-
-  const handleSubmitPretest = async () => {
-    if (!item?.id || !pretestPrediction.trim()) return
-    setPretestSubmitting(true)
-    try {
-      const res = await api.submitPrediction(item.id, pretestPrediction.trim(), pretestConfidence)
-      setPretestResult(res)
-    } catch (err) {
-      console.error('Failed to submit pretest prediction:', err)
-    } finally {
-      setPretestSubmitting(false)
-    }
-  }
+  const {
+    showMnemonic,
+    setShowMnemonic,
+    mnemonicLoading,
+    mnemonicText,
+    mutatedPrompt,
+    setMutatedPrompt,
+    mutationType,
+    mutationLoading,
+    showAssociative,
+    setShowAssociative,
+    associativeLoading,
+    relatedNodes,
+    showPretest,
+    setShowPretest,
+    pretestPrediction,
+    setPretestPrediction,
+    pretestConfidence,
+    setPretestConfidence,
+    pretestResult,
+    pretestSubmitting,
+    handleToggleMnemonic,
+    handleRegenerateMnemonic,
+    handleMutatePrompt,
+    handleToggleAssociative,
+    handleSubmitPretest,
+  } = useReviewNeuro({
+    itemId: item?.id,
+    itemState: item?.state,
+    itemMnemonicVignette: item?.mnemonic_vignette,
+    enablePredictionMode: user?.enable_prediction_mode,
+  })
 
   useEffect(() => {
     if (!item) {
@@ -1062,7 +1000,7 @@ export default function Review() {
         setLoading(false)
       }
     },
-    [allDecks, initCardState, setParams],
+    [allDecks, initCardState, runOrderParam, setParams],
   )
 
   const handleJumpToCard = useCallback(
@@ -1217,7 +1155,7 @@ export default function Review() {
         setLoading(false)
       }
     },
-    [allDecks, initCardState, setParams],
+    [allDecks, initCardState, runOrderParam, setParams],
   )
 
   const exitAllCardsRun = useCallback(() => {
@@ -1657,10 +1595,11 @@ export default function Review() {
     if (guideHistory.length === 0) void askGuide('')
   }
 
-  async function askAboutAnswer(questionText: string) {
+  async function askAboutAnswer(questionText: string, opts?: { allowMemoryEdit?: boolean }) {
     if (!item || item.kind !== 'card') return
     const trimmed = questionText.trim()
     if (!trimmed) return
+    const allowMemoryEdit = Boolean(opts?.allowMemoryEdit)
 
     if (discussAbortRef.current) {
       discussAbortRef.current.abort()
@@ -1672,7 +1611,10 @@ export default function Review() {
       discussHistory.length === 0 && result?.socratic_followup?.trim()
         ? [{ role: 'assistant' as const, text: result.socratic_followup.trim() }]
         : discussHistory
-    setDiscussHistory([...baseHistory, { role: 'student', text: trimmed }])
+    setDiscussHistory([
+      ...baseHistory,
+      { role: 'student', text: trimmed, memory_edit_allowed: allowMemoryEdit || undefined },
+    ])
     if (discussInput.trim() === trimmed) {
       setDiscussInput('')
     }
@@ -1682,7 +1624,7 @@ export default function Review() {
     try {
       const resp = await api.discussAnswer(item.id, {
         question: trimmed,
-        history: baseHistory,
+        history: baseHistory.map(({ role, text }) => ({ role, text })),
         user_answer: answer,
         test_code: isCurrentCodeCard && testCode.trim() ? testCode : undefined,
         execution_summary: isCurrentCodeCard ? formatExecutionSummary(codeRunResult) ?? undefined : undefined,
@@ -1701,6 +1643,7 @@ export default function Review() {
             }
           : undefined,
         model: activeModel || result?.model_used || user?.grading_model || undefined,
+        allow_memory_edit: allowMemoryEdit,
         signal: controller.signal,
       })
       if (controller.signal.aborted) return
@@ -1708,7 +1651,30 @@ export default function Review() {
         setDiscussError(resp.degraded_reason || 'Answer discussion is unavailable.')
         return
       }
-      setDiscussHistory((prev) => [...prev, { role: 'assistant', text: resp.reply }])
+      if (resp.memory_current && (resp.memory_updates?.length ?? 0) > 0) {
+        const nextMem = resp.memory_current
+        setItem((prev) => {
+          if (!prev || prev.id !== item.id) return prev
+          return {
+            ...prev,
+            active_weaknesses: nextMem.active_weaknesses,
+            mnemonic_vignette: nextMem.mnemonic_vignette ?? null,
+            card_documentation: nextMem.documentation ?? prev.card_documentation,
+            failure_reminder: null,
+          }
+        })
+      }
+      setDiscussHistory((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: resp.reply,
+          memory_edit_allowed: resp.memory_edit_allowed || undefined,
+          memory_updates: resp.memory_updates && resp.memory_updates.length > 0 ? resp.memory_updates : undefined,
+          memory_previous: resp.memory_previous ?? null,
+          memory_current: resp.memory_current ?? null,
+        },
+      ])
     } catch (err: any) {
       if (controller.signal.aborted || err?.name === 'AbortError') return
       setDiscussError(err instanceof Error ? err.message : String(err))
@@ -1716,6 +1682,31 @@ export default function Review() {
       if (!controller.signal.aborted) {
         setDiscussLoading(false)
       }
+    }
+  }
+
+  async function handleUndoMemoryEdit(
+    turnIndex: number,
+    previous: import('../api/types').CardMemorySnapshot,
+  ) {
+    if (!item || item.kind !== 'card') return
+    try {
+      const restored = await api.restoreCardMemory(item.id, previous)
+      setItem((prev) => {
+        if (!prev || prev.id !== item.id) return prev
+        return {
+          ...prev,
+          active_weaknesses: restored.active_weaknesses,
+          mnemonic_vignette: restored.mnemonic_vignette ?? null,
+          card_documentation: restored.documentation ?? null,
+          failure_reminder: null,
+        }
+      })
+      setDiscussHistory((prev) =>
+        prev.map((turn, idx) => (idx === turnIndex ? { ...turn, memory_reverted: true } : turn)),
+      )
+    } catch (err: any) {
+      setDiscussError(err instanceof Error ? err.message : 'Failed to undo card memory edit.')
     }
   }
 
@@ -1987,6 +1978,7 @@ export default function Review() {
     allCardsRunCards,
     allCardsRunDeckId,
     allCardsRunDeckName,
+    allCardsRunOrder,
     persistActive,
     persistPendingQueue,
     persistCards,
@@ -2027,15 +2019,20 @@ export default function Review() {
     setLastOutcome('Card reset for immediate retry (unrecorded attempt).')
   }, [item, initCardState])
 
+  const confirmRef = useRef<typeof confirm | null>(null)
+  useEffect(() => {
+    confirmRef.current = confirm
+  })
+
   const handleRecordAndRetry = useCallback(
     (gradeOverride?: Grade) => {
       const g =
         gradeOverride ||
         (result && !result.degraded_to_manual ? result.suggested_grade : 'hard') ||
         'hard'
-      void confirm(g, { retryImmediately: true, forceRecord: true })
+      void confirmRef.current?.(g, { retryImmediately: true, forceRecord: true })
     },
-    [confirm, result],
+    [result],
   )
 
   const handleRetryPreviousCard = useCallback(() => {
@@ -2271,6 +2268,10 @@ export default function Review() {
         } else if (isCurrentCodeCard) {
           handlePopOutIde()
         }
+      }
+      if (altKey('KeyV') && isCurrentCodeCard) {
+        e.preventDefault()
+        toggleVimMode()
       }
       if (!revealed && (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) && !isEditorTyping) {
         e.preventDefault()
@@ -3471,6 +3472,24 @@ export default function Review() {
                         variant="compact"
                       />
                     )}
+                    <button
+                      type="button"
+                      onClick={toggleVimMode}
+                      aria-pressed={vimMode}
+                      className={`px-2 py-0.5 text-xs font-medium rounded border shadow-sm flex items-center gap-1 transition cursor-pointer shrink-0 ${
+                        vimMode
+                          ? 'bg-[#2cbb5d]/20 hover:bg-[#2cbb5d]/30 text-emerald-200 border-[#2cbb5d]/60 ring-1 ring-[#2cbb5d]/30'
+                          : 'bg-[#161616] hover:bg-[#222] text-emerald-400/90 hover:text-emerald-300 border-emerald-500/30'
+                      }`}
+                      title={
+                        vimMode
+                          ? 'Neovim/Vim mode is ON — click to turn off (Alt+V)'
+                          : 'Toggle Neovim/Vim modal practice mode in the IDE (Alt+V)'
+                      }
+                    >
+                      <span className="font-mono font-bold">v</span>
+                      <span>{vimMode ? 'Neovim: ON' : 'Neovim'}</span>
+                    </button>
                     {!inPopout && (
                       <button
                         type="button"
@@ -4179,6 +4198,25 @@ export default function Review() {
                   {item?.lexicon_glosses?.length}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleVimMode}
+              aria-pressed={vimMode}
+              className={`px-2.5 py-1 text-xs font-medium rounded transition flex items-center gap-1.5 cursor-pointer ${
+                vimMode
+                  ? 'bg-[#2cbb5d]/25 text-emerald-200 border border-[#2cbb5d]/60 shadow-sm'
+                  : 'bg-[#222] hover:bg-[#2a2a2a] text-slate-300 border border-slate-700'
+              }`}
+              title={
+                vimMode
+                  ? 'Neovim/Vim mode is ON — click to turn off (Alt+V)'
+                  : 'Toggle Neovim/Vim modal practice mode in the IDE (Alt+V)'
+              }
+            >
+              <span className="font-mono font-bold text-[#2cbb5d]">v</span>
+              <span>{vimMode ? 'Neovim: ON' : 'Neovim'}</span>
             </button>
 
             <button
@@ -5187,7 +5225,7 @@ export default function Review() {
                       activeModel={activeModel}
                       startedAt={gradingStartedAt}
                       gradeScopeLabel={
-                        isCurrentCodeCard ? 'Grading Solution + Tests (2 separate passes)' : null
+                        isCurrentCodeCard ? 'Grading Solution + Tests (1 pass, separate scores)' : null
                       }
                       onCancel={cancelGrading}
                       onInspect={() => openDiagnostics()}
@@ -5343,7 +5381,8 @@ export default function Review() {
                       codeLanguage={codeLanguage}
                       deckId={item.deck_or_source_id}
                       onInputChange={setDiscussInput}
-                      onAsk={(q) => void askAboutAnswer(q)}
+                      onAsk={(q, opts) => void askAboutAnswer(q, opts)}
+                      onUndoMemoryEdit={handleUndoMemoryEdit}
                       onClear={() => {
                         setDiscussHistory([])
                         setDiscussError(null)
@@ -7194,7 +7233,7 @@ export default function Review() {
                     activeModel={activeModel}
                     startedAt={gradingStartedAt}
                     gradeScopeLabel={
-                      isCurrentCodeCard ? 'Grading Solution + Tests (2 separate passes)' : null
+                      isCurrentCodeCard ? 'Grading Solution + Tests (1 pass, separate scores)' : null
                     }
                     onCancel={cancelGrading}
                     onInspect={() => openDiagnostics()}
@@ -7333,7 +7372,8 @@ export default function Review() {
                     codeLanguage={codeLanguage}
                     deckId={item.deck_or_source_id}
                     onInputChange={setDiscussInput}
-                    onAsk={(q) => void askAboutAnswer(q)}
+                    onAsk={(q, opts) => void askAboutAnswer(q, opts)}
+                    onUndoMemoryEdit={handleUndoMemoryEdit}
                     onClear={() => {
                       setDiscussHistory([])
                       setDiscussError(null)
@@ -7598,38 +7638,50 @@ export default function Review() {
         />
       )}
 
-      <DeckCardsViewer
-        isOpen={deckViewerOpen}
-        onClose={closeDeckViewer}
-        deckId={
-          lastStudiedDeckId ||
-          item?.deck_or_source_id ||
-          deckParam ||
-          persistDeckId ||
-          allDecks.find((d) => d.card_count > 0)?.id ||
-          null
-        }
-        deckName={item?.deck_name || persistDeckName || null}
-        currentCardId={lastStudiedCardId || item?.id || null}
-        onSelectCard={handleJumpToCard}
-        codeLanguage={codeLanguage}
-        allDecks={allDecks}
-      />
+      {deckViewerOpen && (
+        <Suspense fallback={null}>
+          <DeckCardsViewer
+            isOpen={deckViewerOpen}
+            onClose={closeDeckViewer}
+            deckId={
+              lastStudiedDeckId ||
+              item?.deck_or_source_id ||
+              deckParam ||
+              persistDeckId ||
+              allDecks.find((d) => d.card_count > 0)?.id ||
+              null
+            }
+            deckName={item?.deck_name || persistDeckName || null}
+            currentCardId={lastStudiedCardId || item?.id || null}
+            onSelectCard={handleJumpToCard}
+            codeLanguage={codeLanguage}
+            allDecks={allDecks}
+          />
+        </Suspense>
+      )}
 
-      <SavedCardsDrawer
-        isOpen={savedDrawerOpen}
-        onClose={() => setSavedDrawerOpen(false)}
-        onResumeCard={handleResumeSavedDraft}
-        currentCardId={item?.id || null}
-      />
+      {savedDrawerOpen && (
+        <Suspense fallback={null}>
+          <SavedCardsDrawer
+            isOpen={savedDrawerOpen}
+            onClose={() => setSavedDrawerOpen(false)}
+            onResumeCard={handleResumeSavedDraft}
+            currentCardId={item?.id || null}
+          />
+        </Suspense>
+      )}
 
-      <LlmDiagnosticsModal
-        isOpen={diagnosticsOpen}
-        onClose={() => setDiagnosticsOpen(false)}
-        activeModel={activeModel}
-        initialFocusTraceId={diagnosticsTraceId}
-        onSelectModel={(m) => void handleSwitchModel(m)}
-      />
+      {diagnosticsOpen && (
+        <Suspense fallback={null}>
+          <LlmDiagnosticsModal
+            isOpen={diagnosticsOpen}
+            onClose={() => setDiagnosticsOpen(false)}
+            activeModel={activeModel}
+            initialFocusTraceId={diagnosticsTraceId}
+            onSelectModel={(m) => void handleSwitchModel(m)}
+          />
+        </Suspense>
+      )}
 
     </div>
   )

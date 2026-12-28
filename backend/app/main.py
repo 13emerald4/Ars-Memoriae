@@ -6,9 +6,7 @@ import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-mimetypes.add_type("text/vtt", ".vtt")
-
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse
@@ -17,6 +15,7 @@ from app.core import security
 from app.core.config import settings
 from app.db import engine
 from app.jobs import scheduler
+from app.models import User
 from app.routers import (
     auth,
     code_practice,
@@ -41,12 +40,14 @@ from app.routers import (
     tree,
     tutor,
 )
+from app.routers.deps import full_session_user
 from app.services import (
     plugins,
     queue_service,  # noqa: F401
     rendering,  # noqa: F401 — registers the §12 seams
 )
 
+mimetypes.add_type("text/vtt", ".vtt")
 logging.basicConfig(level=logging.INFO)
 
 
@@ -101,6 +102,9 @@ async def lifespan(app: FastAPI):
         scheduler.start()
     yield
     scheduler.shutdown()
+    from app.services.llm_client import close_shared_http_clients
+
+    await close_shared_http_clients()
     await engine.dispose()
 
 
@@ -171,7 +175,7 @@ app.mount("/media", StaticFiles(directory=settings.media_root), name="media")
 
 
 @app.get("/api/plugins")
-async def list_plugins() -> dict:
+async def list_plugins(_user: User = Depends(full_session_user)) -> dict:
     """What the §12 plugin loader picked up, including anything that failed."""
     from app.services import registry
 

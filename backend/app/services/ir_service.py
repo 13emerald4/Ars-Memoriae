@@ -40,18 +40,12 @@ MAX_REDIRECTS = 5
 FETCH_TIMEOUT = 20
 
 
-async def assert_fetchable(url: str) -> None:
+async def assert_fetchable(url: str) -> str | None:
     """Reject URLs that would make the server talk to itself or its neighbours.
 
-    ``POST /api/sources`` lets any authenticated user choose a URL the *server*
-    then fetches, which is a server-side request forgery primitive unless the
-    destination is constrained: cloud metadata endpoints (169.254.169.254) hand
-    out credentials, and container-internal services (postgres:5432, the app's
-    own API) are reachable by name from inside the network.
-
-    So every hostname is resolved and every resulting address must be publicly
-    routable. Operators who *want* intranet fetching can set
-    URL_FETCH_ALLOW_PRIVATE=1.
+    Returns the first validated public IP address (as a string) so callers can
+    pin the outbound TCP connection to that exact IP and prevent DNS-rebinding
+    (TOCTOU) attacks. Returns None if ``URL_FETCH_ALLOW_PRIVATE=1``.
     """
     if not settings.url_fetch_enabled:
         raise FetchError("URL fetching is disabled on this instance; paste the text instead")
@@ -64,7 +58,7 @@ async def assert_fetchable(url: str) -> None:
         raise FetchError("URL has no host")
 
     if settings.url_fetch_allow_private:
-        return
+        return None
 
     try:
         infos = await asyncio.to_thread(
@@ -74,12 +68,45 @@ async def assert_fetchable(url: str) -> None:
     except socket.gaierror as exc:
         raise FetchError(f"could not resolve {host}") from exc
 
+    first_ip: str | None = None
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if not ip.is_global or ip.is_multicast:
             raise FetchError(
                 f"refusing to fetch {host} — it resolves to the non-public address {ip}"
             )
+        if first_ip is None:
+            first_ip = str(ip)
+    return first_ip
+
+
+def _build_pinned_transport(pinned_hosts: dict[str, str]) -> httpx.AsyncHTTPTransport:
+    """Build an AsyncHTTPTransport whose TCP dials use pre-validated IPs (no second DNS lookup)."""
+    import httpcore._backends.anyio as _anyio_backend
+
+    class _PinnedNetworkBackend(_anyio_backend.AnyIOBackend):
+        async def connect_tcp(
+            self,
+            host: str,
+            port: int,
+            timeout: float | None = None,
+            local_address: str | None = None,
+            socket_options=None,
+        ):
+            target = pinned_hosts.get(host.lower(), host)
+            return await super().connect_tcp(
+                target,
+                port,
+                timeout=timeout,
+                local_address=local_address,
+                socket_options=socket_options,
+            )
+
+    transport = httpx.AsyncHTTPTransport()
+    pool = getattr(transport, "_pool", None)
+    if pool is not None and hasattr(pool, "_network_backend"):
+        pool._network_backend = _PinnedNetworkBackend()
+    return transport
 
 
 async def fetch_url(url: str) -> tuple[str, str]:
@@ -87,14 +114,21 @@ async def fetch_url(url: str) -> tuple[str, str]:
 
     Redirects are followed by hand so that *every hop* is re-validated: a
     public URL that 302s to the metadata endpoint would otherwise walk straight
-    past a check on the original URL. The body is streamed with a hard cap so a
-    huge response can't exhaust memory.
+    past a check on the original URL. Resolved IPs are pinned per host on the
+    underlying TCP backend to prevent DNS-rebinding TOCTOU bypasses.
     """
     current = url
+    pinned_hosts: dict[str, str] = {}
+    client_kwargs: dict = {"follow_redirects": False, "timeout": FETCH_TIMEOUT, "trust_env": False}
+    if hasattr(httpx, "AsyncHTTPTransport"):
+        client_kwargs["transport"] = _build_pinned_transport(pinned_hosts)
     try:
-        async with httpx.AsyncClient(follow_redirects=False, timeout=FETCH_TIMEOUT) as client:
+        async with httpx.AsyncClient(**client_kwargs) as client:
             for _ in range(MAX_REDIRECTS + 1):
-                await assert_fetchable(current)
+                pinned_ip = await assert_fetchable(current)
+                parsed_cur = urlparse(current)
+                if pinned_ip and parsed_cur.hostname:
+                    pinned_hosts[parsed_cur.hostname.lower()] = pinned_ip
                 async with client.stream(
                     "GET", current, headers={"User-Agent": "memorization-app/0.1"}
                 ) as resp:
@@ -122,7 +156,7 @@ async def fetch_url(url: str) -> tuple[str, str]:
                 raise FetchError(f"more than {MAX_REDIRECTS} redirects")
     except httpx.HTTPError as exc:
         raise FetchError(str(exc)) from exc
-    return extract_readable(html, fallback_title=url)
+    return await asyncio.to_thread(extract_readable, html, fallback_title=url)
 
 
 def extract_readable(html: str, fallback_title: str = "Untitled") -> tuple[str, str]:

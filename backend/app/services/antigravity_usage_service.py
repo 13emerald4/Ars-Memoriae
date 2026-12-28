@@ -48,7 +48,9 @@ _POOL_BASELINES: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
 _LOOP_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
     weakref.WeakKeyDictionary()
 )
-_PENDING_QUOTA_TASKS: set[asyncio.Task[Any]] = set()
+_PENDING_QUOTA_TASKS: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, set[asyncio.Task[Any]]
+] = weakref.WeakKeyDictionary()
 
 
 def _get_loop_lock() -> asyncio.Lock:
@@ -131,7 +133,7 @@ def extract_agy_envelope_usage(
         try:
             dur_sec = float(envelope["duration_seconds"])
             if dur_sec > 0:
-                duration_ms = max(1, int(round(dur_sec * 1000.0)))
+                duration_ms = max(1, round(dur_sec * 1000.0))
         except (TypeError, ValueError):
             pass
 
@@ -311,7 +313,9 @@ async def _measure_and_update_quota_delta(
 
 async def flush_pending_quota_probes(timeout_sec: float = 6.0) -> None:
     """Wait briefly for any in-flight post-call quota probe tasks before reading telemetry."""
-    pending = [t for t in list(_PENDING_QUOTA_TASKS) if not t.done()]
+    loop = asyncio.get_running_loop()
+    loop_tasks = _PENDING_QUOTA_TASKS.get(loop)
+    pending = [t for t in list(loop_tasks or ()) if not t.done()]
     if not pending:
         return
     with contextlib.suppress(Exception):
@@ -366,6 +370,8 @@ async def record_antigravity_usage(
 
     if measure_quota_delta and row_id is not None and user_id is not None:
         try:
+            loop = asyncio.get_running_loop()
+            loop_tasks = _PENDING_QUOTA_TASKS.setdefault(loop, set())
             task = asyncio.create_task(
                 _measure_and_update_quota_delta(
                     row_id=row_id,
@@ -373,8 +379,8 @@ async def record_antigravity_usage(
                     pre_snapshot=pre_quota_snapshot,
                 )
             )
-            _PENDING_QUOTA_TASKS.add(task)
-            task.add_done_callback(_PENDING_QUOTA_TASKS.discard)
+            loop_tasks.add(task)
+            task.add_done_callback(loop_tasks.discard)
         except RuntimeError:
             pass
 
@@ -728,6 +734,7 @@ async def enrich_subscription_with_in_app_usage(
 
     ref_now = now or datetime.now(UTC)
 
+    pending_buckets: list[tuple[dict[str, Any], Any, Any, Any]] = []
     for grp in groups:
         pool = str(grp.get("pool") or _pool_for_group_name(str(grp.get("name") or "")))
         for bucket in grp.get("buckets") or []:
@@ -765,27 +772,52 @@ async def enrich_subscription_with_in_app_usage(
             except ValueError:
                 window_start = ref_now - span
 
-            stmt = select(
-                func.count(AntigravityUsageLog.id),
-                func.coalesce(func.sum(case((delta_col.is_not(None), 1), else_=0)), 0),
-                func.coalesce(func.sum(delta_col), 0.0),
-                func.coalesce(func.sum(AntigravityUsageLog.total_tokens), 0),
-            ).where(
-                AntigravityUsageLog.user_id == user_id,
+            # Attribute legacy NULL-pool rows exclusively to the primary gemini pool
+            # so they are never double-counted across both gemini and 3p buckets.
+            pool_cond = (
                 or_(
                     AntigravityUsageLog.quota_pool == pool,
                     AntigravityUsageLog.quota_pool.is_(None),
-                ),
-                or_(
-                    reset_col == str(reset_at),
-                    (reset_col.is_(None) & (AntigravityUsageLog.created_at >= window_start)),
-                ),
+                )
+                if pool == "gemini"
+                else (AntigravityUsageLog.quota_pool == pool)
             )
-            row = (await db.execute(stmt)).one_or_none()
-            calls = int(row[0] or 0) if row else 0
-            measured = int(row[1] or 0) if row else 0
-            raw_sum = float(row[2] or 0.0) if row else 0.0
-            tok_sum = int(row[3] or 0) if row else 0
+            reset_cond = or_(
+                reset_col == str(reset_at),
+                (reset_col.is_(None) & (AntigravityUsageLog.created_at >= window_start)),
+            )
+            pending_buckets.append((bucket, delta_col, pool_cond, reset_cond))
+
+    if pending_buckets:
+        columns: list[Any] = []
+        row_filters: list[Any] = []
+        for _bucket_item, delta_col, pool_cond, reset_cond in pending_buckets:
+            match = pool_cond & reset_cond
+            row_filters.append(match)
+            columns.extend(
+                [
+                    func.coalesce(func.sum(case((match, 1), else_=0)), 0),
+                    func.coalesce(
+                        func.sum(case((match & delta_col.is_not(None), 1), else_=0)), 0
+                    ),
+                    func.coalesce(func.sum(case((match, delta_col), else_=0.0)), 0.0),
+                    func.coalesce(
+                        func.sum(case((match, AntigravityUsageLog.total_tokens), else_=0)),
+                        0,
+                    ),
+                ]
+            )
+        stmt = select(*columns).where(
+            AntigravityUsageLog.user_id == user_id,
+            or_(*row_filters),
+        )
+        agg_row = (await db.execute(stmt)).one_or_none()
+        for idx, (bucket, _delta_col, _pool_cond, _reset_cond) in enumerate(pending_buckets):
+            base = idx * 4
+            calls = int(agg_row[base] or 0) if agg_row else 0
+            measured = int(agg_row[base + 1] or 0) if agg_row else 0
+            raw_sum = float(agg_row[base + 2] or 0.0) if agg_row else 0.0
+            tok_sum = int(agg_row[base + 3] or 0) if agg_row else 0
 
             # Never display in-app % higher than total account used %
             acct_used = float(bucket.get("used_fraction", 0.0)) * 100.0
@@ -890,7 +922,7 @@ async def summarize_antigravity_token_usage(
             "thinking_tokens": int(row[offset + 3] or 0),
             "cache_read_tokens": int(row[offset + 4] or 0),
             "total_tokens": int(row[offset + 5] or 0),
-            "avg_duration_ms": int(round(dur_sum / calls)) if calls > 0 else 0,
+            "avg_duration_ms": round(dur_sum / calls) if calls > 0 else 0,
             "quota_5h_delta_pct": round(float(row[offset + 7] or 0.0), 3),
             "quota_weekly_delta_pct": round(float(row[offset + 8] or 0.0), 3),
             "quota_measured_calls": int(row[offset + 9] or 0),
@@ -943,7 +975,7 @@ async def summarize_antigravity_token_usage(
                 "thinking_tokens": int(r[4] or 0),
                 "cache_read_tokens": int(r[5] or 0),
                 "total_tokens": int(r[6] or 0),
-                "avg_duration_ms": int(round(float(r[7] or 0))),
+                "avg_duration_ms": round(float(r[7] or 0)),
                 "last_used_at": last_iso,
                 "quota_5h_delta_pct": round(float(r[9] or 0.0), 3),
                 "quota_weekly_delta_pct": round(float(r[10] or 0.0), 3),

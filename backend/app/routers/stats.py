@@ -25,6 +25,7 @@ from app.models import (
     User,
 )
 from app.routers.deps import current_user, parse_uuid
+from app.routers.deps import owned_card as _owned_leech
 from app.schemas.analytics import LearningAnalyticsOut
 from app.schemas.core import LeechOut, StatsOut
 from app.services.learning_analytics_service import compute_learning_analytics
@@ -273,16 +274,26 @@ async def _leeches(db: AsyncSession, user: User) -> list[LeechOut]:
         )
     ).all()
 
+    card_ids = [c.id for c in cards]
+    latest_suggestions: dict[uuid.UUID, LeechSuggestion] = {}
+    if card_ids:
+        suggestions = (
+            await db.scalars(
+                select(LeechSuggestion)
+                .where(LeechSuggestion.card_id.in_(card_ids), LeechSuggestion.status == "pending")
+                .order_by(LeechSuggestion.created_at.desc())
+            )
+        ).all()
+        for s in suggestions:
+            if s.card_id not in latest_suggestions:
+                latest_suggestions[s.card_id] = s
+
     out: list[LeechOut] = []
     for card in cards:
         front, back = render(
             card.note.note_type.template_kind, card.note.field_values or {}, card.template_slot
         )
-        suggestion = await db.scalar(
-            select(LeechSuggestion)
-            .where(LeechSuggestion.card_id == card.id, LeechSuggestion.status == "pending")
-            .order_by(LeechSuggestion.created_at.desc())
-        )
+        suggestion = latest_suggestions.get(card.id)
         out.append(
             LeechOut(
                 card_id=str(card.id),
@@ -395,16 +406,6 @@ async def accept_leech_suggestion(
     suggestion.status = "accepted"
     await db.commit()
     return {"card_id": str(card.id), "applied": suggestion.kind, "cards_created": created}
-
-
-async def _owned_leech(db: AsyncSession, user: User, card_id: uuid.UUID) -> Card:
-    card = await db.get(Card, card_id)
-    if card is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    deck = await db.get(Deck, card.deck_id)
-    if deck is None or deck.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "card not found")
-    return card
 
 
 @router.get("/stats/learning-analytics", response_model=LearningAnalyticsOut)

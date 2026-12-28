@@ -34,7 +34,24 @@ export function newId(prefix = ''): string {
 }
 
 export function hashPassword(password: string): string {
-  return crypto.createHash('sha256').update(`ars-salt:${password}`).digest('hex')
+  const salt = crypto.randomBytes(16).toString('hex')
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex')
+  return `scrypt$${salt}$${derived}`
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  if (storedHash.startsWith('scrypt$')) {
+    const parts = storedHash.split('$')
+    if (parts.length !== 3) return false
+    const [, salt, expectedHex] = parts
+    const expectedBuf = Buffer.from(expectedHex, 'hex')
+    if (expectedBuf.length === 0) return false
+    const actualBuf = crypto.scryptSync(password, salt, expectedBuf.length)
+    return actualBuf.length === expectedBuf.length && crypto.timingSafeEqual(actualBuf, expectedBuf)
+  }
+  const legacyBuf = crypto.createHash('sha256').update(`ars-salt:${password}`).digest()
+  const storedBuf = Buffer.from(storedHash, 'hex')
+  return storedBuf.length === legacyBuf.length && crypto.timingSafeEqual(legacyBuf, storedBuf)
 }
 
 interface RawCatalogEntry {
@@ -74,7 +91,10 @@ export interface GuttagLexiconEntry {
 
 export class MemoryStore {
   users = new Map<string, UserRecord>()
-  tokens = new Map<string, { userId: string; tokenVersion: number; scope: 'full' | 'review' }>()
+  tokens = new Map<
+    string,
+    { userId: string; tokenVersion: number; scope: 'full' | 'review'; expiresAt: number }
+  >()
   decks = new Map<string, DeckRecord>()
   noteTypes = new Map<string, NoteTypeRecord>()
   cards = new Map<string, CardRecord>()
@@ -202,19 +222,35 @@ export class MemoryStore {
     }
   }
 
-  issueToken(user: UserRecord, scope: 'full' | 'review' = 'full'): string {
+  issueToken(user: UserRecord, scope: 'full' | 'review' = 'full', ttlMs?: number): string {
     const token = crypto.randomBytes(24).toString('hex')
-    this.tokens.set(token, { userId: user.id, tokenVersion: user.token_version, scope })
+    const defaultTtl = scope === 'review' ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000
+    const expiresAt = Date.now() + (ttlMs ?? defaultTtl)
+    if (this.tokens.size > 1000) {
+      const now = Date.now()
+      for (const [k, rec] of this.tokens.entries()) {
+        if (now > rec.expiresAt) this.tokens.delete(k)
+      }
+    }
+    this.tokens.set(token, { userId: user.id, tokenVersion: user.token_version, scope, expiresAt })
     return token
   }
 
-  getUserByToken(token: string | undefined): UserRecord | null {
+  getAuthContext(token: string | undefined): { user: UserRecord; scope: 'full' | 'review' } | null {
     if (!token) return null
     const rec = this.tokens.get(token)
     if (!rec) return null
+    if (Date.now() > rec.expiresAt) {
+      this.tokens.delete(token)
+      return null
+    }
     const user = this.users.get(rec.userId)
     if (!user || user.token_version !== rec.tokenVersion) return null
-    return user
+    return { user, scope: rec.scope }
+  }
+
+  getUserByToken(token: string | undefined): UserRecord | null {
+    return this.getAuthContext(token)?.user ?? null
   }
 
   findUserByEmail(email: string): UserRecord | undefined {

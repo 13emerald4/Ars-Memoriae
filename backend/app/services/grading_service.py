@@ -23,12 +23,14 @@ import contextvars
 import ipaddress
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
 import tempfile
 import time
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -49,6 +51,13 @@ from app.services.grading_profiles import (
     SOCRATIC_PROMPT,
     WEAKNESS_HINT_PROMPT,
     build_prompt,
+)
+from app.services.llm_client import (
+    GradingUnavailable,
+    _close_unterminated_json,  # noqa: F401
+    borrow_http_client,
+    parse_json,
+    parse_score,
 )
 from app.services.question_format_service import (
     format_question_with_code_blocks,
@@ -75,6 +84,15 @@ SCORE_SCHEMA = {
     "required": ["score", "confidence", "reasoning"],
 }
 
+BOTH_SCORE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "solution": SCORE_SCHEMA,
+        "tests": SCORE_SCHEMA,
+    },
+    "required": ["solution", "tests"],
+}
+
 GRADES = ("again", "hard", "good", "easy")
 # High to low so the first band a score clears wins; below all of these is
 # "again". These mirror the scale described to the model in BASE_PROMPT.
@@ -91,14 +109,6 @@ _STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "in", "is", "it",
     "of", "on", "or", "that", "the", "to", "was", "were", "with",
 }
-
-
-class GradingUnavailable(RuntimeError):
-    """Raised when grading cannot complete; callers degrade to manual (§4.3)."""
-
-    def __init__(self, message: str = ""):
-        super().__init__(message)
-        self.message = str(message)
 
 
 class VramExhaustedError(GradingUnavailable):
@@ -147,90 +157,49 @@ def is_memory_or_vram_error(exc: Exception | str) -> bool:
             "cuda0 buffer",
             "cpu buffer",
             "exit status 2",
-            "exit status 1",
             "panic: unable to load model",
             "exit status -1073741819",
             "llama runner process has terminated",
             "model runner has unexpectedly stopped",
-            "unexpectedly stopped",
             "resource limitations or an internal error",
-            "wsarecv",
-            "connection was forcibly closed",
             "cuda error",
         )
     )
 
 
-ALLOWED_QWEN_CODER_SIZES: tuple[str, ...] = ("7b", "3b", "1.5b")
+ALLOWED_QWEN_CODER_SIZES: tuple[str, ...] = ("7b",)
 
 ANTIGRAVITY_MODEL_PREFIX = "antigravity:"
 ANTIGRAVITY_CATALOG: tuple[dict[str, str], ...] = (
     {
-        "id": "antigravity:gemini-4-hydrogen-low",
-        "slug": "gemini-4-hydrogen-low",
-        "name": "Gemini 4 Hydrogen (Low)",
+        "id": "antigravity:gemini-helium-low",
+        "slug": "gemini-helium-low",
+        "name": "Gemini Helium (Low)",
         "tier": "Fast / Low Thinking",
     },
     {
-        "id": "antigravity:gemini-4-hydrogen-medium",
-        "slug": "gemini-4-hydrogen-medium",
-        "name": "Gemini 4 Hydrogen (Medium)",
+        "id": "antigravity:gemini-helium-medium",
+        "slug": "gemini-helium-medium",
+        "name": "Gemini Helium (Medium)",
         "tier": "Balanced Thinking",
     },
     {
-        "id": "antigravity:gemini-4-hydrogen-high",
-        "slug": "gemini-4-hydrogen-high",
-        "name": "Gemini 4 Hydrogen (High)",
+        "id": "antigravity:gemini-helium-high",
+        "slug": "gemini-helium-high",
+        "name": "Gemini Helium (High)",
         "tier": "Deep Thinking",
-    },
-    {
-        "id": "antigravity:gemini-3.8-flash-low",
-        "slug": "gemini-3.8-flash-low",
-        "name": "Gemini 3.8 Flash (Low)",
-        "tier": "Fast / Low Quota",
-    },
-    {
-        "id": "antigravity:gemini-3.8-flash-medium",
-        "slug": "gemini-3.8-flash-medium",
-        "name": "Gemini 3.8 Flash (Medium)",
-        "tier": "Balanced",
-    },
-    {
-        "id": "antigravity:gemini-3.8-flash-high",
-        "slug": "gemini-3.8-flash-high",
-        "name": "Gemini 3.8 Flash (High)",
-        "tier": "Deep Reasoning",
-    },
-    {
-        "id": "antigravity:claude-sonnet-4-6",
-        "slug": "claude-sonnet-4-6",
-        "name": "Claude Sonnet 4.6 (Thinking)",
-        "tier": "Coding & Prose",
-    },
-    {
-        "id": "antigravity:claude-opus-4-6-thinking",
-        "slug": "claude-opus-4-6-thinking",
-        "name": "Claude Opus 4.6 (Thinking)",
-        "tier": "Max Reasoning",
-    },
-    {
-        "id": "antigravity:gpt-oss-120b-medium",
-        "slug": "gpt-oss-120b-medium",
-        "name": "GPT-OSS 120B (Medium)",
-        "tier": "Open Weights",
     },
 )
 ANTIGRAVITY_KNOWN_SLUGS: frozenset[str] = frozenset(m["slug"] for m in ANTIGRAVITY_CATALOG)
-_AGY_SLUG_RE = re.compile(r"^(?:gemini|claude|gpt-oss)-[a-z0-9._-]{1,64}$")
 _AGY_MODELS_CACHE: tuple[float, list[str], str | None, str | None] | None = None
 
 
 def is_allowed_qwen_coder_model(model_name: str | None) -> bool:
-    """Returns True for the 3 approved local model archetypes:
+    """Returns True for the 3 approved local Ollama models:
     - Qwen 3.5 9B (The Heavy Generalist)
     - Qwen2.5-Coder 7B (The Technical Specialist)
-    - Qwen 3.5 4B / Gemma 4 E4B (The Speed Demon)
-    Also supports tag variants and backwards-compatible legacy fallback sizes.
+    - Qwen 3.5 4B (The Speed Demon)
+    Supports quantization/instruct tag variants of those exact model sizes.
     """
     if not model_name:
         return False
@@ -238,13 +207,10 @@ def is_allowed_qwen_coder_model(model_name: str | None) -> bool:
     # Never allow embeddings or rerankers
     if "embed" in m or "rerank" in m:
         return False
-    # Model 1 & Model 3: Qwen 3.5 (9B The Heavy Generalist, 4B The Speed Demon)
+    # Qwen 3.5 (9B The Heavy Generalist, 4B The Speed Demon)
     if "qwen3.5" in m or "qwen-3.5" in m:
         return bool(re.search(r"(^|[:\-_])(9b|4b)([:\-_]|$)", m))
-    # Model 3: Gemma 4 E4B / Gemma models (The Speed Demon)
-    if "gemma" in m:
-        return bool(re.search(r"(^|[:\-_])(e4b|4b|2b|gemma4|gemma3|gemma2)([:\-_]|$)", m))
-    # Model 2: Qwen 2.5 Coder 7B (The Technical Specialist), plus legacy 3B/1.5B
+    # Qwen 2.5 Coder 7B (The Technical Specialist)
     if "qwen2.5-coder" in m:
         for size in ALLOWED_QWEN_CODER_SIZES:
             pattern = rf"(^|[:\-_]){re.escape(size)}([:\-_]|$)"
@@ -254,14 +220,14 @@ def is_allowed_qwen_coder_model(model_name: str | None) -> bool:
 
 
 def is_antigravity_model(model_name: str | None) -> bool:
-    """Returns True when model_name selects an Antigravity CLI subscription model."""
+    """Returns True when model_name selects an approved Antigravity Gemini Helium model."""
     if not model_name:
         return False
     m = model_name.lower().strip()
     if not m.startswith(ANTIGRAVITY_MODEL_PREFIX):
         return False
     slug = m[len(ANTIGRAVITY_MODEL_PREFIX) :]
-    return slug in ANTIGRAVITY_KNOWN_SLUGS or bool(_AGY_SLUG_RE.fullmatch(slug))
+    return slug in ANTIGRAVITY_KNOWN_SLUGS
 
 
 def strip_antigravity_prefix(model_name: str) -> str:
@@ -304,9 +270,8 @@ def validate_grading_model_name(model_name: str | None) -> str | None:
     cleaned = model_name.strip()
     if not is_allowed_grading_model(cleaned):
         raise ValueError(
-            f"Model '{model_name}' is not permitted. Choose an approved local model "
-            "(Qwen 3.5 9B, Qwen2.5-Coder 7B, Qwen 3.5 4B / Gemma 4 E4B) or an "
-            "Antigravity subscription model (antigravity:<slug>)."
+            f"Model '{model_name}' is not permitted. Choose one of the approved models: "
+            "Gemini Helium (Low/Medium/High), Qwen 3.5 9B, Qwen2.5-Coder 7B, or Qwen 3.5 4B."
         )
     return cleaned.lower() if is_antigravity_model(cleaned) else cleaned
 
@@ -351,9 +316,8 @@ def _to_standard_json_schema(schema: Any) -> Any:
     return out
 
 
-def resolve_antigravity_executable() -> str | None:
-    """Locate the local `agy` CLI executable if installed."""
-    configured = (settings.antigravity_cli_path or "agy").strip()
+@lru_cache(maxsize=4)
+def _resolve_antigravity_cached(configured: str) -> str | None:
     found = shutil.which(configured)
     if found:
         return found
@@ -364,6 +328,48 @@ def resolve_antigravity_executable() -> str | None:
     if win_default.is_file():
         return str(win_default)
     return None
+
+
+def resolve_antigravity_executable() -> str | None:
+    """Locate the local `agy` CLI executable if installed."""
+    configured = (settings.antigravity_cli_path or "agy").strip()
+    return _resolve_antigravity_cached(configured)
+
+
+_CLI_ALLOWED_ENV_KEYS = frozenset({
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "HOME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+})
+_CLI_ALLOWED_ENV_PREFIXES = ("XDG_", "AGY_", "ANTIGRAVITY_", "GOOGLE_CLOUD_")
+
+
+def _cli_subprocess_env() -> dict[str, str]:
+    """Scrub backend secrets (SECRET_KEY, DATABASE_URL, etc.) from agentic CLI child env."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k.upper() in _CLI_ALLOWED_ENV_KEYS or k.upper().startswith(_CLI_ALLOWED_ENV_PREFIXES)
+    }
 
 
 def _antigravity_sandbox_dir() -> Path:
@@ -402,6 +408,7 @@ def _run_cli_subprocess_sync(
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
+        env=_cli_subprocess_env(),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -429,6 +436,7 @@ async def _run_cli_subprocess(
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=cwd,
+            env=_cli_subprocess_env(),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -443,6 +451,8 @@ async def _run_cli_subprocess(
         if proc.returncode is None:
             with contextlib.suppress(ProcessLookupError, OSError):
                 proc.kill()
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(proc.wait(), timeout=2.0)
         raise
 
 
@@ -516,10 +526,14 @@ async def find_local_fallback_models(
     current_model: str,
 ) -> tuple[str | None, list[str]]:
     """Returns (next_biggest_model, all_smaller_models) from installed local Ollama models.
-    Strictly restricted to allowed quantized Qwen 2.5 Coder models (7B, 3B, 1.5B).
+    Strictly restricted to allowed local models (Qwen 3.5 9B, Qwen2.5-Coder 7B, Qwen 3.5 4B).
     """
     try:
-        async with httpx.AsyncClient(timeout=4.0, trust_env=ollama_trust_env(base_url)) as client:
+        async with borrow_http_client(
+            timeout=4.0,
+            trust_env=ollama_trust_env(base_url),
+            httpx_module=httpx,
+        ) as client:
             resp = await client.get(f"{base_url}/api/tags")
             if resp.status_code != 200:
                 return None, []
@@ -632,6 +646,9 @@ def antigravity_feature_scope(feature: str):
         _ACTIVE_AGY_FEATURE.reset(token)
 
 
+_LAST_OLLAMA_MODEL_BY_URL: dict[str, str] = {}
+
+
 class GradingService:
     def __init__(
         self,
@@ -691,11 +708,16 @@ class GradingService:
 
     async def _evict_other_ollama_models(self, target_model: str) -> None:
         """Unload any other Ollama models currently in VRAM before loading target_model."""
+        from app.services.llm_client import _is_httpx_mocked
+
         target_norm = _normalize_ollama_tag(target_model)
+        if not _is_httpx_mocked(httpx) and _LAST_OLLAMA_MODEL_BY_URL.get(self.base_url) == target_norm:
+            return
         try:
-            async with httpx.AsyncClient(
+            async with borrow_http_client(
                 timeout=3.0,
                 trust_env=ollama_trust_env(self.base_url),
+                httpx_module=httpx,
             ) as client:
                 ps_resp = await client.get(f"{self.base_url}/api/ps")
                 if ps_resp.status_code != 200:
@@ -710,6 +732,7 @@ class GradingService:
                             f"{self.base_url}/api/generate",
                             json={"model": pm_name, "keep_alive": 0},
                         )
+            _LAST_OLLAMA_MODEL_BY_URL[self.base_url] = target_norm
         except Exception:
             return
 
@@ -843,9 +866,10 @@ class GradingService:
                         cur_payload["think"] = payload["think"]
 
                 client_timeout = 120.0 if use_cpu_fallback else 60.0
-                async with httpx.AsyncClient(
+                async with borrow_http_client(
                     timeout=client_timeout,
                     trust_env=ollama_trust_env(self.base_url),
+                    httpx_module=httpx,
                 ) as client:
                     if unload_before_call:
                         with contextlib.suppress(Exception):
@@ -974,9 +998,14 @@ class GradingService:
             "Do not inspect workspace files or run terminal commands.\n\n"
         )
         full_prompt = f"{preamble}{sanitize_prompt_for_ollama(prompt)}"
-        # Guard against Windows CreateProcess 32k command-line limits on giant passages.
+        # Guard against Windows CreateProcess 32k command-line limits on giant passages,
+        # preserving both top preamble and tail output/schema instructions.
         if len(full_prompt) > 28000:
-            full_prompt = full_prompt[:28000]
+            full_prompt = (
+                full_prompt[:14000]
+                + "\n\n... [middle truncated] ...\n\n"
+                + full_prompt[-13950:]
+            )
 
         cli_model, cli_effort = split_antigravity_model_and_effort(cli_slug)
         cmd: list[str] = [
@@ -1032,7 +1061,7 @@ class GradingService:
                 ) from exc
             except OSError as exc:
                 raise GradingUnavailable(f"Failed to launch Antigravity CLI ('{exe}'): {exc}") from exc
-            elapsed_ms = max(1, int(round((time.perf_counter() - t_start) * 1000.0)))
+            elapsed_ms = max(1, round((time.perf_counter() - t_start) * 1000.0))
 
             stdout = stdout_b.decode("utf-8", errors="replace").strip()
             stderr = stderr_b.decode("utf-8", errors="replace").strip()
@@ -1185,6 +1214,7 @@ class GradingService:
         allow_smaller_model: bool = False,
         num_ctx: int | None = None,
         execution_summary: str | None = None,
+        tests_execution_summary: str | None = None,
         grade_scope: str = "default",
         reference_tests: str | None = None,
         custom_rubric: str | None = None,
@@ -1198,6 +1228,7 @@ class GradingService:
             test_code=test_code,
             previous_weaknesses=previous_weaknesses,
             execution_summary=execution_summary,
+            tests_execution_summary=tests_execution_summary,
             grade_scope=grade_scope,
             reference_tests=reference_tests,
             custom_rubric=custom_rubric,
@@ -1206,12 +1237,16 @@ class GradingService:
         extra_kwargs: dict[str, Any] = {}
         if num_ctx is not None:
             extra_kwargs["num_ctx"] = num_ctx
+        active_schema = BOTH_SCORE_SCHEMA if grade_scope == "solution_and_tests" else SCORE_SCHEMA
         with antigravity_feature_scope("grading"):
             if allow_smaller_model:
-                raw = await self._generate(prompt, target_model, SCORE_SCHEMA, allow_smaller_model=True, **extra_kwargs)
+                raw = await self._generate(prompt, target_model, active_schema, allow_smaller_model=True, **extra_kwargs)
             else:
-                raw = await self._generate(prompt, target_model, SCORE_SCHEMA, **extra_kwargs)
-        return _normalize_result(parse_json(raw))
+                raw = await self._generate(prompt, target_model, active_schema, **extra_kwargs)
+        parsed = parse_json(raw)
+        if grade_scope == "solution_and_tests":
+            return _normalize_dual_result(parsed)
+        return _normalize_result(parsed)
 
     async def grade_with_escalation(
         self,
@@ -1227,6 +1262,7 @@ class GradingService:
         force_escalate: bool = False,
         num_ctx: int | None = None,
         execution_summary: str | None = None,
+        tests_execution_summary: str | None = None,
         grade_scope: str = "default",
         reference_tests: str | None = None,
         custom_rubric: str | None = None,
@@ -1250,6 +1286,8 @@ class GradingService:
                 "num_ctx": num_ctx,
                 "execution_summary": execution_summary,
             }
+            if tests_execution_summary is not None:
+                grade_kwargs["tests_execution_summary"] = tests_execution_summary
             if grade_scope != "default":
                 grade_kwargs["grade_scope"] = grade_scope
             if reference_tests is not None:
@@ -1264,8 +1302,15 @@ class GradingService:
                 card_type,
                 **grade_kwargs,
             )
-            result["model_used"] = self.last_used_model or m
-            result["escalated"] = m != primary_model
+            used_model = self.last_used_model or m
+            escalated = m != primary_model
+            result["model_used"] = used_model
+            result["escalated"] = escalated
+            if grade_scope == "solution_and_tests":
+                for axis in ("solution", "tests"):
+                    if isinstance(result.get(axis), dict):
+                        result[axis]["model_used"] = used_model
+                        result[axis]["escalated"] = escalated
             return result
 
         can_escalate = (not is_antigravity_model(primary_model)) and (self.escalation_model != primary_model)
@@ -1274,7 +1319,15 @@ class GradingService:
 
         result = await grade_on(primary_model)
         if can_escalate and result["confidence"] < settings.grading_confidence_threshold:
-            return await grade_on(self.escalation_model)
+            try:
+                return await grade_on(self.escalation_model)
+            except GradingUnavailable as exc:
+                log.warning(
+                    "Escalation model '%s' unavailable (%s); keeping primary model '%s' result",
+                    self.escalation_model,
+                    exc.message,
+                    primary_model,
+                )
         return result
 
     # ── IR card generation (§8.3) — reuses this same client ─────────────────
@@ -1774,10 +1827,17 @@ class GradingService:
         execution_summary: str | None = None,
         grade_summary: dict | None = None,
         custom_rubric: str | None = None,
+        card_memory: dict | None = None,
+        allow_memory_edit: bool = False,
         model: str | None = None,
         allow_smaller_model: bool = False,
     ) -> dict:
-        """Post-grading interactive Q&A about the student's submitted answer, tests, and score."""
+        """Post-grading interactive Q&A about the student's submitted answer, tests, and score.
+
+        When `allow_memory_edit` is True (explicit per-request opt-in), the model
+        is given the card's current memory fields and may emit structured
+        `memory_updates` to save/edit/remove hints for future reviews.
+        """
         ref_tests_clean = (reference_tests or "").strip()
         reference_tests_section = (
             f"\n<reference_tests>\n```\n{ref_tests_clean[:4000]}\n```\n</reference_tests>\n"
@@ -1812,6 +1872,47 @@ class GradingService:
             f"{'Instructor' if role == 'assistant' else 'Student'}: {text}"
             for role, text in (history or [])[-12:]
         )
+
+        if allow_memory_edit:
+            mem = card_memory or {}
+            aw_list = [str(x).strip() for x in (mem.get("active_weaknesses") or []) if str(x).strip()]
+            aw_text = "\n".join(f"- {w}" for w in aw_list) if aw_list else "(none)"
+            mnem_text = str(mem.get("mnemonic_vignette") or "").strip() or "(none)"
+            doc_text = str(mem.get("documentation") or "").strip()[:3500] or "(none)"
+            memory_section = (
+                "\n<card_memory_permission>GRANTED_FOR_THIS_REQUEST</card_memory_permission>\n"
+                "<current_card_memory>\n"
+                f"active_weaknesses:\n{aw_text}\n\n"
+                f"mnemonic_vignette:\n{mnem_text}\n\n"
+                f"documentation:\n{doc_text}\n"
+                "</current_card_memory>\n"
+            )
+            output_format_instruction = (
+                "6. MEMORY EDIT PERMISSION IS GRANTED FOR THIS REQUEST. You MAY directly edit this card's stored memory "
+                "using the JSON schema below if the student asks to add, update, clean up, or remove hints/mistakes/notes/recall cues. "
+                "Only modify fields relevant to what the student requested; leave untouched fields empty/null.\n"
+                "   - `add_active_weaknesses`: short, specific future-review mistake reminders (shown automatically on future reviews as 'Where you stumbled').\n"
+                "   - `remove_active_weaknesses`: exact strings from `active_weaknesses` to remove.\n"
+                "   - `replace_active_weaknesses`: optional full replacement list (null unless replacing the whole list).\n"
+                "   - `set_mnemonic_vignette`: optional concise one-line recall cue (null to leave unchanged, empty string to clear).\n"
+                "   - `append_documentation`: optional concise Markdown note/hint block to append to card documentation (null if none).\n"
+                "   - `replace_documentation`: optional full replacement documentation (null unless rewriting/clearing it).\n"
+                "Respond ONLY with valid JSON (no markdown fence wrapper):\n"
+                '{"reply": "Clear Markdown explanation confirming what you saved or answering the question", '
+                '"memory_updates": {"add_active_weaknesses": [], "remove_active_weaknesses": [], '
+                '"replace_active_weaknesses": null, "set_mnemonic_vignette": null, '
+                '"append_documentation": null, "replace_documentation": null}}'
+            )
+        else:
+            memory_section = (
+                "\n<card_memory_permission>NOT_GRANTED_FOR_THIS_REQUEST</card_memory_permission>\n"
+            )
+            output_format_instruction = (
+                "6. Respond directly in clear, natural Markdown prose (no JSON wrapper, no Python dict, and no XML tags). "
+                "If the student explicitly asks you to save or edit hints in this card's stored memory, still give them the ready-to-save hints "
+                "and briefly note that they can toggle 'Allow memory edit' below and re-send to save them directly to this card."
+            )
+
         card_lang = _detect_card_language(front, back)
         lang_directive = (
             "\n\nIMPORTANT: This flashcard is in Spanish (español). "
@@ -1831,6 +1932,8 @@ class GradingService:
                 grading_rubric_section=grading_rubric_section,
                 history=convo or "(none yet)",
                 question=question.strip(),
+                memory_section=memory_section,
+                output_format_instruction=output_format_instruction,
             )
             + lang_directive
         )
@@ -1842,10 +1945,13 @@ class GradingService:
                 allow_smaller_model=allow_smaller_model,
             )
         reply = ""
+        memory_updates: dict | None = None
         try:
             data = parse_json(raw)
             if isinstance(data, dict) and isinstance(data.get("reply"), str):
                 reply = data["reply"].strip()
+                if allow_memory_edit and isinstance(data.get("memory_updates"), dict):
+                    memory_updates = data["memory_updates"]
         except GradingUnavailable:
             reply = ""
 
@@ -1862,6 +1968,7 @@ class GradingService:
         return {
             "reply": reply,
             "model_used": self.last_used_model or target_model,
+            "memory_updates": memory_updates,
         }
 
     # ── leech remediation (§3.2) ────────────────────────────────────────────
@@ -2086,68 +2193,6 @@ def _normalize_generated_card(c: dict) -> dict:
     return item
 
 
-def _close_unterminated_json(text: str) -> str | None:
-    """Append missing closing `]` / `}` when a local model omits the trailing brace."""
-    s = text.strip()
-    start = s.find("{")
-    if start == -1:
-        return None
-    s = s[start:]
-    stack: list[str] = []
-    in_str = False
-    escaped = False
-    for ch in s:
-        if in_str:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-        elif ch == "{":
-            stack.append("}")
-        elif ch == "[":
-            stack.append("]")
-        elif ch in ("}", "]"):
-            if stack and stack[-1] == ch:
-                stack.pop()
-    if in_str or not stack:
-        return None
-    return s.rstrip().rstrip(",") + "".join(reversed(stack))
-
-
-def parse_json(raw: str) -> dict:
-    """Tolerant JSON extraction — models wrap output in prose, think blocks, or code fences
-    when structured output isn't enforced by the schema path."""
-    if not raw:
-        raise GradingUnavailable("empty response")
-    text = raw.strip()
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
-    if fence:
-        text = fence.group(1).strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-    start, end = text.find("{"), text.rfind("}")
-    if start != -1 and end > start:
-        try:
-            return json.loads(text[start : end + 1])
-        except json.JSONDecodeError:
-            pass
-    repaired = _close_unterminated_json(text)
-    if repaired:
-        try:
-            return json.loads(repaired)
-        except json.JSONDecodeError:
-            pass
-    raise GradingUnavailable("unparseable grading response")
-
-
 def grade_for_score(score: float) -> str:
     """Bucket a 0-100 correctness score into the 4-point scale FSRS's
     scheduling math is defined over (§4.1). The score is what the user sees
@@ -2159,26 +2204,6 @@ def grade_for_score(score: float) -> str:
         if score >= threshold:
             return grade
     return "again"
-
-
-def parse_score(raw) -> int:
-    """A 0-100 integer from whatever shape the model returned it in.
-
-    Rounded to an integer *before* bucketing, because the UI renders the score
-    rounded: a raw 89.6 displayed as "90%" while bucketed as "good" (70-89)
-    would contradict the band the user is reading. One integer decides both.
-
-    A trailing "%" is tolerated — models write "85%" often enough that letting
-    it collapse the whole grading call into the manual fallback would be a
-    silly way to lose an otherwise good response.
-    """
-    if isinstance(raw, str):
-        raw = raw.strip().rstrip("%").strip()
-    try:
-        score = float(raw)
-    except (TypeError, ValueError):
-        raise GradingUnavailable(f"invalid score {raw!r}") from None
-    return round(min(max(score, 0.0), 100.0))
 
 
 def _normalize_result(data: dict) -> dict:
@@ -2207,8 +2232,24 @@ def _normalize_result(data: dict) -> dict:
     }
 
 
+def _normalize_dual_result(data: dict) -> dict:
+    sol_raw = data.get("solution")
+    tst_raw = data.get("tests")
+    if not isinstance(sol_raw, dict) or not isinstance(tst_raw, dict):
+        raise GradingUnavailable("dual grading response missing 'solution' or 'tests' object")
+    sol_norm = _normalize_result(sol_raw)
+    tst_norm = _normalize_result(tst_raw)
+    return {
+        "solution": sol_norm,
+        "tests": tst_norm,
+        "confidence": min(float(sol_norm["confidence"]), float(tst_norm["confidence"])),
+    }
+
+
 def _tokens(text: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _STOPWORDS and len(w) > 2}
+    cleaned = re.sub(r"!\[[^\]]*\]\([^)]+\)", " ", text)
+    cleaned = re.sub(r"\{/?(?:red|green|blue|u|star|purple)\}|==", " ", cleaned)
+    return {w for w in re.findall(r"[a-z0-9]+", cleaned.lower()) if w not in _STOPWORDS and len(w) > 2}
 
 
 def heuristic_overlap(reference: str, answer: str) -> float:

@@ -557,3 +557,163 @@ def test_migrations_build_the_schema_the_models_describe(tmp_path):
     assert "SILENCED []" in proc.stdout, proc.stdout
     assert "ROOT_INFO True" in proc.stdout, proc.stdout
     assert "DRIFT []" in proc.stdout, proc.stdout
+
+
+async def test_deck_source_documents_rejects_foreign_source_ids(client):
+    owner, _ = await _register(client)
+    other, _ = await _register(client)
+
+    src_resp = await client.post(
+        "/api/sources",
+        headers=owner,
+        json={"title": "Private Notes", "raw_text": "Confidential curriculum material."},
+    )
+    assert src_resp.status_code == 201, src_resp.text
+    foreign_source_id = src_resp.json()["id"]
+
+    # Creating a deck with another user's source_documents must fail with 404.
+    bad_create = await client.post(
+        "/api/decks",
+        headers=other,
+        json={"name": "Exfiltrate", "source_documents": [{"source_id": foreign_source_id}]},
+    )
+    assert bad_create.status_code == 404
+
+    own_deck = await client.post("/api/decks", headers=other, json={"name": "Other Deck"})
+    assert own_deck.status_code == 201
+    own_deck_id = own_deck.json()["id"]
+
+    # Updating an owned deck to attach another user's source_documents must also fail.
+    bad_patch = await client.patch(
+        f"/api/decks/{own_deck_id}",
+        headers=other,
+        json={"source_documents": [{"source_id": foreign_source_id}]},
+    )
+    assert bad_patch.status_code == 404
+
+    # Owner can bind their own source document cleanly.
+    ok_create = await client.post(
+        "/api/decks",
+        headers=owner,
+        json={"name": "Owner Deck", "source_documents": [{"source_id": foreign_source_id}]},
+    )
+    assert ok_create.status_code == 201
+
+
+async def test_memory_sequential_cloze_and_foreign_event_readiness(client):
+    owner, _ = await _register(client)
+    other, _ = await _register(client)
+
+    deck_resp = await client.post("/api/decks", headers=owner, json={"name": "Memory Chain"})
+    assert deck_resp.status_code == 201
+    deck_id = deck_resp.json()["id"]
+
+    cloze_resp = await client.post(
+        "/api/memory/sequential-cloze",
+        headers=owner,
+        json={
+            "title": "Http Request Lifecycle",
+            "steps": ["Resolve DNS", "Open TCP Socket", "Send HTTP Request"],
+            "window_size": 1,
+            "deck_id": deck_id,
+        },
+    )
+    assert cloze_resp.status_code == 200, cloze_resp.text
+    body = cloze_resp.json()
+    assert body["notes_created"] == 3
+    assert body["cards_created"] == 3
+
+    foreign_readiness = await client.get(
+        f"/api/memory/event-readiness?deck_id={deck_id}",
+        headers=other,
+    )
+    assert foreign_readiness.status_code == 404
+
+
+async def test_ide_context_extract_and_feedback_grade_good(client):
+    owner, _ = await _register(client)
+    other, _ = await _register(client)
+
+    src_resp = await client.post(
+        "/api/sources",
+        headers=owner,
+        json={"title": "Bridge Source", "raw_text": "First section.\n\nSecond section."},
+    )
+    assert src_resp.status_code == 201
+    source_id = src_resp.json()["id"]
+
+    extracts_resp = await client.get(f"/api/sources/{source_id}/extracts", headers=owner)
+    assert extracts_resp.status_code == 200
+    extract_id = extracts_resp.json()[0]["id"]
+
+    # Foreign user cannot bind another user's extract to their IDE context.
+    bad_ctx = await client.put(
+        "/api/ide/context",
+        headers=other,
+        json={"kind": "extract", "extract_id": extract_id},
+    )
+    assert bad_ctx.status_code == 404
+
+    ok_ctx = await client.put(
+        "/api/ide/context",
+        headers=owner,
+        json={"kind": "extract", "extract_id": extract_id, "front": "First section."},
+    )
+    assert ok_ctx.status_code == 200, ok_ctx.text
+
+    card_id = await _card(client, owner, front="What is idempotency?", back="f(f(x)) = f(x)")
+    fb_resp = await client.post(
+        "/api/ide/feedback",
+        headers=owner,
+        json={"card_id": card_id, "kind": "grade", "score": 85},
+    )
+    assert fb_resp.status_code == 200, fb_resp.text
+    assert fb_resp.json()["payload"]["result"]["suggested_grade"] == "good"
+
+
+async def test_is_local_request_rejects_duplicate_forwarded_and_host_headers():
+    from starlette.requests import Request
+
+    from app.core.netutil import is_local_request
+
+    dup_xff = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [
+                (b"host", b"localhost:8000"),
+                (b"x-forwarded-for", b"127.0.0.1"),
+                (b"x-forwarded-for", b"198.51.100.7"),
+            ],
+            "client": ("127.0.0.1", 50000),
+        }
+    )
+    assert is_local_request(dup_xff) is False
+
+    dup_host = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [
+                (b"host", b"localhost:8000"),
+                (b"host", b"evil.example"),
+            ],
+            "client": ("127.0.0.1", 50000),
+        }
+    )
+    assert is_local_request(dup_host) is False
+
+
+async def test_ts_sandbox_rejects_invalid_custom_entrypoint():
+    from app.services import code_runner_service
+
+    res = await code_runner_service.run_node_code(
+        code="function solve(x: number): number { return x * 2; }",
+        test_cases=[{"input": "3", "expected": "6"}],
+        custom_entrypoint="solve(1); process.exit(1)",
+    )
+    assert res["status"] == "Runtime Error"
+    assert res["passed_count"] == 0
+    assert "Invalid custom entrypoint identifier" in str(res.get("error") or res.get("results"))

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Bank, LearningAnalytics, Stats } from '../api/types'
 import { ErrorNote, Section, Spinner } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
-import InteractiveTutorialModal from '../components/InteractiveTutorialModal'
+
+const InteractiveTutorialModal = lazy(() => import('../components/InteractiveTutorialModal'))
 
 /** Getting Started Tutorial: the app's features in pedagogical order.
  *
@@ -253,12 +254,16 @@ export default function Tutorial() {
         </div>
       </div>
 
-      <InteractiveTutorialModal
-        isOpen={showInteractiveTour}
-        onClose={() => setShowInteractiveTour(false)}
-        initialMode="tour"
-        initialType={tourType}
-      />
+      {showInteractiveTour && (
+        <Suspense fallback={null}>
+          <InteractiveTutorialModal
+            isOpen={showInteractiveTour}
+            onClose={() => setShowInteractiveTour(false)}
+            initialMode="tour"
+            initialType={tourType}
+          />
+        </Suspense>
+      )}
 
       <Section
         title="Getting started"

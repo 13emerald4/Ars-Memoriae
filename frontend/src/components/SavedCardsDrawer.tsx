@@ -6,6 +6,7 @@ import { CodeEditor } from './CodeEditor'
 import { NativeDialog } from './NativeDialog'
 import { PanelEdgeHandle } from './PanelEdgeHandles'
 import { storage } from '../utils/storage'
+import { copyToClipboard } from '../utils/clipboard'
 
 const DRAWER_WIDTH_KEY = 'memorization.savedCardsDrawerWidth'
 const DEFAULT_DRAWER_WIDTH = 672
@@ -106,12 +107,9 @@ export function SavedCardsDrawer({
     const textToCopy = draft.testCode
       ? `// Solution:\n${draft.answer}\n\n// Tests:\n${draft.testCode}`
       : draft.answer
-    try {
-      await navigator.clipboard.writeText(textToCopy)
+    if (await copyToClipboard(textToCopy)) {
       setCopiedId(draft.cardId)
       setTimeout(() => setCopiedId(null), 2000)
-    } catch (err) {
-      console.error('Failed to copy draft code:', err)
     }
   }
 

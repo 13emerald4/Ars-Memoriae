@@ -252,6 +252,7 @@ class TestTenantIsolation:
 class TestKeyPointsRobustness:
     async def test_generate_lesson_enriches_sparse_key_points(self, monkeypatch):
         import json
+
         from app.services.grading_service import GradingService
 
         calls: list[str] = []
@@ -288,6 +289,7 @@ class TestKeyPointsRobustness:
 
     async def test_generate_lesson_deterministic_fallback_when_retry_still_sparse(self, monkeypatch):
         import json
+
         from app.services.grading_service import GradingService
 
         async def fake_generate(self, prompt, model=None, schema=None, **kwargs):
@@ -309,6 +311,7 @@ class TestKeyPointsRobustness:
 
     async def test_generate_lesson_retries_when_spanish_card_gets_english_response(self, monkeypatch):
         import json
+
         from app.services.grading_service import GradingService
 
         calls: list[str] = []

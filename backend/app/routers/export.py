@@ -8,12 +8,16 @@ extracts. It is available on a hosted instance too, which is the whole point.
 
 from __future__ import annotations
 
+import asyncio
+import csv
+import io
 from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from app.db import get_db
 from app.models import (
@@ -48,36 +52,33 @@ async def export_all(
 ) -> StreamingResponse:
     decks = (await db.scalars(select(Deck).where(Deck.user_id == user.id))).all()
     note_types = (await db.scalars(select(NoteType).where(NoteType.user_id == user.id))).all()
-    notes = (await db.scalars(select(Note).where(Note.user_id == user.id))).all()
-    note_ids = [n.id for n in notes]
-
+    notes = (
+        await db.scalars(select(Note).options(noload(Note.note_type)).where(Note.user_id == user.id))
+    ).all()
+    user_note_ids_subq = select(Note.id).where(Note.user_id == user.id)
     cards = (
-        (await db.scalars(select(Card).where(Card.note_id.in_(note_ids)))).all() if note_ids else []
-    )
-    card_ids = [c.id for c in cards]
+        await db.scalars(
+            select(Card)
+            .options(noload(Card.note), noload(Card.deck))
+            .where(Card.note_id.in_(user_note_ids_subq))
+        )
+    ).all()
+    user_card_ids_subq = select(Card.id).where(Card.note_id.in_(user_note_ids_subq))
     logs = (
-        (
-            await db.scalars(
-                select(ReviewLog)
-                .where(ReviewLog.card_id.in_(card_ids))
-                .order_by(ReviewLog.reviewed_at)
-            )
-        ).all()
-        if card_ids
-        else []
-    )
+        await db.scalars(
+            select(ReviewLog)
+            .where(ReviewLog.card_id.in_(user_card_ids_subq))
+            .order_by(ReviewLog.reviewed_at)
+        )
+    ).all()
     media = (
-        (await db.scalars(select(MediaAsset).where(MediaAsset.note_id.in_(note_ids)))).all()
-        if note_ids
-        else []
-    )
+        await db.scalars(select(MediaAsset).where(MediaAsset.note_id.in_(user_note_ids_subq)))
+    ).all()
     sources = (await db.scalars(select(Source).where(Source.user_id == user.id))).all()
-    source_ids = [s.id for s in sources]
+    user_source_ids_subq = select(Source.id).where(Source.user_id == user.id)
     extracts = (
-        (await db.scalars(select(Extract).where(Extract.source_id.in_(source_ids)))).all()
-        if source_ids
-        else []
-    )
+        await db.scalars(select(Extract).where(Extract.source_id.in_(user_source_ids_subq)))
+    ).all()
     imports = (await db.scalars(select(Import).where(Import.user_id == user.id))).all()
     study_sessions = (
         await db.scalars(
@@ -258,8 +259,7 @@ async def export_all(
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
 
     async def stream():
-        # Chunked so a large collection doesn't materialise twice in memory.
-        text = json.dumps(payload, indent=2, ensure_ascii=False)
+        text = await asyncio.to_thread(json.dumps, payload, indent=2, ensure_ascii=False)
         for i in range(0, len(text), 65536):
             yield text[i : i + 65536].encode()
 
@@ -268,6 +268,13 @@ async def export_all(
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="memorization-export-{stamp}.json"'},
     )
+
+
+def _csv_safe(value: str | None) -> str:
+    text = value or ""
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
 
 
 @router.get("/export/review-logs.csv")
@@ -287,19 +294,50 @@ async def export_review_logs_csv(
     ).all()
 
     async def stream():
-        yield (
-            b"reviewed_at,card_id,deck,slot,final_grade,llm_grade,llm_confidence,"
-            b"overridden,latency_ms,state_before,elapsed_days,graduated_to_review\n"
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(
+            [
+                "reviewed_at",
+                "card_id",
+                "deck",
+                "slot",
+                "final_grade",
+                "llm_grade",
+                "llm_confidence",
+                "overridden",
+                "latency_ms",
+                "state_before",
+                "elapsed_days",
+                "graduated_to_review",
+            ]
         )
+        yield buf.getvalue().encode()
+        buf.seek(0)
+        buf.truncate(0)
         for log, slot, deck_name in rows:
-            yield (
-                f"{_iso(log.reviewed_at)},{log.card_id},"
-                f'"{(deck_name or "").replace(chr(34), chr(34) * 2)}",{slot},'
-                f"{log.final_grade},{log.llm_grade or ''},{log.llm_confidence or ''},"
-                f"{int(log.overridden)},{log.latency_ms or ''},{log.state_before or ''},"
-                f"{log.elapsed_days if log.elapsed_days is not None else ''},"
-                f"{int(log.graduated_to_review)}\n"
-            ).encode()
+            writer.writerow(
+                [
+                    _iso(log.reviewed_at) or "",
+                    str(log.card_id),
+                    _csv_safe(deck_name),
+                    _csv_safe(slot),
+                    log.final_grade,
+                    log.llm_grade or "",
+                    log.llm_confidence if log.llm_confidence is not None else "",
+                    int(log.overridden),
+                    log.latency_ms if log.latency_ms is not None else "",
+                    log.state_before or "",
+                    log.elapsed_days if log.elapsed_days is not None else "",
+                    int(log.graduated_to_review),
+                ]
+            )
+            if buf.tell() >= 16384:
+                yield buf.getvalue().encode()
+                buf.seek(0)
+                buf.truncate(0)
+        if buf.tell():
+            yield buf.getvalue().encode()
 
     return StreamingResponse(
         stream(),

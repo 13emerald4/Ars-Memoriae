@@ -20,10 +20,10 @@ _FORWARD_HEADERS = ("cf-connecting-ip", "x-forwarded-for", "x-real-ip", "true-cl
 def _forwarded_addresses(request: Request) -> list[str]:
     found: list[str] = []
     for name in _FORWARD_HEADERS:
-        raw = request.headers.get(name)
-        if raw:
-            found.extend(part.strip() for part in raw.split(",") if part.strip())
-    if request.headers.get("forwarded"):
+        for raw in request.headers.getlist(name):
+            if raw:
+                found.extend(part.strip() for part in raw.split(",") if part.strip())
+    if request.headers.getlist("forwarded"):
         # RFC 7239 is not worth parsing here: its presence alone proves a proxy.
         found.append("forwarded")
     return found
@@ -56,8 +56,11 @@ def is_local_request(request: Request) -> bool:
         return False
     if not all(addr in LOOPBACK for addr in _forwarded_addresses(request)):
         return False
+    host_headers = request.headers.getlist("host")
+    if len(host_headers) > 1:
+        return False
     for name in ("host", "x-forwarded-host"):
-        raw = request.headers.get(name)
-        if raw and any(_hostname(part) not in LOOPBACK for part in raw.split(",") if part.strip()):
-            return False
+        for raw in request.headers.getlist(name):
+            if raw and any(_hostname(part) not in LOOPBACK for part in raw.split(",") if part.strip()):
+                return False
     return True

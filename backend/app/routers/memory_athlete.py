@@ -106,9 +106,14 @@ async def create_sequential_cloze(
             )
             db.add(note)
             await db.flush()
-            new_cards = sync_cards(note, deck.id, origin="sequential_cloze")
-            for c in new_cards:
-                db.add(c)
+            new_cards = await sync_cards(
+                db,
+                note,
+                note_type,
+                deck.id,
+                origin="manual",
+                tags=["sequential-cloze"],
+            )
             notes_created += 1
             cards_created += len(new_cards)
 
@@ -154,7 +159,9 @@ async def get_event_readiness(
     deck = None
     if deck_id:
         deck = await db.get(Deck, parse_uuid(deck_id, "deck_id"))
-        if deck and deck.user_id == user.id and deck.target_event_date:
+        if deck is None or deck.user_id != user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "deck not found")
+        if deck.target_event_date:
             target_event_date = deck.target_event_date
             target_event_title = deck.target_event_title or deck.name
 

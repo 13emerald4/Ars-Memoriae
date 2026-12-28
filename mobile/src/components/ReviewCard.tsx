@@ -9,10 +9,10 @@ import {
   TouchableWithoutFeedback,
   View,
 } from 'react-native'
-import type { Card, Grade, SubmitAnswerResponse } from '../types'
+import type { Grade, QueueItem, SubmitAnswerResponse } from '../types'
 
 interface ReviewCardProps {
-  card: Card
+  card: QueueItem
   onConfirm: (grade: Grade, typedAnswer: string, latencyMs: number) => Promise<void>
   onSubmitAnswer: (cardId: string, answer: string, latencyMs: number) => Promise<SubmitAnswerResponse>
 }
@@ -38,7 +38,7 @@ export function ReviewCard({ card, onConfirm, onSubmitAnswer }: ReviewCardProps)
         suggested_grade: 'good',
         confidence: 0,
         reasoning: 'Grading service unreachable. Self-grade using reference answer.',
-        reference_answer: card.back,
+        reference_answer: card.back || '',
         heuristic_overlap: 0,
         needs_confirmation: true,
       })
@@ -63,13 +63,13 @@ export function ReviewCard({ card, onConfirm, onSubmitAnswer }: ReviewCardProps)
         {/* Card Header & Deck Name */}
         <View style={styles.cardHeader}>
           <Text style={styles.deckBadge}>{card.deck_name || 'Active Deck'}</Text>
-          <Text style={styles.stateBadge}>{card.state.toUpperCase()}</Text>
+          <Text style={styles.stateBadge}>{(card.state || 'new').toUpperCase()}</Text>
         </View>
 
         {/* Card Front Prompt */}
         <View style={styles.promptBox}>
           <Text style={styles.promptLabel}>QUESTION</Text>
-          <Text style={styles.promptText}>{card.front}</Text>
+          <Text style={styles.promptText}>{card.front || ''}</Text>
         </View>
 
         {/* Typed Answer Input */}

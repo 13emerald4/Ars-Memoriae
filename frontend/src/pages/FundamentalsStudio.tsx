@@ -21,6 +21,7 @@ import {
 } from '../components/ConcordanceReader'
 import { NativeDialog } from '../components/NativeDialog'
 import { ErrorNote, Spinner } from '../components/ui'
+import { copyToClipboard } from '../utils/clipboard'
 import {
   READING_MODES,
   ReadingMode,
@@ -203,15 +204,20 @@ export default function FundamentalsStudio() {
   }, [selectedDrillSlug])
 
   // Timer countdown
+  const timerHasTimeLeft = timerSec > 0
   useEffect(() => {
-    let interval: any
-    if (timerRunning && timerSec > 0) {
-      interval = setInterval(() => setTimerSec((s) => s - 1), 1000)
-    } else if (timerSec === 0) {
-      setTimerRunning(false)
-    }
-    return () => clearInterval(interval)
-  }, [timerRunning, timerSec])
+    if (!timerRunning || !timerHasTimeLeft) return
+    const interval = window.setInterval(() => {
+      setTimerSec((s) => {
+        if (s <= 1) {
+          setTimerRunning(false)
+          return 0
+        }
+        return s - 1
+      })
+    }, 1000)
+    return () => window.clearInterval(interval)
+  }, [timerRunning, timerHasTimeLeft])
 
   const handleRun = async () => {
     if (!drillDetail) return
@@ -821,7 +827,7 @@ export default function FundamentalsStudio() {
                                     drillDetail.solutions?.python ||
                                     Object.values(drillDetail.solutions || {})[0] ||
                                     ''
-                                  if (sol) void navigator.clipboard.writeText(sol)
+                                  if (sol) void copyToClipboard(sol)
                                 }}
                                 className="flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[0.6875rem] font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition"
                                 title="Copy solution to clipboard"

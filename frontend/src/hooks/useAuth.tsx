@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { api, token, UNAUTHORIZED_EVENT } from '../api/client'
+import { ApiError, api, token, UNAUTHORIZED_EVENT } from '../api/client'
 import type { User } from '../api/types'
 
 interface AuthState {
@@ -34,9 +34,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (zone) me = await api.updateMe({ timezone: zone }).catch(() => me)
       }
       setUser(me)
-    } catch {
-      token.clear()
-      setUser(null)
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        token.clear()
+        setUser(null)
+      }
     } finally {
       setLoading(false)
     }

@@ -24,8 +24,12 @@ cd "$WORK_DIR"
 # 1. Download standalone Darwin binary if not already present
 if [ ! -f "$WORK_DIR/ollama" ]; then
     echo "[1/3] Downloading standalone Ollama binary for macOS Apple Silicon..."
-    curl -L https://ollama.com/download/ollama-darwin -o "$WORK_DIR/ollama"
-    chmod +x "$WORK_DIR/ollama"
+    tmp_ollama=$(mktemp "$WORK_DIR/ollama.XXXXXX")
+    trap 'rm -f "$tmp_ollama"' EXIT
+    curl -fsSL https://ollama.com/download/ollama-darwin -o "$tmp_ollama"
+    chmod +x "$tmp_ollama"
+    mv "$tmp_ollama" "$WORK_DIR/ollama"
+    trap - EXIT
     echo "  Ollama binary downloaded and made executable."
 else
     echo "  Ollama binary already present at $WORK_DIR/ollama"

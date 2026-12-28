@@ -205,58 +205,70 @@ print(json.dumps({
 `
 
 function runPythonWorker(payload: RunCodePayload): Promise<RunCodeResult> {
-  return new Promise((resolve) => {
-    const child = spawn('python3', ['-c', PYTHON_INLINE_HARNESS], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 6000,
-    })
+  const candidates = process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python']
 
-    let stdout = ''
-    let stderr = ''
-
-    child.stdout.on('data', (chunk) => {
-      stdout += String(chunk)
-    })
-    child.stderr.on('data', (chunk) => {
-      stderr += String(chunk)
-    })
-
-    child.on('error', () => {
-      resolve({
-        status: 'Runtime Error',
-        passed_count: 0,
-        total_count: payload.test_cases?.length ?? 0,
-        runtime_ms: 0,
-        error: 'Python execution is unavailable in this runtime; switch language to TypeScript/JavaScript to execute code.',
-        results: [],
+  const trySpawn = (index: number): Promise<RunCodeResult> =>
+    new Promise((resolve) => {
+      const bin = candidates[index]
+      const args = bin === 'py' ? ['-3', '-c', PYTHON_INLINE_HARNESS] : ['-c', PYTHON_INLINE_HARNESS]
+      const child = spawn(bin, args, {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: 6000,
       })
-    })
 
-    child.on('close', () => {
-      try {
-        const parsed = JSON.parse(stdout) as RunCodeResult
-        resolve(parsed)
-      } catch {
+      let stdout = ''
+      let stderr = ''
+
+      child.stdout.on('data', (chunk) => {
+        stdout += String(chunk)
+      })
+      child.stderr.on('data', (chunk) => {
+        stderr += String(chunk)
+      })
+
+      child.on('error', () => {
+        if (index + 1 < candidates.length) {
+          void trySpawn(index + 1).then(resolve)
+          return
+        }
         resolve({
           status: 'Runtime Error',
           passed_count: 0,
           total_count: payload.test_cases?.length ?? 0,
           runtime_ms: 0,
-          error: (stderr || stdout || 'Python execution failed or timed out').slice(0, 600),
+          error:
+            'Python execution is unavailable in this runtime; switch language to TypeScript/JavaScript to execute code.',
           results: [],
         })
-      }
+      })
+
+      child.on('close', () => {
+        try {
+          const parsed = JSON.parse(stdout) as RunCodeResult
+          resolve(parsed)
+        } catch {
+          resolve({
+            status: 'Runtime Error',
+            passed_count: 0,
+            total_count: payload.test_cases?.length ?? 0,
+            runtime_ms: 0,
+            error: (stderr || stdout || 'Python execution failed or timed out').slice(0, 600),
+            results: [],
+          })
+        }
+      })
+
+      child.stdin.write(
+        JSON.stringify({
+          code: payload.code,
+          test_code: payload.test_code || '',
+          test_cases: payload.test_cases || [],
+        }),
+      )
+      child.stdin.end()
     })
 
-    child.stdin.write(
-      JSON.stringify({
-        code: payload.code,
-        test_code: payload.test_code || '',
-        test_cases: payload.test_cases || [],
-      }),
-    )
-    child.stdin.end()
-  })
+  return trySpawn(0)
 }
 
 export async function executeCode(payload: RunCodePayload): Promise<RunCodeResult> {

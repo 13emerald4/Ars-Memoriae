@@ -106,12 +106,12 @@ async def upload_media(
     max_bytes = MAX_VIDEO_BYTES if content_type.startswith("video/") else MAX_BYTES
     size = 0
     chunk = head
-    with dest.open("wb") as fh:
+    fh = await asyncio.to_thread(dest.open, "wb")
+    failed = True
+    try:
         while chunk:
             size += len(chunk)
             if size > max_bytes or (quota and used + size > quota):
-                fh.close()
-                dest.unlink(missing_ok=True)
                 limit_mb = max_bytes // (1024 * 1024)
                 detail = (
                     f"file exceeds {limit_mb} MB"
@@ -119,8 +119,13 @@ async def upload_media(
                     else f"media storage is full ({settings.media_quota_mb} MB)"
                 )
                 raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail)
-            fh.write(chunk)
+            await asyncio.to_thread(fh.write, chunk)
             chunk = await file.read(1 << 20)
+        failed = False
+    finally:
+        await asyncio.to_thread(fh.close)
+        if failed:
+            await asyncio.to_thread(dest.unlink, True)
 
     media_kind = (
         "video"

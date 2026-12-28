@@ -13,6 +13,7 @@ import {
 import { Empty, ErrorNote, Section, Spinner } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../components/ThemeContext'
+import { safeHref } from '../utils/urlSafety'
 
 /** Incremental Reading (§8): import material, resurface it on a schedule, and
  *  carve cards out of it as understanding builds. */
@@ -177,16 +178,19 @@ function SourceLibrary() {
                       reference only
                     </span>
                   )}
-                  {s.url && (
-                    <a
-                      href={s.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="chip hover:text-sky-300"
-                    >
-                      source ↗
-                    </a>
-                  )}
+                  {(() => {
+                    const href = safeHref(s.url)
+                    return href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="chip hover:text-sky-300"
+                      >
+                        source ↗
+                      </a>
+                    ) : null
+                  })()}
                 </p>
               </div>
               <div className="flex gap-2">

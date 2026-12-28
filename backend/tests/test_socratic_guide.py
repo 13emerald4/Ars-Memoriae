@@ -179,10 +179,10 @@ class TestGuideEndpoint:
 
         resp = await auth_client.post(
             f"/api/review/{card_id}/guide",
-            json={"history": [], "model": "qwen2.5-coder:3b", "allow_smaller_model": True},
+            json={"history": [], "model": "qwen3.5:4b", "allow_smaller_model": True},
         )
         assert resp.status_code == 200, resp.text
-        assert captured["model"] == "qwen2.5-coder:3b"
+        assert captured["model"] == "qwen3.5:4b"
         assert captured["allow_smaller_model"] is False
 
     async def test_a_stranger_cannot_ask_about_someone_elses_card(self, auth_client, client):

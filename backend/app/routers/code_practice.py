@@ -20,10 +20,8 @@ from app.models import (
     CodeProblem,
     CodeSubmission,
     Deck,
-    Extract,
     Note,
     NoteType,
-    Source,
     StudySession,
     User,
 )
@@ -49,12 +47,12 @@ from app.schemas.code_practice import (
     SubmitCodeRequest,
     SubmitCodeResponse,
 )
+from app.services import code_runner_service, document_service
 from app.services.code_ai_service import (
     CodeAiService,
     merge_lexicon_glosses,
     rank_extracts_for_query,
 )
-from app.services.code_runner_service import run_code as execute_code
 from app.services.note_service import sync_cards
 from app.services.question_format_service import (
     format_question_with_code_blocks,
@@ -64,6 +62,7 @@ from app.services.question_format_service import (
 from app.services.rendering import render
 
 log = logging.getLogger(__name__)
+execute_code = code_runner_service.run_code
 router = APIRouter(prefix="/api/code", tags=["code_practice"])
 
 
@@ -113,34 +112,9 @@ async def _collect_deck_source_ids(
     doc_id: str | None = None,
 ) -> list[uuid.UUID]:
     """Walks the deck parent hierarchy to gather attached document source IDs."""
-    source_ids: list[uuid.UUID] = []
-    if deck_id:
-        try:
-            curr_deck = await db.get(Deck, parse_uuid(deck_id))
-            visited_deck_ids: set[uuid.UUID] = set()
-            while curr_deck and curr_deck.user_id == user.id and curr_deck.id not in visited_deck_ids:
-                visited_deck_ids.add(curr_deck.id)
-                for d in (curr_deck.source_documents or []):
-                    if isinstance(d, dict) and d.get("source_id"):
-                        try:
-                            sid = parse_uuid(d["source_id"])
-                            wanted = not doc_id or doc_id in (str(sid), str(d.get("id")))
-                            if wanted and sid not in source_ids:
-                                source_ids.append(sid)
-                        except Exception:
-                            pass
-                if curr_deck.parent_id:
-                    curr_deck = await db.get(Deck, curr_deck.parent_id)
-                else:
-                    break
-        except Exception as exc:
-            log.warning("Deck document hierarchy lookup failed: %s", exc)
-    if not deck_id and not source_ids:
-        user_sources = (
-            await db.execute(select(Source.id).where(Source.user_id == user.id).limit(20))
-        ).scalars().all()
-        source_ids = list(user_sources)
-    return source_ids
+    return await document_service.collect_deck_source_ids(
+        db, user, deck_id, doc_id, fallback_to_user_sources=True
+    )
 
 
 # Languages the runner can actually execute. Anything else used to come back
@@ -495,63 +469,57 @@ async def explain_code_selection(
     ai_svc = CodeAiService.for_user(user, body.model)
     try:
         _, card_ctx = await _load_card_context_for_user(db, user, body.card_id)
-        source_ids = await _collect_deck_source_ids(db, user, body.deck_id, body.doc_id)
+        source_ids, rows = await document_service.query_deck_extracts(
+            db, user, body.deck_id, body.doc_id, fallback_to_user_sources=True
+        )
 
-        if source_ids:
-            rows = (
-                await db.execute(
-                    select(Extract, Source)
-                    .join(Source, Extract.source_id == Source.id)
-                    .where(Extract.source_id.in_(source_ids))
-                )
-            ).all()
-            if rows:
-                top_excerpts = rank_extracts_for_query(
-                    query=body.selected_code,
-                    extracts_with_sources=rows,
-                    top_k=5,
-                )
-                res = await ai_svc.query_deck_docs(
-                    query=body.selected_code,
-                    doc_excerpts=top_excerpts,
-                    full_code=body.full_code,
-                    language=body.language,
-                    model=ai_svc.grading_service.model,
-                    context=body.context,
-                    user_code=body.user_code,
-                    user_test_code=body.user_test_code,
-                    execution_summary=body.execution_summary,
-                    revealed=body.revealed,
-                    **card_ctx,
-                )
-                sections = []
-                citation = res.get("doc_citation") or "Deck Documentation"
-                sections.append(f"**→ Cited Document.** {citation}")
+        if source_ids and rows:
+            top_excerpts = rank_extracts_for_query(
+                query=body.selected_code,
+                extracts_with_sources=rows,
+                top_k=5,
+            )
+            res = await ai_svc.query_deck_docs(
+                query=body.selected_code,
+                doc_excerpts=top_excerpts,
+                full_code=body.full_code,
+                language=body.language,
+                model=ai_svc.grading_service.model,
+                context=body.context,
+                user_code=body.user_code,
+                user_test_code=body.user_test_code,
+                execution_summary=body.execution_summary,
+                revealed=body.revealed,
+                **card_ctx,
+            )
+            sections = []
+            citation = res.get("doc_citation") or "Deck Documentation"
+            sections.append(f"**→ Cited Document.** {citation}")
 
-                verbatim = res.get("verbatim_passage")
-                if verbatim:
-                    sections.append(f"**→ Verbatim Specification.**\n> {verbatim}")
+            verbatim = res.get("verbatim_passage")
+            if verbatim:
+                sections.append(f"**→ Verbatim Specification.**\n> {verbatim}")
 
-                meaning = res.get("explanation") or res.get("found_info")
-                if meaning and meaning != verbatim:
-                    sections.append(f"**→ Meaning & Application.** {meaning}")
+            meaning = res.get("explanation") or res.get("found_info")
+            if meaning and meaning != verbatim:
+                sections.append(f"**→ Meaning & Application.** {meaning}")
 
-                takeaway = res.get("key_takeaway")
-                if takeaway:
-                    sections.append(f"**→ Key Takeaway.** {takeaway}")
+            takeaway = res.get("key_takeaway")
+            if takeaway:
+                sections.append(f"**→ Key Takeaway.** {takeaway}")
 
-                formatted_explanation = "\n\n".join(sections).strip()
+            formatted_explanation = "\n\n".join(sections).strip()
 
-                return ExplainCodeSelectionResponse(
-                    explanation=formatted_explanation,
-                    occams_razor=res.get("explanation"),
-                    socratic_insight=res.get("key_takeaway"),
-                    doc_citation=res.get("doc_citation"),
-                    verbatim_passage=res.get("verbatim_passage"),
-                    doc_matches=res.get("citations", []),
-                    model_used=res.get("model_used", ai_svc.grading_service.model),
-                    available_models=res.get("available_models", []),
-                )
+            return ExplainCodeSelectionResponse(
+                explanation=formatted_explanation,
+                occams_razor=res.get("explanation"),
+                socratic_insight=res.get("key_takeaway"),
+                doc_citation=res.get("doc_citation"),
+                verbatim_passage=res.get("verbatim_passage"),
+                doc_matches=res.get("citations", []),
+                model_used=res.get("model_used", ai_svc.grading_service.model),
+                available_models=res.get("available_models", []),
+            )
 
         formatted_explanation = (
             "**→ Cited Document.** Deck Documentation\n\n"
@@ -568,6 +536,8 @@ async def explain_code_selection(
             model_used=ai_svc.grading_service.model,
             available_models=[],
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -590,24 +560,18 @@ async def ask_deck_docs(
     ai_svc = CodeAiService.for_user(user, body.model)
     try:
         card_obj, card_ctx = await _load_card_context_for_user(db, user, body.card_id)
-        source_ids = await _collect_deck_source_ids(db, user, body.deck_id, body.doc_id)
+        _, rows = await document_service.query_deck_extracts(
+            db, user, body.deck_id, body.doc_id, fallback_to_user_sources=True
+        )
 
         top_excerpts = []
-        if source_ids:
-            rows = (
-                await db.execute(
-                    select(Extract, Source)
-                    .join(Source, Extract.source_id == Source.id)
-                    .where(Extract.source_id.in_(source_ids))
-                )
-            ).all()
-            if rows:
-                search_query = f"{body.question} {body.selected_code or ''}".strip()
-                top_excerpts = rank_extracts_for_query(
-                    query=search_query,
-                    extracts_with_sources=rows,
-                    top_k=5,
-                )
+        if rows:
+            search_query = f"{body.question} {body.selected_code or ''}".strip()
+            top_excerpts = rank_extracts_for_query(
+                query=search_query,
+                extracts_with_sources=rows,
+                top_k=5,
+            )
 
         res = await ai_svc.ask_deck_question(
             question=body.question,
@@ -647,6 +611,8 @@ async def ask_deck_docs(
             extracted_glosses=extracted_glosses,
             updated_card_glosses=updated_card_glosses,
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -911,19 +877,19 @@ async def code_stats(
             seen_slugs.add(p.slug)
             unique_problems.append(p)
 
-    # 2. Fetch all user submissions
+    # 2. Fetch lightweight metadata for all user submissions (avoid loading code blobs)
     sub_stmt = (
-        select(CodeSubmission)
+        select(CodeSubmission.problem_id, CodeSubmission.status, CodeSubmission.created_at)
         .where(CodeSubmission.user_id == user.id)
         .order_by(CodeSubmission.created_at.asc())
     )
-    subs = (await db.execute(sub_stmt)).scalars().all()
+    subs = (await db.execute(sub_stmt)).all()
 
-    subs_by_pid: dict[uuid.UUID, list[CodeSubmission]] = defaultdict(list)
+    subs_by_pid: dict[uuid.UUID, list[tuple[uuid.UUID, str, datetime]]] = defaultdict(list)
     heatmap: dict[str, int] = defaultdict(int)
-    for s in subs:
-        subs_by_pid[s.problem_id].append(s)
-        heatmap[day_key(s.created_at, user.timezone)] += 1
+    for pid, sub_status, created_at in subs:
+        subs_by_pid[pid].append((pid, sub_status, created_at))
+        heatmap[day_key(created_at, user.timezone)] += 1
 
     prob_by_id = {p.id: p for p in unique_problems}
     solved_pids: set[uuid.UUID] = set()
@@ -939,22 +905,22 @@ async def code_stats(
         if not p_subs:
             continue
         attempted_pids.add(pid)
-        if any(s.status == "Accepted" for s in p_subs):
+        if any(sub_status == "Accepted" for _, sub_status, _ in p_subs):
             solved_pids.add(pid)
-        if p_subs[0].status == "Accepted":
+        if p_subs[0][1] == "Accepted":
             first_try_pids.add(pid)
 
-        failures = [s for s in p_subs if s.status != "Accepted"]
+        failures = [sub_status for _, sub_status, _ in p_subs if sub_status != "Accepted"]
         lapse_counts[pid] = len(failures)
         if failures:
-            last_error_map[pid] = failures[-1].status
+            last_error_map[pid] = failures[-1]
 
         # Interval retention calculation on repeat submissions
         for i in range(1, len(p_subs)):
-            dt_days = (p_subs[i].created_at - p_subs[i - 1].created_at).total_seconds() / 86400.0
+            dt_days = (p_subs[i][2] - p_subs[i - 1][2]).total_seconds() / 86400.0
             bucket = _interval_bucket(dt_days)
             bucket_total[bucket] += 1
-            if p_subs[i].status == "Accepted":
+            if p_subs[i][1] == "Accepted":
                 bucket_hit[bucket] += 1
 
     retention = {
@@ -1090,6 +1056,14 @@ async def code_stats(
         "active_hours": round(active_hours, 2),
     }
 
+    recent_rows = (
+        await db.scalars(
+            select(CodeSubmission)
+            .where(CodeSubmission.user_id == user.id)
+            .order_by(CodeSubmission.created_at.desc())
+            .limit(10)
+        )
+    ).all()
     recent_activity = [
         CodeSubmissionOut(
             id=str(s.id),
@@ -1102,7 +1076,7 @@ async def code_stats(
             runtime_ms=s.runtime_ms,
             created_at=s.created_at,
         )
-        for s in subs[-10:][::-1]
+        for s in recent_rows
     ]
 
     return CodeProgressionStats(

@@ -31,9 +31,16 @@ $PYTHON_CMD -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" |
 }
 echo "  Found Python: $($PYTHON_CMD --version)"
 
-# 2. Check for updates if git repository
+# 2. Check for updates if git repository (exit code 10 signals self-update reload)
 echo "[2/5] Checking for updates..."
-$PYTHON_CMD scripts/check_update.py
+rc=0
+$PYTHON_CMD scripts/check_update.py || rc=$?
+if [ "$rc" -eq 10 ]; then
+    echo "  [INFO] Reloading launcher with updated files..."
+    exec "$0" "$@"
+elif [ "$rc" -ne 0 ]; then
+    exit "$rc"
+fi
 
 # 3. Setup Virtual Environment
 echo "[3/5] Checking Python virtual environment..."

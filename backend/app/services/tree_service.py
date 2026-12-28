@@ -34,7 +34,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, case, delete, func, select
+from sqlalchemy import and_, case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Card, Deck, Extract, KnowledgeNode, Note, Source, User
@@ -384,24 +384,40 @@ async def set_priority(
     nodes = await load_nodes(db, user)
     targets = subtree(nodes, node.id) if cascade else [node]
 
+    deck_ids: list[uuid.UUID] = []
+    source_ids: list[uuid.UUID] = []
+    extract_ids: list[uuid.UUID] = []
     for target in targets:
         if cascade and target.id != node.id:
             target.priority = None
         if target.deck_id:
-            deck = await db.get(Deck, target.deck_id)
-            if deck is not None:
-                deck.default_priority = priority
-                touched += 1
+            deck_ids.append(target.deck_id)
         elif target.source_id:
-            source = await db.get(Source, target.source_id)
-            if source is not None:
-                source.priority = priority
-                touched += 1
+            source_ids.append(target.source_id)
         elif target.extract_id:
-            extract = await db.get(Extract, target.extract_id)
-            if extract is not None:
-                extract.priority = priority
-                touched += 1
+            extract_ids.append(target.extract_id)
+
+    for i in range(0, len(deck_ids), 500):
+        res = await db.execute(
+            update(Deck)
+            .where(Deck.id.in_(deck_ids[i : i + 500]))
+            .values(default_priority=priority)
+        )
+        touched += int(res.rowcount or 0)
+    for i in range(0, len(source_ids), 500):
+        res = await db.execute(
+            update(Source)
+            .where(Source.id.in_(source_ids[i : i + 500]))
+            .values(priority=priority)
+        )
+        touched += int(res.rowcount or 0)
+    for i in range(0, len(extract_ids), 500):
+        res = await db.execute(
+            update(Extract)
+            .where(Extract.id.in_(extract_ids[i : i + 500]))
+            .values(priority=priority)
+        )
+        touched += int(res.rowcount or 0)
     await db.flush()
     return touched
 
@@ -642,7 +658,12 @@ async def locked_entity_ids(db: AsyncSession, user: User) -> tuple[set[uuid.UUID
     kids = children_of(nodes)
     mastery_pct: dict[uuid.UUID, int] = {}
 
+    rollup_visited: set[uuid.UUID] = set()
+
     def rollup(node: KnowledgeNode) -> tuple[int, int]:
+        if node.id in rollup_visited:
+            return 0, 0
+        rollup_visited.add(node.id)
         mastered = mastered_by_deck.get(node.deck_id, 0) if node.deck_id else 0
         total = total_by_deck.get(node.deck_id, 0) if node.deck_id else 0
         for child in kids.get(node.id, []):
@@ -859,8 +880,28 @@ async def build_tree(
     by_deck, by_extract, extract_titles = await _own_counts(db, user, now)
     kids = children_of(nodes)
 
-    def build(node: KnowledgeNode, depth: int) -> TreeNodeView:
-        priority, inherited = resolve_priority(nodes, node)
+    build_visited: set[uuid.UUID] = set()
+
+    def build(
+        node: KnowledgeNode,
+        depth: int,
+        inherited_priority: int | None = None,
+    ) -> TreeNodeView | None:
+        if node.id in build_visited:
+            return None
+        build_visited.add(node.id)
+        if node.priority is not None:
+            priority = node.priority
+            inherited = False
+            child_inherited: int | None = node.priority
+        elif inherited_priority is not None:
+            priority = inherited_priority
+            inherited = True
+            child_inherited = inherited_priority
+        else:
+            priority = DEFAULT_PRIORITY
+            inherited = True
+            child_inherited = None
         title = node.title
         if node.extract_id:
             # Extract text changes when it is split; the stored title is only a
@@ -881,11 +922,17 @@ async def build_tree(
             depth=depth,
         )
         for child in kids.get(node.id, []):
-            child_view = build(child, depth + 1)
+            child_view = build(child, depth + 1, child_inherited)
+            if child_view is None:
+                continue
             view.children.append(child_view)
             view.counts.add(child_view.counts)
         return view
 
-    roots = [build(n, 0) for n in kids.get(None, [])]
+    roots = [
+        root_view
+        for n in kids.get(None, [])
+        if (root_view := build(n, 0)) is not None
+    ]
     _apply_gating(roots)
     return roots

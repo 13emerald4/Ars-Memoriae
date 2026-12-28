@@ -1,6 +1,8 @@
 import type { QueueItem, SubmitAnswerResponse, RunCodeResponse } from '../api/types'
 import { isCodeCard } from './codeUtils'
 
+import { copyToClipboard } from './clipboard'
+
 export interface LearningSummaryData {
   item: QueueItem
   answer: string
@@ -213,31 +215,5 @@ export function buildLearningSummaryMarkdown(data: LearningSummaryData): string 
  */
 export async function copyLearningSummaryToClipboard(data: LearningSummaryData): Promise<boolean> {
   const markdown = buildLearningSummaryMarkdown(data)
-
-  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-    try {
-      await navigator.clipboard.writeText(markdown)
-      return true
-    } catch {
-      // Fallback below
-    }
-  }
-
-  // Fallback for document.execCommand
-  try {
-    const textArea = document.createElement('textarea')
-    textArea.value = markdown
-    textArea.style.position = 'fixed'
-    textArea.style.left = '-999999px'
-    textArea.style.top = '-999999px'
-    document.body.appendChild(textArea)
-    textArea.focus()
-    textArea.select()
-    const successful = document.execCommand('copy')
-    document.body.removeChild(textArea)
-    return successful
-  } catch (err) {
-    console.error('Failed to copy learning summary to clipboard', err)
-    return false
-  }
+  return copyToClipboard(markdown)
 }
